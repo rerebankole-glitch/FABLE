@@ -433,6 +433,11 @@ export class Game {
     this.postFx.bloom = s.shaderBloom;
     this.postFx.vignette = s.shaderVignette;
     this.postFx.colorTemp = s.shaderColorTemp;
+    // new post stages: each is an independent toggle, and postFxActive() was widened so enabling any
+    // of them actually turns the chain on (before, bloom/vignette/temp were the only gate)
+    this.postFx.sunshafts = s.shaderSunshafts;
+    this.postFx.volumetrics = s.shaderVolumetrics;
+    this.postFx.grade2 = s.shaderGrade2;
     this.env.skyGlow = s.shaders ? 1 : 0;
     // "Lumen Visor" client mod: soft fullbright lift on top of the saved brightness setting
     this.world.setBrightness(Math.min(1, s.brightness + (modOn('lumen_visor') ? 0.6 : 0)));
@@ -444,6 +449,36 @@ export class Game {
     this.handSide = s.mainHand === 'left' ? -1 : 1;
     audio.applyVolumes();
   }
+  /**
+   * Hand PostFX this frame's sun / camera data. The volumetric march and the anamorphic glare both need
+   * to know where the sun is *relative to the camera*, which only the game knows; keeping it here means
+   * PostFX stays a pure renderer with no game imports.
+   *
+   * sunStrength fades the effect out for free whenever it should not be visible:
+   *   - the sun is below the horizon (daylight falls to its night floor)
+   *   - heavy weather dims it
+   *   - the player is underwater or in the Void
+   */
+  private feedPostFx(): void {
+    const env = this.env;
+    const cam = this.camera;
+    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+    // the sun contributes while it is above the horizon; daylight already folds in weather + night
+    const aboveHorizon = Math.max(0, env.sunDir.y);
+    const wet = env.underwater ? 0.35 : 1;
+    const stormy = 1 - Math.min(0.85, env.weatherIntensity * 0.7);
+    const strength = Math.max(0, Math.min(1, env.daylight * aboveHorizon * 1.6 * wet * stormy));
+    this.postFx.setFrame({
+      camPos: cam.position,
+      camForward: forward,
+      sunDir: env.sunDir,
+      sunStrength: strength,
+      sunColor: env.sunTint,
+      time: this.playTime,
+      hasSun: strength > 0.004 && forward.dot(env.sunDir) > -0.25,
+    });
+  }
+
   private postFx!: PostFX;
   private shaderFallbackDone = false;
   /** A shader program failed to compile: switch the pack off (persisted) and rebuild plain. */
@@ -834,7 +869,8 @@ export class Game {
     this.fovCurrent += (targetFov - this.fovCurrent) * Math.min(1, dt * 10);
     if (Math.abs(this.camera.fov - this.fovCurrent) > 0.01) { this.camera.fov = this.fovCurrent; this.camera.updateProjectionMatrix(); }
     this.updateHand(dt);
-    if (this.postFx.enabled) this.postFx.render(this.scene, this.camera);
+    this.feedPostFx();
+      if (this.postFx.enabled) this.postFx.render(this.scene, this.camera);
     else this.renderer.render(this.scene, this.camera);
     // first-person viewmodel pass: always over the world, correct internal occlusion
     const r = this.renderer;
@@ -2820,6 +2856,7 @@ export class Game {
   /** Capture the current game renderer at its actual display resolution (F2). */
   private downloadScreenshot(): void {
     try {
+      this.feedPostFx();
       if (this.postFx.enabled) this.postFx.render(this.scene, this.camera);
       else this.renderer.render(this.scene, this.camera);
       const source = this.renderer.domElement;
@@ -2844,6 +2881,7 @@ export class Game {
 
   private capturePreview(): string | undefined {
     try {
+      this.feedPostFx();
       if (this.postFx.enabled) this.postFx.render(this.scene, this.camera);
       else this.renderer.render(this.scene, this.camera);
       const c = document.createElement('canvas'); c.width = 640; c.height = 360;

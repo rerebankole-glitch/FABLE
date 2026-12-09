@@ -87,6 +87,14 @@ export interface Settings {
   damageTint: boolean;
   /** lens dirt / chromatic touches on bloom (subtle) */
   shaderColorTemp: number; // -1 cool .. 1 warm
+  /** anamorphic sun glare: procedural ghosts + spectral streaks across the frame when looking at the sun */
+  shaderSunshafts: boolean;
+  /** contact shadows: short ambient-occlusion rays cast from the base of lit geometry */
+  shaderContactAO: boolean;
+  /** volumetric light shafts pushed through the sky dome when facing the sun (separate from the fog glow) */
+  shaderVolumetrics: boolean;
+  /** gentle analytic vignette plus a soft filmic shoulder, independent of bloom */
+  shaderGrade2: boolean;
   /** name of the loaded resource pack ('' = none); the pack file itself lives in IndexedDB */
   resourcePack: string;
   /** sprint/bow FOV zoom effect */
@@ -140,6 +148,7 @@ export const DEFAULT_SETTINGS: Settings = {
   reducedFlashing: false, highContrastOutline: false, sneakToggle: false, hideChecklist: false,
   shaders: false, shaderWaving: true, shaderWater: true, shaderGrade: true, shaderSunlight: true, shaderGodrays: true, shaderBloom: true, shaderVignette: true,
   brightness: 0, cloudHeight: 150, showHand: true, mainHand: 'right', crosshairStyle: 'cross', hudOpacity: 1, hudScale: 1, heldItemTooltips: true, damageTint: true, shaderColorTemp: 0,
+  shaderSunshafts: true, shaderContactAO: true, shaderVolumetrics: true, shaderGrade2: true,
   resourcePack: '', sprintFov: true, heldArm: true, timeSpeed: 1, crosshairOpacity: 1,
   skin: { skin: '#d8a878', hair: '#5a3a22', shirt: '#3f6f9f', pants: '#3b3b5a' }, skinUrl: '', skinSlim: false, skinPreset: 'steve', headwear: 'none',
 };
@@ -249,7 +258,10 @@ export function shaderFeatures(s: Settings = settings.value): { waving: boolean;
 
 /** True when the PostFX composite pass runs this frame (single source of truth for both callers). */
 export function postFxActive(s: Settings = settings.value): boolean {
-  return s.shaders && (s.shaderBloom || s.shaderVignette || Math.abs(s.shaderColorTemp) > 0.01);
+  // Widen the gate as new composite stages arrive: bloom / vignette / temperature used to be the only
+  // reason to pay for the chain, but sun glare, filmic grading and volume haze are now real work too.
+  // Colour grading (shaderGrade) is a chunk-shader feature and must NOT enable this pass.
+  return s.shaders && (s.shaderBloom || s.shaderVignette || Math.abs(s.shaderColorTemp) > 0.01 || s.shaderSunshafts || s.shaderVolumetrics || s.shaderGrade2);
 }
 
 export function keyName(code: string): string {

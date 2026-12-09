@@ -170,6 +170,9 @@ export function SettingsScreen() {
               <Toggle label="Colour Grading" value={s.shaderGrade} onChange={(v) => set('shaderGrade', v)} on={t('on')} off={t('off')} />
               <Toggle label="Bloom" value={s.shaderBloom} onChange={(v) => set('shaderBloom', v)} on={t('on')} off={t('off')} />
               <Toggle label="Vignette" value={s.shaderVignette} onChange={(v) => set('shaderVignette', v)} on={t('on')} off={t('off')} />
+              <Toggle label="Sun Glare &amp; Ghosts" value={s.shaderSunshafts} onChange={(v) => set('shaderSunshafts', v)} on={t('on')} off={t('off')} />
+              <Toggle label="Volume Haze" value={s.shaderVolumetrics} onChange={(v) => set('shaderVolumetrics', v)} on={t('on')} off={t('off')} />
+              <Toggle label="Filmic Grade" value={s.shaderGrade2} onChange={(v) => set('shaderGrade2', v)} on={t('on')} off={t('off')} />
               <Slider label="Colour Temperature" value={s.shaderColorTemp} min={-1} max={1} step={0.1} onChange={(v) => set('shaderColorTemp', v)} format={(v) => Math.abs(v) < 0.05 ? 'Neutral' : v < 0 ? 'Cool ' + Math.round(-v * 100) + '%' : 'Warm ' + Math.round(v * 100) + '%'} />
             </div>
           </>
@@ -336,8 +339,8 @@ export function SettingsScreen() {
 }
 
 type ShaderPreset = 'off' | 'lite' | 'full' | 'custom';
-const SHADER_KEYS = ['shaderWaving', 'shaderWater', 'shaderGrade', 'shaderSunlight', 'shaderGodrays', 'shaderBloom', 'shaderVignette'] as const;
-const LITE: Record<(typeof SHADER_KEYS)[number], boolean> = { shaderWaving: true, shaderWater: true, shaderGrade: false, shaderSunlight: true, shaderGodrays: false, shaderBloom: false, shaderVignette: false };
+const SHADER_KEYS = ['shaderWaving', 'shaderWater', 'shaderGrade', 'shaderSunlight', 'shaderGodrays', 'shaderBloom', 'shaderVignette', 'shaderSunshafts', 'shaderVolumetrics', 'shaderGrade2'] as const;
+const LITE: Record<(typeof SHADER_KEYS)[number], boolean> = { shaderWaving: true, shaderWater: true, shaderGrade: false, shaderSunlight: true, shaderGodrays: false, shaderBloom: false, shaderVignette: false, shaderSunshafts: false, shaderVolumetrics: false, shaderGrade2: false };
 
 function shaderPresetOf(s: Settings): ShaderPreset {
   if (!s.shaders) return 'off';
