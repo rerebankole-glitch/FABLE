@@ -5,6 +5,8 @@
 //   node tools/packload-build.mjs && node dist/packload.test.mjs [pack.zip]
 import { unzlibSync, zlibSync } from 'fflate';
 import { readFileSync, existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 
 let pass = 0, fail = 0;
 function ok(c: boolean, m: string): void {
@@ -112,7 +114,10 @@ interface Bitmap { width: number; height: number; data: Uint8Array }
 const { loadResourcePack, clearResourcePack, packCounts } = await import('../src/game/core/ResourcePacks');
 const { entityPalette, ENTITY_MAP } = await import('../src/game/core/PackEntities');
 
-const zipPath = process.argv[2] ?? '/home/user/FABLE/FreshAnimations_v1.10.5.zip';
+// The sample zip lives at the repository root (next to source/), so resolve it relative to this file
+// instead of a machine-specific absolute path. An explicit argument still wins.
+const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
+const zipPath = process.argv[2] ?? join(repoRoot, 'FreshAnimations_v1.10.5.zip');
 if (!existsSync(zipPath)) { console.error('pack zip not found: ' + zipPath); process.exit(1); }
 const bytes = new Uint8Array(readFileSync(zipPath));
 const FileCtor = (globalThis as unknown as { File: new (p: Uint8Array[], n: string) => File }).File;

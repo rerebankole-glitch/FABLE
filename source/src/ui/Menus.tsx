@@ -14,6 +14,18 @@ import { fullscreenSupported, isFullscreen, onFullscreenChange, toggleFullscreen
 export const GAME_NAME = GAME_TITLE;
 export const VERSION = `${GAME_TITLE} ${GAME_VERSION}`;
 
+// `localStorage` itself throws (SecurityError) when site data is blocked — e.g. third-party-cookie /
+// "block all cookies" settings, or a sandboxed embed. Settings and saves already guard every access;
+// the server address remembered by the Multiplayer screen must do the same, or simply opening that
+// menu would throw during render and replace the UI with the error boundary.
+const LAST_SERVER_KEY = 'fable.lastServer';
+function readLastServer(): string {
+  try { return localStorage.getItem(LAST_SERVER_KEY) ?? ''; } catch { return ''; }
+}
+function writeLastServer(value: string): void {
+  try { localStorage.setItem(LAST_SERVER_KEY, value); } catch { /* the address just is not remembered */ }
+}
+
 export function MainMenu() {
   const splash = useStore((s) => s.splash);
   const error = useStore((s) => s.error);
@@ -237,7 +249,7 @@ export function CreateWorld() {
 }
 
 export function Multiplayer() {
-  const [addr, setAddr] = useState(() => localStorage.getItem('fable.lastServer') ?? '');
+  const [addr, setAddr] = useState(readLastServer);
   const [name, setName] = useState(settings.value.playerName);
   const [busy, setBusy] = useState(false);
   const error = useStore((s) => s.error);
@@ -245,7 +257,7 @@ export function Multiplayer() {
     const a = addr.trim();
     if (!a || busy) return;
     settings.set('playerName', name.trim() || 'Player');
-    localStorage.setItem('fable.lastServer', a);
+    writeLastServer(a);
     setBusy(true);
     await joinServer(a);
     setBusy(false);

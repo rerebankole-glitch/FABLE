@@ -62,7 +62,7 @@
             <a class="btn big green" href="play.html">Play fullscreen</a>
             <small>Free to play. No account or purchase required. Install FABLE as a PWA; once its game assets are cached, you can keep playing offline in this browser.</small>
           </div>
-          <div class="badges" aria-label="Platforms">
+          <div class="badges" role="group" aria-label="Platforms">
             <span class="badge">Chrome · Edge · Firefox · Safari</span>
             <span class="badge">Windows · macOS · Linux</span>
             <span class="badge">Android · iPad (touch controls)</span>
@@ -109,6 +109,8 @@
         <div>
           <h2>Controls<small>Every key can be rebound in Options → Controls. Touch controls appear automatically on phones and tablets.</small></h2>
           <table class="keys">
+            <caption class="sr">Default keyboard controls</caption>
+            <tbody>
             <tr><td>Move / jump</td><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <kbd>Space</kbd></td></tr>
             <tr><td>Sprint / sneak (raise shield)</td><td><kbd>Shift</kbd> / <kbd>Ctrl</kbd></td></tr>
             <tr><td>Mine / place or use</td><td>Left / right mouse</td></tr>
@@ -119,6 +121,7 @@
             <tr><td>Debug overlay / perspective</td><td><kbd>F3</kbd> / <kbd>F5</kbd></td></tr>
             <tr><td>Fullscreen</td><td><kbd>F11</kbd> (or the button on the title screen)</td></tr>
             <tr><td>Pause</td><td><kbd>Esc</kbd></td></tr>
+            </tbody>
           </table>
         </div>
         <div>
