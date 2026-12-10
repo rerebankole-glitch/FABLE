@@ -18,6 +18,8 @@ const S = CHUNK_SIZE;
 const OUT = process.argv[2] ?? 'dist/preview/world.png';
 const SEED = Number(process.argv[3] ?? 1337);
 const PRESET = process.argv[4] ?? 'day';
+/** SHADOWS=0 reproduces the pre-shadow renderer, so before/after can be compared like for like. */
+const SHADOWS = process.argv[5] !== 'noshadow';
 const W = Number(process.env.RW_W ?? 1280);
 const H = Number(process.env.RW_H ?? 720);
 
@@ -74,6 +76,7 @@ function sample(tile: number, u: number, v: number): [number, number, number, nu
 }
 // Real per-biome tints, straight from the biome table the mesher uses.
 import { BIOMES } from '../src/game/world/Biomes';
+import { SUN_DIR } from '../src/game/world/SunShadow';
 function tintAt(x: number, z: number): { grass: [number, number, number]; foliage: [number, number, number] } {
   const cx = Math.floor(x / S), cz = Math.floor(z / S);
   const c = chunks.get(kk(cx, cz));
@@ -136,6 +139,21 @@ console.log('camera at', cam.pos, 'ground y', surf);
 
 // ---------------------------------------------------------------- sun / sky (matches Environment.ts colours)
 const SUN = (() => { const a = 0.9; const v = [Math.cos(a + Math.PI / 2), Math.sin(a + Math.PI / 2), 0.25]; const l = Math.hypot(...v); return v.map((c) => c / l); })();
+// Sun visibility by raycast straight through the world grid. The software renderer traces one ray
+// per pixel and has the whole generator on hand, so it can afford the exact test that the real
+// mesher approximates with a heightmap -- which makes it a useful independent check on that
+// approximation rather than a copy of it.
+function sunlit(x: number, y: number, z: number): boolean {
+  const STEP = 0.75;
+  for (let d = STEP; d < 30; d += STEP) {
+    const yy = y + SUN_DIR.y * d;
+    if (yy > 150) return true;
+    const b = getBlock(Math.floor(x + SUN_DIR.x * d), Math.floor(yy), Math.floor(z + SUN_DIR.z * d));
+    if (b && BLOCKS[b]?.solid && !BLOCKS[b]?.leaves) return false;
+  }
+  return true;
+}
+
 const SKY_TOP: [number, number, number] = [0x4a / 255, 0x7d / 255, 0xd8 / 255];
 const SKY_HORIZON: [number, number, number] = [0x9d / 255, 0xc4 / 255, 0xf0 / 255];
 const FOG: [number, number, number] = [0xb8 / 255, 0xd2 / 255, 0xf0 / 255];
@@ -222,13 +240,24 @@ for (let py = 0; py < H; py++) {
         for (let k = 1; k <= 6; k++) if (getBlock(Math.floor(cam.pos[0] + dx * hit.t) + (hit.nx ? hit.nx * 0 : 0), Math.floor(cam.pos[1] + dy * hit.t) + k, Math.floor(cam.pos[2] + dz * hit.t))) occ++;
         sky = 1 - occ / 12;
       }
-      // directional sun term on the face
+      // directional sun term on the face, plus a cast shadow from the terrain itself
       const ndl = Math.max(0, hit.nx * SUN[0] + hit.ny * SUN[1] + hit.nz * SUN[2]);
-      const light = 0.42 + 0.58 * (shade * (0.6 + 0.4 * sky)) + 0.18 * ndl;
-      // biome tint for tinted tiles (grass, leaves) - the atlas marks them with alpha 128
-      // alpha 128 in the atlas is the "tint me with the biome colour" flag
-      const a = tilePx(tile)[((Math.floor(hit.v * N) * N) + Math.floor(hit.u * N)) * 4 + 3];
-      const tinted = a === 128;
+      let sunVis = 1;
+      if (SHADOWS) {
+        const hx0 = cam.pos[0] + dx * hit.t, hy0 = cam.pos[1] + dy * hit.t, hz0 = cam.pos[2] + dz * hit.t;
+        // push the sample off the surface so the face does not shadow itself
+        sunVis = sunlit(hx0 + hit.nx * 0.05, hy0 + hit.ny * 0.05, hz0 + hit.nz * 0.05) ? 1 : 0;
+      }
+      // A shadow should read as "this face is turned away from the sun, and the ground agrees", not
+      // just as one dimmer term. So the sun contributes most of the face brightness when it is
+      // visible, and drops to a soft sky-only value when it is not.
+      const light = (0.42 + 0.58 * (shade * (0.6 + 0.4 * sky)) + 0.18 * ndl) * (sunVis ? 1 : 0.62);
+      // Biome tint for tinted tiles. The engine decides this from `def.tint` in the block table and
+      // multiplies the material by the biome colour per vertex; an earlier version of this tool
+      // tested the atlas alpha for 128 instead, which is wrong -- alpha 128 is the mask value, and
+      // every `tint` block has it. The test nobody noticed: grass rendered grey, because the tint
+      // path never fired.
+      const tinted = !!BLOCKS[hit.hit]?.tint;
       const hx2 = cam.pos[0] + dx * hit.t, hz2 = cam.pos[2] + dz * hit.t;
       const tt = tintAt(Math.floor(hx2), Math.floor(hz2));
       const isLeaf = /leaves/.test(BLOCKS[hit.hit]?.name ?? '');

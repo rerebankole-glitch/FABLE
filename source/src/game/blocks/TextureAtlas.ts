@@ -539,14 +539,28 @@ const cracks = (stage: number): Painter => (c) => {
 
 const OAK = hex(0x9c7a4a), BIRCH = hex(0xd8cfa8), SPRUCE = hex(0x6b4b2a), DARK = hex(0x4a3320);
 
+// ---- base materials -------------------------------------------------------------------------
+// These are NOT tile painters, and they are not in the table below. `painters.ts` owns the stone,
+// stone-brick and cobblestone TILES; what is left here are the furniture tiles (altar, spark lever,
+// hearth, Mending Stone) that are built by drawing a base surface and stamping detail on top.
+//
+// They are named `base*Painter` and declared separately so they cannot be mistaken for the live
+// tile painters -- the duplicate `voidstone` table entry was exactly that confusion, and deleting
+// it is what broke the altar. `tests/painters.test.ts` now enforces that no tile is claimed twice.
+const baseVoidStonePainter: Painter = (c) => {
+  stoneLike(hex(0x2a1e3e), 20, 0.3, 3)(c);
+  c.each((x, y) => (c.hash(x, y + 9) > 0.94 ? hex(0x6a4aa0) : null));
+};
+const baseStoneBricksPainter: Painter = brickPattern(hex(0x8a8a8a), hex(0x565656), 8, 4);
+
+// Fallback painters for tiles `painters.ts` and `mcTiles.ts` do not claim.
+//
+// 34 entries were deleted from this table because `painters.ts` already claims those tiles: they
+// were shadowed copies that could never run. Having two implementations of stone (a `stoneLike`
+// here and a `stony` there) with different maths is the worst version of that -- editing the one
+// that does not run produces no effect and wastes a debugging cycle. `tests/painters.test.ts` now
+// fails if a tile is claimed twice.
 const PAINTERS: Record<string, Painter> = {
-  stone: stoneLike(hex(0x7d7d7d), 12),
-  deep_stone: stoneLike(hex(0x4c4c52), 10, 0.35, 3),
-  dirt,
-  grass_top: grassTop,
-  grass_side: grassSide(false),
-  snow_grass_side: grassSide(true),
-  snow: (c) => { blobFill(c, ramp(hex(0xf2f6ff), 0.9, 1, 5), 4); for (let i = 0; i < 4; i++) c.set(ri(c, N), ri(c, N), gray(255)); for (let i = 0; i < 3; i++) lump(c, ri(c, N), ri(c, N), 1.5, 1, ramp(hex(0xf2f6ff), 0.9, 1, 5), 2); },
   // Sand: fine grain, almost no structure. The old version scattered six `shade(pal[0], 0.92)`
   // pixels, which on a 6-entry ramp near its dark end is a near-black dot -- at 32px that read as
   // fly specks across the beach. Real sand's darkest grain is only a few percent below the mean.
@@ -558,83 +572,21 @@ const PAINTERS: Record<string, Painter> = {
   // runs. It is left reachable for tiles painters.ts does not cover, but do not tune sand here; the
   // live painter is in painters.ts. (This cost a full edit cycle: sand was edited here and the
   // output did not change at all.)
-  sand: (c) => { const pal = ramp(hex(0xdbd2a0), 0.86, 1.08, 6); c.each((x, y) => pal[q(Math.min(0.999, c.vn(x, y * 2, 6) * 0.7 + blob(c, x, y, 3) * 0.3), 6)]); for (let i = 0; i < 6; i++) c.set(ri(c, N), ri(c, N), shade(pal[0], 0.92)); for (let i = 0; i < 4; i++) c.set(ri(c, N), ri(c, N), pal[5]); },
-  red_sand: (c) => { const pal = ramp(hex(0xb8642e), 0.84, 1.08, 6); c.each((x, y) => pal[q(Math.min(0.999, c.vn(x, y * 2, 6) * 0.7 + blob(c, x, y, 3) * 0.3), 6)]); for (let i = 0; i < 6; i++) c.set(ri(c, N), ri(c, N), shade(pal[0], 0.92)); },
-  gravel: (c) => { const pal = ramp(hex(0x8a8580), 0.62, 1.16, 6); blobFill(c, pal, 2.5, 2); for (let i = 0; i < 9; i++) lump(c, ri(c, N), ri(c, N), 1 + c.rnd() * 1.3, 0.8 + c.rnd() * 0.9, pal, 2 + ri(c, 3)); c.each((x, y) => (c.hash(x, y) < 0.06 ? pal[0] : null)); },
-  clay: stoneLike(hex(0x9ea4b0), 6, 0.15, 3),
-  mud: (c) => { stoneLike(hex(0x4a3b33), 10, 0.3, 2)(c); for (let i = 0; i < 3; i++) { const x = ri(c, N), y = ri(c, N); c.set(x, y, hex(0x2e231d)); c.set(wrap(x + 1), y, hex(0x2e231d)); } },
-  ice: (c) => { blobFill(c, ramp(hex(0xa6cdf6), 0.9, 1.06, 5), 5); cracksOn(c, hex(0xe0f2ff), 3, 4, 1); cracksOn(c, hex(0x7aa8e0), 2, 3, 1); cloud(c, 0.05, 6); },
-  packed_ice: (c) => { blobFill(c, ramp(hex(0x86b2e4), 0.88, 1.06, 5), 4); cracksOn(c, hex(0xb8d8f8), 2, 3, 1); },
   // Water: deep blue base with soft tileable swells. Two wrapping sine bands at shallow angles give the
   // rolling wave shape, value noise breaks up the banding, and sparse foam pixels sit only on the crests.
-  water: (c) => {
-    const pal = ramp(hex(0x2f62c8), 0.66, 1.18, 6);
-    const swell = (x: number, y: number) => {
-      const u = (x + 0.5) / N, v = (y + 0.5) / N;
-      const s1 = Math.sin((u * 1 + v * 2) * Math.PI * 2) * 0.5 + 0.5;
-      const s2 = Math.sin((u * 2 - v * 1) * Math.PI * 2 + 2.3) * 0.5 + 0.5;
-      return s1 * 0.5 + s2 * 0.5;
-    };
-    c.each((x, y) => {
-      const h = Math.min(0.999, swell(x, y) * 0.45 + blob(c, x, y, 6, 2) * 0.55);
-      return pal[q(h, 6)];
-    });
-    // sparse foam: only where a swell peak and the noise peak coincide, so highlights sit on wave tops
-    c.each((x, y) => (swell(x, y) > 0.9 && c.vn(x, y, 5, 2) > 0.62 && c.hash(x, y) > 0.4 ? hex(0xbcdcfb) : null));
-    cloud(c, 0.05, 7, 3);
-  },
   // Lava: dark basalt crust plates dominate, with thin bright molten cracks running along the plate seams
   // (seamless worley) and a hot glow bleeding a pixel or two out of each crack. A few ember specks on top.
-  lava: (c) => {
-    const seeds: number[][] = []; for (let i = 0; i < 4; i++) seeds.push([c.rnd() * N, c.rnd() * N]);
-    const crustPal = ramp(hex(0x431409), 0.7, 1.5, 5);
-    c.each((x, y) => {
-      let d1 = 1e9, d2 = 1e9;
-      for (const sd of seeds) for (let wx = -N; wx <= N; wx += N) for (let wy = -N; wy <= N; wy += N) {
-        const d = Math.hypot(sd[0] + wx - x - 0.5, sd[1] + wy - y - 0.5);
-        if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d;
-      }
-      const n = c.vn(x, y, 5, 9);
-      const edge = (d2 - d1) + (n - 0.5) * 0.8; // wobble the seam so cracks aren't straight
-      if (edge < 0.22) return hex(0xffce6a);            // white-hot crack core
-      if (edge < 0.55) return mix(hex(0xe8730f), hex(0xffae33), c.hash(x, y)); // molten shoulder
-      if (edge < 0.95) return mix(hex(0x7a1e05), hex(0xb83c08), c.hash(x, y)); // cooling glow at the crack rim
-      return crustPal[q(Math.min(0.999, n * 0.75 + c.hash(x, y) * 0.25), 5)]; // dark crust plate
-    });
-    // ember specks in the crust and a couple of darkest cooled scabs
-    for (let i = 0; i < 4; i++) { const x = ri(c, N), y = ri(c, N); c.set(x, y, hex(0xd4601a)); }
-    for (let i = 0; i < 5; i++) { const x = ri(c, N), y = ri(c, N); c.set(x, y, hex(0x2a0b04)); c.set(wrap(x + 1), y, hex(0x351005)); }
-    cloud(c, 0.06, 6, 4);
-  },
-  bedrock: stoneLike(hex(0x484848), 45, 0.2, 5),
-  sandstone_top: (c) => { blobFill(c, ramp(hex(0xd9cd93), 0.9, 1.05, 5), 4); cloud(c, 0.04); },
-  sandstone_side: (c) => { const pal = ramp(hex(0xd9cd93), 0.76, 1.06, 6); c.each((x, y) => (y % 5 === 4 ? pal[0] : y % 5 === 0 ? pal[5] : pal[2 + q(blob(c, x, y, 4), 3)])); for (let i = 0; i < 3; i++) { const x = ri(c, N), y = ri(c, N); if (y % 5 !== 4) c.set(x, y, pal[1]); } },
-  terracotta: (c) => { const pal = ramp(hex(0x9a5a3c), 0.84, 1.08, 6); c.each((x, y) => pal[q(c.vn(x, y * 0.5, 4), 6)]); cloud(c, 0.04); },
-  oak_log: logSide(hex(0x6a4f2c), 30), oak_log_top: logTop(hex(0x6a4f2c), OAK), oak_planks: planks(OAK), oak_leaves: leaves(180, 0.42),
-  birch_log: (c) => { logSide(hex(0xe4e0d2), 16)(c); for (let i = 0; i < 6; i++) { const x = ri(c, N), y = ri(c, N), w = 1 + ri(c, 3); for (let k = 0; k < w; k++) c.set(wrap(x + k), y, hex(0x2c2c2c)); if (c.rnd() < 0.5) c.set(wrap(x + 1), wrap(y + 1), hex(0x3a3a3a)); } },
-  birch_log_top: logTop(hex(0xe4e0d2), BIRCH), birch_planks: planks(BIRCH), birch_leaves: leaves(190, 0.42),
-  spruce_log: logSide(hex(0x4a3320), 25), spruce_log_top: logTop(hex(0x4a3320), SPRUCE), spruce_planks: planks(SPRUCE), spruce_leaves: leaves(150, 0.40, 0.55),
-  dark_log: logSide(hex(0x3a2818), 20), dark_log_top: logTop(hex(0x3a2818), DARK), dark_planks: planks(DARK), dark_leaves: leaves(140, 0.44, 0.55),
-  stripped_log: (c) => { const pal = ramp(OAK, 0.8, 1.12, 6); c.each((x, y) => pal[q(c.vn(x * 1.5, y * 0.3, 3), 6)]); for (let x = 0; x < N; x += 5) for (let y = 0; y < N; y++) if (c.hash(x, Math.floor(y / 4)) > 0.5) c.set(x, y, pal[1]); },
-  stripped_log_top: logTop(OAK, OAK),
   oak_sapling: (c) => { cross((x, y, cc) => (x >= 7 && x <= 8 && y >= 9 ? hex(0x6a4f2c) : (Math.abs(x - 7.5) + Math.abs(y - 6) < 5 && cc.hash(x, y) > 0.2 ? shade(hex(0x4d9a34), 0.8 + cc.hash(x, y) * 0.4) : null)))(c); spriteShade(c); },
   birch_sapling: (c) => { cross((x, y, cc) => (x >= 7 && x <= 8 && y >= 9 ? hex(0xd8d0c0) : (Math.abs(x - 7.5) + Math.abs(y - 6) < 5 && cc.hash(x, y) > 0.2 ? shade(hex(0x74b34a), 0.8 + cc.hash(x, y) * 0.4) : null)))(c); spriteShade(c); },
   spruce_sapling: (c) => { cross((x, y, cc) => (x >= 7 && x <= 8 && y >= 10 ? hex(0x4a3320) : (Math.abs(x - 7.5) < (y - 1) / 2.2 && y >= 2 && y < 12 && cc.hash(x, y) > 0.25 ? shade(hex(0x2f6b3a), 0.8 + cc.hash(x, y) * 0.4) : null)))(c); spriteShade(c); },
-  coal_ore: ore(hex(0x262626), 8), copper_ore: ore(hex(0xc87a45), 7), iron_ore: ore(hex(0xd8b092), 7), gold_ore: ore(hex(0xf2d243), 6),
-  ember_ore: ore(hex(0xf04a20), 7, true), crystal_ore: ore(hex(0x5fe8e0), 5, true),
-  cobblestone: cobble(false), mossy_cobblestone: cobble(true),
-  stone_bricks: brickPattern(hex(0x8a8a8a), hex(0x565656), 8, 4),
-  bricks: brickPattern(hex(0x9c4a3a), hex(0xb8ab9c), 8, 4, 3),
   glass: (c) => c.each((x, y) => (x === 0 || y === 0 || x === 15 || y === 15 ? hex(0xe6f3fc) : (x + y === 5 || x + y === 6 || x + y === 19 || x + y === 20) ? [255, 255, 255, 110] : [255, 255, 255, 0])),
   // Wool, stained glass and carpet. Each family is one painter with a colour argument, so the 16
   // variants of a family share a pattern and differ only in hue -- which is how vanilla's sets read.
   wool: (c) => woolWeave(c, hex(0xe0e6ec)),
-  voidstone: (c) => { stoneLike(hex(0x2a1e3e), 20, 0.3, 3)(c); c.each((x, y) => (c.hash(x, y + 9) > 0.94 ? hex(0x6a4aa0) : null)); },
   lumen: (c) => {
     const pal = ramp(hex(0xb8862c), 0.72, 1.04, 5); blobFill(c, pal, 3);
     for (let i = 0; i < 6; i++) { const x = ri(c, N), y = ri(c, N); lump(c, x, y, 1.5 + c.rnd(), 1.2 + c.rnd() * 0.6, [hex(0xd8a83a), hex(0xf2cc5a), hex(0xfff0a8), hex(0xfffbe0), hex(0xffffff)], 2); c.set(x, y, hex(0xfffbe0)); }
   },
-  hellstone: (c) => { stoneLike(hex(0x6e2424), 18, 0.4, 4)(c); c.each((x, y) => (c.hash(x, y + 3) > 0.9 ? hex(0x3a1010) : null)); },
   crafting_table_top: (c) => { planks(OAK)(c); c.each((x, y) => (x % 5 === 2 || y % 5 === 2 ? hex(0x4a3320) : (x < 2 || y < 2 || x > 13 || y > 13) ? shade(OAK, 0.72) : null)); c.each((x, y) => ((x % 5 === 3 || y % 5 === 3) && !(x % 5 === 2 || y % 5 === 2) ? shade(c.get(x, y), 1.1) : null)); },
   crafting_table_side: (c) => { planks(OAK)(c); c.rect(0, 0, 15, 1, shade(OAK, 0.72)); c.rect(0, 2, 15, 2, shade(OAK, 1.1)); c.rect(3, 4, 5, 6, hex(0x9a9a9a)); c.rect(3, 4, 5, 4, hex(0xc4c4c4)); c.rect(4, 7, 4, 12, hex(0x4a3320)); c.rect(10, 4, 12, 5, hex(0xc0c0c0)); c.rect(10, 4, 12, 4, hex(0xe8e8e8)); c.rect(11, 6, 11, 12, hex(0x4a3320)); },
   furnace_side: (c) => { cobble(false)(c); c.each((x, y) => shade(c.get(x, y), 0.82)); },
@@ -650,8 +602,8 @@ const PAINTERS: Record<string, Painter> = {
   door_bottom: (c) => { planks(OAK)(c); c.rect(0, 15, 15, 15, shade(OAK, 0.6)); c.rect(0, 0, 0, 15, shade(OAK, 0.6)); c.rect(15, 0, 15, 15, shade(OAK, 0.6)); c.rect(5, 3, 10, 9, shade(OAK, 0.75)); c.rect(6, 4, 9, 8, shade(OAK, 0.95)); c.rect(12, 2, 13, 3, hex(0xb0b0b0)); c.set(12, 2, hex(0xe0e0e0)); },
   bed_top: (c) => { c.each((x, y) => (y < 5 ? gray(226 + c.hash(x, y) * 24) : shade(hex(0xb03030), 0.88 + c.hash(x, y) * 0.16))); c.rect(0, 5, 15, 5, hex(0x8a2020)); c.rect(0, 4, 15, 4, gray(200)); c.rect(0, 0, 15, 0, hex(0x5a3a1a)); c.rect(0, 15, 15, 15, hex(0x5a3a1a)); c.rect(0, 0, 0, 15, hex(0x5a3a1a)); c.rect(15, 0, 15, 15, hex(0x5a3a1a)); },
   bed_side: (c) => { planks(OAK)(c); c.rect(0, 7, 15, 10, hex(0xb03030)); c.rect(0, 7, 15, 7, hex(0xc84848)); c.rect(0, 10, 15, 10, hex(0x8a2020)); },
-  altar_top: (c) => { PAINTERS.voidstone(c); c.rect(3, 3, 12, 12, hex(0x2a1e44)); c.each((x, y) => ((x === 7 || x === 8) && y >= 4 && y <= 11 || (y === 7 || y === 8) && x >= 4 && x <= 11 ? hex(0x5fe8e0) : null)); bevel(c, (x, y) => x >= 3 && x <= 12 && y >= 3 && y <= 12, 1.3, 0.7); },
-  altar_side: (c) => { PAINTERS.voidstone(c); c.rect(0, 4, 15, 5, hex(0x5fe8e0)); c.rect(0, 4, 15, 4, hex(0x9ff4ee)); c.rect(0, 0, 15, 1, hex(0x3a2a5a)); },
+  altar_top: (c) => { baseVoidStonePainter(c); c.rect(3, 3, 12, 12, hex(0x2a1e44)); c.each((x, y) => ((x === 7 || x === 8) && y >= 4 && y <= 11 || (y === 7 || y === 8) && x >= 4 && x <= 11 ? hex(0x5fe8e0) : null)); bevel(c, (x, y) => x >= 3 && x <= 12 && y >= 3 && y <= 12, 1.3, 0.7); },
+  altar_side: (c) => { baseVoidStonePainter(c); c.rect(0, 4, 15, 5, hex(0x5fe8e0)); c.rect(0, 4, 15, 4, hex(0x9ff4ee)); c.rect(0, 0, 15, 1, hex(0x3a2a5a)); },
   barrel_side: (c) => { c.each((x, y) => shade(hex(0x8a6a3a), 0.85 + (x % 3 === 0 ? -0.18 : x % 3 === 1 ? 0.08 : 0) + c.hash(x, y) * 0.1)); c.rect(0, 2, 15, 3, hex(0x4a4a50)); c.rect(0, 2, 15, 2, hex(0x6a6a72)); c.rect(0, 12, 15, 13, hex(0x4a4a50)); c.rect(0, 12, 15, 12, hex(0x6a6a72)); },
   barrel_top: (c) => { planks(hex(0x8a6a3a))(c); c.each((x, y) => { const d = Math.hypot(x - 7.5, y - 7.5); return d > 6.5 && d < 7.6 ? hex(0x4a4a50) : null; }); },
   // ---- Spark circuitry. Unpowered parts are a dull verdigris; powered parts light to a hot
@@ -660,16 +612,16 @@ const PAINTERS: Record<string, Painter> = {
   spark_dust_on: (c) => { c.fill([0, 0, 0, 0]); c.rect(0, 7, 15, 8, hex(0x5fe8e0)); c.rect(0, 7, 15, 7, hex(0xb0fff8)); c.rect(7, 0, 8, 15, hex(0x5fe8e0)); c.rect(7, 0, 7, 15, hex(0xb0fff8)); c.each((x, y) => (c.hash(x, y) > 0.88 && ((y >= 6 && y <= 9) || (x >= 6 && x <= 9)) ? hex(0xe8fffc) : null)); },
   spark_torch: (c) => { c.fill([0, 0, 0, 0]); c.rect(7, 8, 8, 15, hex(0x8a6a3a)); c.rect(7, 8, 7, 15, hex(0xa8824c)); c.rect(8, 9, 8, 15, hex(0x6a4a24)); c.rect(7, 5, 8, 7, hex(0x5fe8e0)); c.rect(6, 6, 9, 6, hex(0x9ff4ee)); c.set(7, 5, hex(0xe8fffc)); c.set(8, 6, hex(0xb0fff8)); },
   spark_torch_off: (c) => { c.fill([0, 0, 0, 0]); c.rect(7, 8, 8, 15, hex(0x6a5230)); c.rect(7, 8, 7, 15, hex(0x84663c)); c.rect(7, 5, 8, 7, hex(0x2a4a48)); c.rect(6, 6, 9, 6, hex(0x35605c)); },
-  spark_lever: (c) => { PAINTERS.cobblestone(c); c.rect(6, 10, 9, 14, hex(0x4a4a52)); c.rect(6, 10, 9, 10, hex(0x6a6a74)); c.rect(9, 4, 10, 10, hex(0x8a6a3a)); c.set(9, 3, hex(0x2a6a66)); c.set(10, 3, hex(0x2a6a66)); },
-  spark_lever_on: (c) => { PAINTERS.cobblestone(c); c.rect(6, 10, 9, 14, hex(0x4a4a52)); c.rect(6, 10, 9, 10, hex(0x6a6a74)); c.rect(5, 4, 6, 10, hex(0x8a6a3a)); c.set(5, 3, hex(0x5fe8e0)); c.set(6, 3, hex(0xb0fff8)); },
+  spark_lever: (c) => { cobble(false)(c); c.rect(6, 10, 9, 14, hex(0x4a4a52)); c.rect(6, 10, 9, 10, hex(0x6a6a74)); c.rect(9, 4, 10, 10, hex(0x8a6a3a)); c.set(9, 3, hex(0x2a6a66)); c.set(10, 3, hex(0x2a6a66)); },
+  spark_lever_on: (c) => { cobble(false)(c); c.rect(6, 10, 9, 14, hex(0x4a4a52)); c.rect(6, 10, 9, 10, hex(0x6a6a74)); c.rect(5, 4, 6, 10, hex(0x8a6a3a)); c.set(5, 3, hex(0x5fe8e0)); c.set(6, 3, hex(0xb0fff8)); },
   spark_plate: (c) => { c.fill([0, 0, 0, 0]); c.rect(1, 1, 14, 14, hex(0x6a6a74)); c.rect(1, 1, 14, 1, hex(0x8a8a94)); c.rect(1, 14, 14, 14, hex(0x3a3a42)); c.rect(1, 1, 1, 14, hex(0x8a8a94)); c.rect(14, 1, 14, 14, hex(0x3a3a42)); },
   spark_plate_on: (c) => { c.fill([0, 0, 0, 0]); c.rect(1, 1, 14, 14, hex(0x5a7a7c)); c.rect(1, 1, 14, 1, hex(0x9ff4ee)); c.rect(1, 14, 14, 14, hex(0x2a4a48)); c.rect(1, 1, 1, 14, hex(0x7fd8d2)); c.rect(14, 1, 14, 14, hex(0x2a4a48)); },
   shunt_side: (c) => { planks(hex(0x9a7a4a))(c); c.rect(0, 0, 15, 2, hex(0x6a6a74)); c.rect(0, 0, 15, 0, hex(0x8a8a94)); c.rect(0, 13, 15, 15, hex(0x4a4a52)); c.each((x, y) => (c.hash(x, y) > 0.93 ? shade(c.get(x, y), 0.8) : null)); },
   shunt_face: (c) => { c.each(() => hex(0x8a8a94)); c.rect(2, 2, 13, 13, hex(0x6a6a74)); c.rect(2, 2, 13, 2, hex(0xa0a0aa)); c.rect(2, 13, 13, 13, hex(0x3a3a42)); c.rect(6, 6, 9, 9, hex(0x2a6a66)); },
   shunt_head: (c) => { c.each(() => hex(0xa8824c)); c.rect(0, 0, 15, 1, hex(0xc8a06a)); c.rect(0, 14, 15, 15, hex(0x7a5a30)); c.rect(5, 5, 10, 10, hex(0x8a6a3a)); bevel(c, (x, y) => x >= 5 && x <= 10 && y >= 5 && y <= 10, 1.2, 0.75); },
   // ---- Brewing Hearth: a squat stone basin with a cyan steep glowing in the bowl.
-  hearth_top: (c) => { PAINTERS.stone_bricks(c); c.each((x, y) => { const d = Math.hypot(x - 7.5, y - 7.5); return d < 5 ? hex(0x2a4a48) : d < 6 ? hex(0x4a4a52) : null; }); c.each((x, y) => { const d = Math.hypot(x - 7.5, y - 7.5); return d < 3.4 ? shade(hex(0x5fe8e0), 0.8 + c.hash(x, y) * 0.5) : null; }); c.set(6, 6, hex(0xe8fffc)); bevel(c, (x, y) => Math.hypot(x - 7.5, y - 7.5) < 6, 1.25, 0.72); },
-  hearth_side: (c) => { PAINTERS.stone_bricks(c); c.rect(3, 5, 12, 11, hex(0x4a4a52)); c.rect(3, 5, 12, 5, hex(0x6a6a74)); c.rect(4, 6, 11, 10, hex(0x2a4a48)); c.rect(5, 8, 10, 9, hex(0x5fe8e0)); c.rect(5, 8, 10, 8, hex(0x9ff4ee)); },
+  hearth_top: (c) => { baseStoneBricksPainter(c); c.each((x, y) => { const d = Math.hypot(x - 7.5, y - 7.5); return d < 5 ? hex(0x2a4a48) : d < 6 ? hex(0x4a4a52) : null; }); c.each((x, y) => { const d = Math.hypot(x - 7.5, y - 7.5); return d < 3.4 ? shade(hex(0x5fe8e0), 0.8 + c.hash(x, y) * 0.5) : null; }); c.set(6, 6, hex(0xe8fffc)); bevel(c, (x, y) => Math.hypot(x - 7.5, y - 7.5) < 6, 1.25, 0.72); },
+  hearth_side: (c) => { baseStoneBricksPainter(c); c.rect(3, 5, 12, 11, hex(0x4a4a52)); c.rect(3, 5, 12, 5, hex(0x6a6a74)); c.rect(4, 6, 11, 10, hex(0x2a4a48)); c.rect(5, 8, 10, 9, hex(0x5fe8e0)); c.rect(5, 8, 10, 8, hex(0x9ff4ee)); },
   // ---- Trackway: two iron rails on dark sleepers. The curve tile bends the rails through the
   // tile so a corner reads as a corner, and the slope tile adds a shadow gradient up the ramp.
   track_straight: (c) => {
@@ -698,14 +650,14 @@ const PAINTERS: Record<string, Painter> = {
   },
   // ---- Mending Stone: a stone block with an iron face plate and a worn hammer mark.
   mending_top: (c) => {
-    PAINTERS.stone_bricks(c);
+    baseStoneBricksPainter(c);
     c.rect(2, 2, 13, 13, hex(0x6a6a74)); c.rect(2, 2, 13, 2, hex(0x9a9aa6)); c.rect(2, 13, 13, 13, hex(0x3a3a42));
     c.rect(5, 5, 10, 10, hex(0x55555e));
     c.each((x, y) => (c.hash(x, y) > 0.9 && x > 4 && x < 11 && y > 4 && y < 11 ? hex(0x84848e) : null));
     bevel(c, (x, y) => x >= 2 && x <= 13 && y >= 2 && y <= 13, 1.25, 0.72);
   },
   mending_side: (c) => {
-    PAINTERS.stone_bricks(c);
+    baseStoneBricksPainter(c);
     c.rect(0, 3, 15, 6, hex(0x6a6a74)); c.rect(0, 3, 15, 3, hex(0x9a9aa6)); c.rect(0, 6, 15, 6, hex(0x3a3a42));
     c.rect(4, 8, 11, 12, hex(0x55555e)); c.rect(4, 8, 11, 8, hex(0x7c7c88));
   },
@@ -717,7 +669,6 @@ const PAINTERS: Record<string, Painter> = {
   cactus_side: (c) => c.each((x, y) => (x === 0 || x === 15 ? [0, 0, 0, 0] : shade(hex(0x5f9e3a), (x % 4 === 2 ? 0.78 : x % 4 === 3 ? 1.08 : 1) + (c.hash(x, y) > 0.92 ? 0.3 : 0) + c.hash(x, y) * 0.06))),
   cactus_top: (c) => c.each((x, y) => (x === 0 || x === 15 || y === 0 || y === 15 ? hex(0x4a7a2a) : shade(hex(0x6fae4a), 0.9 + c.hash(x, y) * 0.15))),
   reeds: (c) => { cross((x, y, cc) => (x >= 6 && x <= 9 ? shade(hex(0x9ac86a), (y % 5 === 0 ? 0.75 : 1) + cc.hash(x, y) * 0.1) : null))(c); spriteShade(c); },
-  farmland: (c) => { dirt(c); c.each((x, y) => (y % 4 === 1 ? shade(c.get(x, y), 0.55) : y % 4 === 2 ? shade(c.get(x, y), 0.85) : null)); },
   wheat_0: crop(0, 3, hex(0x6fbf4a)), wheat_1: crop(1, 3, hex(0x7fc04a)), wheat_2: crop(2, 3, hex(0xa8b848)), wheat_3: crop(3, 3, hex(0xc8a840), hex(0xe8c860)),
   carrot_0: crop(0, 2, hex(0x4faa3a)), carrot_1: crop(1, 2, hex(0x4faa3a)), carrot_2: (c) => { crop(2, 2, hex(0x3f9a30))(c); for (let x = 2; x < 15; x += 4) { c.rect(x, 14, x + 1, 15, hex(0xf08030)); c.set(x, 14, hex(0xffa050)); } },
   potato_0: crop(0, 2, hex(0x5fa04a)), potato_1: crop(1, 2, hex(0x5fa04a)), potato_2: (c) => { crop(2, 2, hex(0x4f9040))(c); for (let x = 3; x < 15; x += 5) { c.rect(x, 13, x + 1, 14, hex(0xd8b060)); c.set(x, 13, hex(0xe8c880)); } },

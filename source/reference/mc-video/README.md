@@ -396,3 +396,64 @@ in the art. Print the actual pixel grid before acting on a histogram.
   ambience in charge the rest of the time. Now 7–15 minutes.
 - **The shader added blue to shadows.** The grade's shadow term was `- vec3(0.006, 0.003, -0.010)`,
   i.e. +0.010 blue, which turns neutral grey stone purple. Reduced to +0.002 and redistributed.
+
+## Round 5 — baked sun shadows, and four ways a shadow can be wrong
+
+Follow-up F asked why the item icons looked bad and to make the engine better. The icon answer was
+that the art was fine — the preview tool was rounding coordinates — but the shadow work produced a
+proper catalogue of subtle failure modes, all of which *look plausible* while being wrong. This is
+worth recording because none of them threw an error and three of the four produced a picture.
+
+### The feature
+
+Reference Minecraft lights a face by `dot(normal, sun)` and nothing else. Vibrant Visuals adds real
+cast shadows and deliberately made them **pixelated** to sit with the art. A shadow map is the
+obvious implementation and the wrong one for a voxel engine: a second pass, a framebuffer, a matrix
+per frame, and a filtered edge that then has to be quantised back into blocks. The terrain is
+already in hand at mesh time, so the shadow is baked into the existing per-vertex shade channel
+(AO × face shading × sun visibility). Free at draw time, blocky by construction, no new state.
+
+### The four wrong versions
+
+1. **Per-vertex voxel DDA.** Correct, and 1.06 s per chunk against an 87 ms mesh. A sun ray only
+   cares about the tallest opaque block in each column, so the region collapses to one heightmap
+   and a ray becomes a handful of comparisons: 5.5 ms.
+
+2. **A point in its own shadow.** Every vertex inside a tall column is shadowed by the column it
+   sits in, and every side face's ray starts inside its own cube. 95% of all ±X faces came back
+   shadowed. Fixed with a half-block nudge along the face normal plus skipping the point's own
+   column.
+
+3. **Wrong coordinate frame.** `build()` takes the *world* coordinate of pad cell (0,0); querying
+   with padded coordinates instead shears the map by the pad offset. The result is still a coherent
+   shadow map in the right direction — just anchored 16 blocks away from the geometry casting it.
+   Nothing about it looks like a bug. Fixed by making `visible()` take world coordinates and doing
+   the conversion in exactly one place.
+
+4. **Underground counted as shadow.** Caves and the undersides of overhangs are enclosed, so the
+   ray test says "blocked" for all of them: 65% of the mesh surface area, which would have made the
+   world read as permanent dusk. Caves are the sky/block light channels' problem. Guarded with the
+   same heightmap: a point below its own column's surface is enclosed, answer "lit".
+
+### And two ways the *measurement* was wrong
+
+- A probe that classified any shade below `0.72` as "shadow" was counting **AO** (0.5 / 0.66 /
+  0.83) and face shading (bottom faces = 0.5). It reported 43% darkening that did not exist.
+  Shadows must be measured by comparing against the AO-only lattice, not by an absolute threshold.
+- The software renderer tested the atlas alpha for `128` to decide whether a tile takes a biome
+  tint. The engine decides that from `def.tint` in the block table. The tool therefore rendered
+  **every grass block grey** and this was never noticed, because a grey tree-covered hill still
+  looks like a hill. Fixing the tool changed the picture completely.
+
+**The rule, for the third time in this project: when a measurement looks alarming, verify the
+measuring instrument before touching the asset.** The tone-statistics bug (`N=16` on 32-px tiles),
+the icon-stipple bug (a rounded preview canvas), and this tint bug were all the same mistake.
+
+### What was kept
+
+`SUN_DIR` is (0.55, 0.78, 0.30) normalised — 51° elevation. The baked field is a 9-sample cone
+across the sun's disc, box-blurred by 2 blocks; the blur is what turns per-column sampling noise
+into a gradient. The shadow is weighted by `dot(faceNormal, sun)` so a wall facing away takes none:
+a flat multiplier darkened every face in the same patches, which reads as overcast rather than as
+sun and shade. On real terrain it reaches 8.5% of top faces at up to 8% darker, and costs ~5 ms per
+chunk on top of the mesh.

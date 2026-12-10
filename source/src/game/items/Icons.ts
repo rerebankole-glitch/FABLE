@@ -672,17 +672,42 @@ function drawArt(ctx: CanvasRenderingContext2D, art: string[], colors: Record<st
     }
   });
   if (!authored) {
+    // The auto-rim tests the EIGHT neighbours, not four.
+    //
+    // A round shape only touches the neighbouring row diagonally. With a 4-neighbour test the
+    // corner pixels of a circle are not adjacent to anything filled in the row above, so they get
+    // no rim and the silhouette's outline breaks at every 45 degrees. Eight-connected closes those
+    // corners, so the rim is a continuous 1px line. This only affects sprites that have no
+    // authored 'o'; the authored ones are painted exactly as drawn.
     const snap = g.map((r) => r.slice());
     for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
       if (snap[y][x]) continue;
-      if (snap[y - 1]?.[x] || snap[y + 1]?.[x] || snap[y][x - 1] || snap[y][x + 1]) g[y][x] = 'o';
+      let touch = false;
+      for (let dy = -1; dy <= 1 && !touch; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        if (snap[y + dy]?.[x + dx]) { touch = true; break; }
+      }
+      if (touch) g[y][x] = 'o';
     }
   }
-  for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
-    const ch = g[y][x];
-    if (!ch) continue;
-    ctx.fillStyle = pal[ch] || '#f0f';
-    ctx.fillRect(x, y, 1, 1);
+  // Paint each pixel, merging horizontal runs of the same colour into one fillRect.
+  //
+  // This is a small win (fewer draw calls) and, at integer scales, produces byte-identical output
+  // to one rect per pixel. It does NOT fix speckling -- an earlier comment here claimed the icons
+  // were stippled because 1px rects were being antialiased against each other, and that was wrong:
+  // simultaneous 1px fills in integer-coordinate mode do not leave gaps. The stipple was in a
+  // preview tool that rounded sub-pixel coordinates, not in the game. See reference/mc-video.
+  for (let y = 0; y < 16; y++) {
+    let x = 0;
+    while (x < 16) {
+      const ch = g[y][x];
+      if (!ch) { x++; continue; }
+      let run = 1;
+      while (x + run < 16 && g[y][x + run] === ch) run++;
+      ctx.fillStyle = pal[ch] || '#f0f';
+      ctx.fillRect(x, y, run, 1);
+      x += run;
+    }
   }
 }
 
@@ -854,7 +879,12 @@ export function drawBlockIcon(ctx: CanvasRenderingContext2D, blockId: number, si
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
     const i = (y * size + x) * 4;
     if (filled(x, y)) { out.data[i] = d[i]; out.data[i + 1] = d[i + 1]; out.data[i + 2] = d[i + 2]; out.data[i + 3] = 255; continue; }
-    if (filled(x - 1, y) || filled(x + 1, y) || filled(x, y - 1) || filled(x, y + 1)) { out.data[i] = 20; out.data[i + 1] = 18; out.data[i + 2] = 16; out.data[i + 3] = 200; }
+    // Eight-connected for the same reason as the sprite rim: an isometric cube's top and side faces
+    // meet their outline on a diagonal, and a 4-neighbour test leaves the diagonal edges dotted.
+    if (filled(x - 1, y) || filled(x + 1, y) || filled(x, y - 1) || filled(x, y + 1)
+      || filled(x - 1, y - 1) || filled(x + 1, y - 1) || filled(x - 1, y + 1) || filled(x + 1, y + 1)) {
+      out.data[i] = 20; out.data[i + 1] = 18; out.data[i + 2] = 16; out.data[i + 3] = 200;
+    }
   }
   ctx.putImageData(out, 0, 0);
 }

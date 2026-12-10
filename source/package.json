@@ -14,7 +14,7 @@
     "test:save": "esbuild tests/save.test.ts --bundle --platform=node --format=esm --outfile=dist/save.test.mjs --log-level=warning && node dist/save.test.mjs",
     "test:inventory": "esbuild tests/inventory.test.ts --bundle --platform=node --format=esm --outfile=dist/inventory.test.mjs --log-level=warning && node dist/inventory.test.mjs",
     "test:physics": "esbuild tests/physics.test.ts --bundle --platform=node --format=esm --outfile=dist/physics.test.mjs --log-level=warning && node dist/physics.test.mjs",
-    "test": "npm run -s test:save && npm run -s test:inventory && npm run -s test:physics && npm run -s test:validate && npm run -s test:pack && npm run -s test:packmap && npm run -s test:hand && npm run -s test:survival && npm run -s test:mesher && npm run -s test:signal && npm run -s test:streaming && npm run -s test:brewing && npm run -s test:pail && npm run -s test:blade && npm run -s test:vehicles && npm run -s test:dom && npm run -s test:building && npm run -s test:heldpose && npm run -s test:gamma && npm run -s test:headwear && npm run -s test:shader && npm run -s test:market && npm run -s test:marketui && npm run -s test:i18n && npm run -s test:skinrender && npm run -s test:mobart && npm run -s test:dyeing && npm run -s test:ravine && npm run -s test:art",
+    "test": "npm run -s test:save && npm run -s test:inventory && npm run -s test:physics && npm run -s test:validate && npm run -s test:pack && npm run -s test:packmap && npm run -s test:hand && npm run -s test:survival && npm run -s test:mesher && npm run -s test:signal && npm run -s test:streaming && npm run -s test:brewing && npm run -s test:pail && npm run -s test:blade && npm run -s test:vehicles && npm run -s test:dom && npm run -s test:building && npm run -s test:heldpose && npm run -s test:gamma && npm run -s test:headwear && npm run -s test:shader && npm run -s test:market && npm run -s test:marketui && npm run -s test:i18n && npm run -s test:skinrender && npm run -s test:mobart && npm run -s test:dyeing && npm run -s test:ravine && npm run -s test:art && npm run -s test:painters && npm run -s test:sunshadow",
     "test:headwear": "esbuild tests/headwear.test.ts --bundle --platform=node --format=esm --outfile=dist/headwear.test.mjs --log-level=warning && node dist/headwear.test.mjs",
     "test:shader": "esbuild tests/shader-addon.test.ts --bundle --platform=node --format=esm --outfile=dist/shader.test.mjs --log-level=warning && node dist/shader.test.mjs",
     "build:site": "npm run -s build && node tools/build-site.mjs",
@@ -50,7 +50,9 @@
     "test:mobart": "esbuild tests/mobart.test.ts --bundle --platform=node --format=esm --outfile=dist/mobart.test.mjs --log-level=warning && node dist/mobart.test.mjs",
     "test:dyeing": "esbuild tests/dyeing.test.ts --bundle --platform=node --format=esm --outfile=dist/dyeing.test.mjs --log-level=warning --external:three && node dist/dyeing.test.mjs",
     "test:ravine": "esbuild tests/ravine.test.ts --bundle --platform=node --format=esm --outfile=dist/ravine.test.mjs --log-level=warning && node dist/ravine.test.mjs",
-    "test:art": "esbuild tests/art.test.ts --bundle --platform=node --format=esm --outfile=dist/art.test.mjs --log-level=warning --external:three && node dist/art.test.mjs"
+    "test:art": "esbuild tests/art.test.ts --bundle --platform=node --format=esm --outfile=dist/art.test.mjs --log-level=warning --external:three && node dist/art.test.mjs",
+    "test:painters": "esbuild tests/painters.test.ts --bundle --platform=node --format=esm --outfile=dist/painters.test.mjs --log-level=warning && node dist/painters.test.mjs",
+    "test:sunshadow": "esbuild tests/sunshadow.test.ts --bundle --platform=node --format=esm --outfile=dist/sunshadow.test.mjs --log-level=warning && node dist/sunshadow.test.mjs"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.1.11",
