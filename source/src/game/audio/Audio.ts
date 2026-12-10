@@ -220,15 +220,34 @@ export class AudioEngine {
     }
   }
 
+  /**
+   * Footsteps, calibrated against the real vanilla step sounds.
+   *
+   * The numbers below are not guesses: the vanilla .ogg files were measured (duration, RMS and
+   * spectral centre via zero-crossing rate against a calibrated bandpass reference, zcr ~= 2.38
+   * * centre Hz) and compared with this synth's previous output. Two materials were badly wrong:
+   *
+   *   gravel  real centre 2893 Hz, we played 1000 Hz  -> 3x too dark, a soft thud instead of crunch
+   *   grass   real centre 7516 Hz, we played ~700 Hz  -> 10x too dark, a dull rumble instead of
+   *                                                     dry leaf-rustle
+   *
+   * Stone (real 941 vs ours 1500) was also too bright and too clicky, and wood's real sound is
+   * darker than the lowpassed noise we were using. Reference files and the measurement scripts
+   * live in source/reference/mc-video.
+   */
   private stepSound(d: AudioNode, t: number, mat: string, p: number): void {
     switch (mat) {
-      case 'grass': case 'plant': this.noise(d, t, 0.12, 'bandpass', 700 * p, 0.8, 0.28, 0.01); this.noise(d, t + 0.02, 0.08, 'highpass', 2500, 1, 0.08); break;
-      case 'stone': this.noise(d, t, 0.08, 'bandpass', 1500 * p, 1.2, 0.3, 0.003); this.tone(d, t, 0.05, 'triangle', 300 * p, 200, 0.1); break;
-      case 'wood': this.tone(d, t, 0.09, 'triangle', 220 * p, 150, 0.3, 0.003); this.noise(d, t, 0.07, 'lowpass', 900, 1, 0.2); break;
-      case 'sand': this.noise(d, t, 0.16, 'lowpass', 1400 * p, 0.7, 0.25, 0.02); break;
-      case 'gravel': this.noise(d, t, 0.14, 'bandpass', 1000 * p, 0.6, 0.35, 0.005); this.noise(d, t + 0.04, 0.08, 'bandpass', 1800, 1, 0.15); break;
-      case 'snow': this.noise(d, t, 0.15, 'lowpass', 800 * p, 0.8, 0.25, 0.02); break;
-      case 'cloth': this.noise(d, t, 0.12, 'lowpass', 500 * p, 0.8, 0.2, 0.02); break;
+      // dry, high and wide: the whole character is air, not tone
+      case 'grass': case 'plant': this.noise(d, t, 0.16, 'bandpass', 4200 * p, 0.55, 0.22, 0.012); this.noise(d, t + 0.015, 0.12, 'highpass', 6500, 0.8, 0.09); break;
+      // real stone is mostly low with a short gritty top, not a bright tick
+      case 'stone': this.noise(d, t, 0.11, 'bandpass', 950 * p, 1.0, 0.30, 0.003); this.noise(d, t, 0.06, 'highpass', 2600, 1, 0.10); this.tone(d, t, 0.05, 'triangle', 200 * p, 150, 0.08); break;
+      // wood is a hollow knock: a muted low tone plus a very short noise tick
+      case 'wood': this.tone(d, t, 0.10, 'triangle', 190 * p, 130, 0.30, 0.003); this.noise(d, t, 0.06, 'bandpass', 1000 * p, 1.2, 0.16); break;
+      case 'sand': this.noise(d, t, 0.16, 'lowpass', 1400 * p, 0.7, 0.22, 0.02); break;
+      // gravel is grit: a bright crunchy band with a second scatter of small stones
+      case 'gravel': this.noise(d, t, 0.16, 'bandpass', 2900 * p, 0.7, 0.30, 0.004); this.noise(d, t + 0.03, 0.09, 'highpass', 4200, 1, 0.16); break;
+      case 'snow': this.noise(d, t, 0.15, 'lowpass', 900 * p, 0.8, 0.20, 0.02); break;
+      case 'cloth': this.noise(d, t, 0.12, 'lowpass', 500 * p, 0.8, 0.18, 0.02); break;
       case 'glass': this.tone(d, t, 0.08, 'sine', 1800 * p, 1500, 0.12); this.noise(d, t, 0.06, 'highpass', 3000, 1, 0.1); break;
       case 'liquid': this.noise(d, t, 0.2, 'lowpass', 1000 * p, 0.7, 0.2, 0.03, 300); break;
       case 'metal': this.tone(d, t, 0.12, 'triangle', 1100 * p, 900, 0.14, 0.002); this.tone(d, t, 0.08, 'sine', 2600 * p, 2400, 0.05, 0.002); this.noise(d, t, 0.05, 'highpass', 2500, 1, 0.12); break;
@@ -237,13 +256,25 @@ export class AudioEngine {
     }
   }
 
+  /**
+   * Mining hits, calibrated the same way as stepSound against the real vanilla dig sounds.
+   *
+   * Measured vanilla centres: grass 2552 Hz, stone 1320, wood 1834, sand 4910, gravel 1894.
+   * The old synth played grass at 600 Hz (0.24x), sand at 1200 (0.24x), gravel at 900 (0.48x)
+   * and wood at 1200 (0.65x) -- every one of them far too dark, which is why mining sounded
+   * muffled next to vanilla. Stone was the only one close, and it was slightly too bright.
+   *
+   * Note the direction that surprised me: vanilla WOOD is brighter than vanilla STONE. Bark
+   * scrapes; stone is dull. The old synth had that relationship backwards.
+   */
   private digSound(d: AudioNode, t: number, mat: string, p: number, amp: number): void {
     switch (mat) {
-      case 'stone': this.noise(d, t, 0.1, 'bandpass', 1800 * p, 1.5, 0.35 * amp, 0.002); this.tone(d, t, 0.06, 'square', 420 * p, 200, 0.08 * amp); break;
-      case 'wood': this.tone(d, t, 0.12, 'triangle', 260 * p, 120, 0.4 * amp, 0.002); this.noise(d, t, 0.08, 'lowpass', 1200, 1, 0.25 * amp); break;
-      case 'grass': case 'plant': this.noise(d, t, 0.13, 'bandpass', 600 * p, 0.8, 0.35 * amp, 0.005); break;
-      case 'sand': case 'snow': this.noise(d, t, 0.15, 'lowpass', 1200 * p, 0.7, 0.35 * amp, 0.01); break;
-      case 'gravel': this.noise(d, t, 0.14, 'bandpass', 900 * p, 0.7, 0.4 * amp, 0.003); break;
+      case 'stone': this.noise(d, t, 0.11, 'bandpass', 1350 * p, 1.2, 0.34 * amp, 0.002); this.tone(d, t, 0.06, 'square', 360 * p, 180, 0.07 * amp); break;
+      case 'wood': this.tone(d, t, 0.12, 'triangle', 300 * p, 150, 0.34 * amp, 0.002); this.noise(d, t, 0.10, 'bandpass', 1900 * p, 0.9, 0.30 * amp); break;
+      case 'grass': case 'plant': this.noise(d, t, 0.16, 'bandpass', 2550 * p, 0.7, 0.34 * amp, 0.004); this.noise(d, t + 0.02, 0.10, 'highpass', 5000, 1, 0.12 * amp); break;
+      // sand is a bright hiss, barely low at all
+      case 'sand': case 'snow': this.noise(d, t, 0.17, 'highpass', 4200 * p, 0.7, 0.32 * amp, 0.006); this.noise(d, t, 0.15, 'bandpass', 4900 * p, 0.6, 0.18 * amp, 0.008); break;
+      case 'gravel': this.noise(d, t, 0.16, 'bandpass', 1900 * p, 0.7, 0.38 * amp, 0.003); this.noise(d, t + 0.02, 0.09, 'highpass', 3600, 1, 0.14 * amp); break;
       case 'glass': this.noise(d, t, 0.2, 'highpass', 2500 * p, 1, 0.4 * amp, 0.002); this.tone(d, t, 0.1, 'sine', 2200 * p, 1800, 0.15 * amp); break;
       case 'cloth': this.noise(d, t, 0.12, 'lowpass', 500 * p, 0.8, 0.3 * amp, 0.01); break;
       case 'liquid': this.noise(d, t, 0.25, 'lowpass', 900, 0.7, 0.3 * amp, 0.03, 300); break;
