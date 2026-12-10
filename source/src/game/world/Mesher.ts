@@ -42,7 +42,13 @@ const FACES: Face[] = [
   { n: [1, 0, 0], c: [[1, 0, 1], [1, 0, 0], [1, 1, 0], [1, 1, 1]], ta: 2, tb: 1, shade: 0.65 },
   { n: [-1, 0, 0], c: [[0, 0, 0], [0, 0, 1], [0, 1, 1], [0, 1, 0]], ta: 2, tb: 1, shade: 0.65 },
 ];
-const AO_CURVE = [0.4, 0.62, 0.82, 1.0];
+// Per-corner ambient occlusion, indexed by how many of the three corner neighbours are solid.
+//
+// Reference Minecraft multiplies by roughly 0.5 / 0.65 / 0.82 / 1.0, not the 0.4 / 0.62 / 0.82 this
+// used. The deepest step is where it matters: 0.4 turns an inside corner into a black notch, while
+// 0.5 gives a soft contact shadow that grounds blocks against each other. That grounding is a big
+// part of why reference terrain looks solid and ours looked pasted on.
+const AO_CURVE = [0.5, 0.66, 0.83, 1.0];
 const SKY_CURVE = new Float32Array(16);
 const BLK_CURVE = new Float32Array(16);
 for (let i = 0; i < 16; i++) {

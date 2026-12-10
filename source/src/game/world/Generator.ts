@@ -680,19 +680,50 @@ export function placeTree(type: TreeType, x: number, y: number, z: number, rng: 
       set(cx + dx, cy + dy, cz + dz, leaf);
     }
   };
+  /**
+   * A crown row: a diamond-ish ring of leaves at one height, with the corner cells randomly
+   * dropped so the silhouette is ragged rather than circular. Minecraft canopies are lumpy - a
+   * smooth ellipsoid reads as a bush, and that was most of why the old trees looked wrong.
+   */
+  const crownRow = (cx: number, cy: number, cz: number, r: number, drop = 0.34) => {
+    for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
+      if (Math.abs(dx) + Math.abs(dz) > r + (dx * dz === 0 ? 0 : 1)) continue;
+      if (Math.abs(dx) === r && Math.abs(dz) === r) continue;
+      if (rng() < drop * ((Math.abs(dx) === r || Math.abs(dz) === r) ? 1 : 0.25)) continue;
+      set(cx + dx, cy, cz + dz, leaf);
+    }
+  };
   if (type === 'oak' || type === 'swamp') {
-    const h = 4 + Math.floor(rng() * 3);
-    for (let i = 0; i < h; i++) set(x, y + i, z, log, true);
-    blob(x, y + h - 1, z, 2);
-    blob(x, y + h + 1, z, 1);
-    if (rng() < 0.4) { set(x + 1, y + h - 2, z, log, true); blob(x + 2, y + h - 2, z, 1); }
-  } else if (type === 'birch') {
+    // Taller trunk and a wider, ragged crown. The old oak was h=4-6 with a 5-wide ball of leaves -
+    // it sat barely above the player. Reference oaks carry a real canopy overhead: trunk 5-7,
+    // crown 7-9 wide across three ragged layers plus a domed cap.
     const h = 5 + Math.floor(rng() * 3);
     for (let i = 0; i < h; i++) set(x, y + i, z, log, true);
-    blob(x, y + h - 2, z, 2, true);
-    blob(x, y + h - 1, z, 2, true);
-    blob(x, y + h, z, 1);
-    set(x, y + h + 1, z, leaf);
+    const top = y + h - 1;
+    crownRow(x, top - 1, z, 3, 0.30);
+    crownRow(x, top, z, 3, 0.24);
+    crownRow(x, top + 1, z, 2, 0.22);
+    crownRow(x, top + 2, z, 1, 0.15);
+    // corner fill so the underside does not read as a hollow shell from below
+    for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+      if (Math.abs(dx) + Math.abs(dz) > 3) continue;
+      if (rng() < 0.45) set(x + dx, top, z + dz, leaf);
+    }
+    // a side branch, which is what stops every tree being a symmetric lollipop
+    if (rng() < 0.45) {
+      const bx = rng() < 0.5 ? 1 : -1, bz = rng() < 0.5 ? 1 : -1;
+      set(x + bx, y + h - 3, z, log, true);
+      set(x + bx * 2, y + h - 2, z + bz, log, true);
+      crownRow(x + bx * 2, y + h - 1, z + bz, 2, 0.35);
+    }
+  } else if (type === 'birch') {
+    const h = 6 + Math.floor(rng() * 3);
+    for (let i = 0; i < h; i++) set(x, y + i, z, log, true);
+    const top = y + h - 1;
+    crownRow(x, top - 1, z, 2, 0.28);
+    crownRow(x, top, z, 2, 0.20);
+    crownRow(x, top + 1, z, 1, 0.18);
+    set(x, top + 2, z, leaf);
   } else if (type === 'spruce') {
     const h = 7 + Math.floor(rng() * 5);
     for (let i = 0; i < h; i++) set(x, y + i, z, log, true);

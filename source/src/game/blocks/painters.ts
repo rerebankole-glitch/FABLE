@@ -514,22 +514,22 @@ export const PAINTERS: Record<string, Def> = {
   }),
   snow: mk((c) => mottle(c, RAMPS.snow, { seed: 35, scale: 3.0, lumps: 2, grain: 0.08 })),
   sand: mk((c) => {
-    mottle(c, RAMPS.sand, { seed: 36, scale: 2.8, lumps: 2, grain: 0.10 });
-    // wind ripples: staggered light/dark bands, the thing that makes sand read as sand
-    for (let y = 0; y < N; y++) {
-      for (let x = 0; x < N; x++) {
-        const phase = (y + Math.round(Math.sin((x / N) * Math.PI * 2) * 1.1)) % 5;
-        if (phase === 0) c.set(x, y, shade(c.get(x, y) ?? [0, 0, 0], 0.86));
-        else if (phase === 2) c.set(x, y, shade(c.get(x, y) ?? [0, 0, 0], 1.10));
+    // Sand was a mottle plus sine ripples, and it came out as grey blotches on a pale field -
+    // the blotches were mottle lumps at nearly the same value as the base, and the ripple sine
+    // produced a soft repeating smear. Reference sand is a flat, warm, fine speckle: almost no
+    // structure, a tight value band, and the warmth carries it.
+    scatter(c, RAMPS.sand, { seed: 36, period: 4, spread: 0.95, bias: 0.10, cell: 1 });
+    // a few slightly coarser grains so it is not perfectly uniform
+    for (let y = 0; y < N; y += 1) {
+      for (let x = 0; x < N; x += 1) {
+        if (hash01(x, y, 137) > 0.94) c.set(x, y, toneAt(RAMPS.sand, 0.30));
       }
     }
   }),
   red_sand: mk((c) => {
-    mottle(c, RAMPS.redSand, { seed: 37, scale: 2.8, lumps: 2, grain: 0.10 });
+    scatter(c, RAMPS.redSand, { seed: 37, period: 4, spread: 0.95, bias: 0.10, cell: 1 });
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const phase = (y + Math.round(Math.sin((x / N) * Math.PI * 2) * 1.1)) % 5;
-      if (phase === 0) c.set(x, y, shade(c.get(x, y) ?? [0, 0, 0], 0.86));
-      else if (phase === 2) c.set(x, y, shade(c.get(x, y) ?? [0, 0, 0], 1.10));
+      if (hash01(x, y, 138) > 0.94) c.set(x, y, toneAt(RAMPS.redSand, 0.30));
     }
   }),
   gravel: mk((c) => grained(c, RAMPS.gravel, { cell: 2, seed: 38, contrast: 1.2 })),
@@ -544,16 +544,20 @@ export const PAINTERS: Record<string, Def> = {
 
   // ---------------------------------------------------------------- liquids
   water: mk((c) => {
-    const r = buildRamp(base(0x3a6ea8), 6, 0.34, 0.42, 4);
+    // Water reads best when the *structure* is a calm, slightly rippled plane rather than a busy
+    // wave field, and the colour is a clean mid-blue. The previous version mixed two sine trains of
+    // different periods, which produced interference banding - visible as diagonal stripes that
+    // repeated every tile. One long swell plus a little fine ripple gives a surface that stays calm
+    // and tiles without a visible seam.
+    const r = buildRamp(base(0x3f7fc4), 6, 0.40, 0.30, 4);
     for (let y = 0; y < N; y++) {
       for (let x = 0; x < N; x++) {
-        // two crossing wave trains plus a long swell: gives the surface a roll instead of a wash
-        const w1 = Math.sin((x * 0.9 + y * 0.55) / 1.9);
-        const w2 = Math.sin((x * -0.35 + y * 1.15) / 2.4);
-        const swell = valueNoise(x / 5.5, y / 5.5, 3, 51);
-        let t = 0.34 + swell * 0.30 + w1 * 0.13 + w2 * 0.11;
-        if (w1 > 0.86 && w2 > 0.2) t += 0.26; // specular crests
-        c.set(x, y, toneAt(r, t), 178);
+        const swell = valueNoise(x / 7.0, y / 7.0, Math.max(2, Math.round(N / 7)), 51);
+        const ripple = valueNoise(x / 2.4, y / 2.4, Math.max(3, Math.round(N / 2.4)), 52);
+        let t = 0.52 + (swell - 0.5) * 0.20 + (ripple - 0.5) * 0.10;
+        // sparse crests: only where the swell peaks, so highlights stay as accents
+        if (swell > 0.78 && ripple > 0.62) t += 0.20;
+        c.set(x, y, toneAt(r, t), 168);
       }
     }
   }),
