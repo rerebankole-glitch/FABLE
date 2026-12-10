@@ -257,3 +257,53 @@ carpeted 8.3% of the surface in canyons. Rarity is now carried by a separate low
 (`mush` noise, > 0.55) so width and rarity are independent knobs instead of the same one.
 
 Guarded by `tests/ravine.test.ts` (5 assertions on width, depth, count and coverage).
+
+---
+
+# Round 3: the other two colour families
+
+Dyeing landed in round 2 with wool only. Vanilla's 16-colour system actually covers three block
+families, and two of them were still missing: **stained glass** (1.7, Changed the World, 2013) and
+**carpets** (1.6, Horse Update, 2013).
+
+Both are now generated from the same colour table as wool, so the three families cannot drift:
+
+- **48 new tiles** (16 stained glass, 16 carpet). All three families measure 16/16 distinct colours
+  sampled from the real atlas. Atlas is at 181 of 256 slots.
+- **32 new blocks** — ids 155–170 (stained glass) and 171–186 (carpet). Blocks 187, items 261,
+  recipes 168.
+- Stained glass copies plain glass's flags exactly (`opaque: false`, `cullSame: true`, no drops) and
+  its painter is deliberately flat — a tinted pane with a bevel and two specular streaks, not a
+  grained texture, because vanilla's stained glass has no grain.
+- Carpet uses the existing `box` shape at `[0, 0, 0, 1, 0.0625, 1]`, which the collider already
+  honours, so it is a walkable 1/16 slab with no new physics code.
+
+Recipes: `glass + dye_<colour>` → stained glass, and `wool_<colour> x2` → 3 carpets. Carpets yield
+3 because vanilla does, so one dye covers a room's worth of floor.
+
+## FABLE against the full 2009–2026 timeline
+
+The reference doc's update table was rewritten from a full version history after the video only
+had room for headline names; it now runs from Pre-Classic through 26.4 Deep Freeze.
+
+Audited against that list, the gaps that remain — in the same priority order as before:
+
+| | status |
+|---|---|
+| dyeing | **done** (wool, stained glass, carpet) |
+| the Nether | missing — single dimension |
+| minecarts | missing |
+| pistons | **partial** — the Shunt block extends visually but does not move blocks |
+| bundles / shulkers | missing |
+| hoppers, comparators, droppers, observers | missing |
+| beacons, anvils | missing |
+| banners, armour stands | missing |
+| concrete, glazed terracotta | missing |
+| elytra, tridents, crossbows | missing |
+| villager workstation blocks (smithing, loom, stonecutter, …) | missing |
+| bees / honey | missing |
+
+That list is long, but most of it is furniture: single blocks with one behaviour each. The three
+items that change how the game *plays* rather than what it contains are the Nether, minecarts and a
+working piston — and pistons are the cheapest of those, because the Shunt already exists as a block
+and only the block-moving step is absent.

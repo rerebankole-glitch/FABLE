@@ -73,6 +73,9 @@ export const B = {
   STRIPPED_LOG_X: 137, STRIPPED_LOG_Z: 138,
   // dyed wool
 WOOL_WHITE: 139, WOOL_ORANGE: 140, WOOL_MAGENTA: 141, WOOL_LIGHT_BLUE: 142, WOOL_YELLOW: 143, WOOL_LIME: 144, WOOL_PINK: 145, WOOL_GRAY: 146, WOOL_LIGHT_GRAY: 147, WOOL_CYAN: 148, WOOL_PURPLE: 149, WOOL_BLUE: 150, WOOL_BROWN: 151, WOOL_GREEN: 152, WOOL_RED: 153, WOOL_BLACK: 154,
+  // stained glass and carpets, the other two 16-colour families
+STAINED_GLASS_WHITE: 155, STAINED_GLASS_ORANGE: 156, STAINED_GLASS_MAGENTA: 157, STAINED_GLASS_LIGHT_BLUE: 158, STAINED_GLASS_YELLOW: 159, STAINED_GLASS_LIME: 160, STAINED_GLASS_PINK: 161, STAINED_GLASS_GRAY: 162, STAINED_GLASS_LIGHT_GRAY: 163, STAINED_GLASS_CYAN: 164, STAINED_GLASS_PURPLE: 165, STAINED_GLASS_BLUE: 166, STAINED_GLASS_BROWN: 167, STAINED_GLASS_GREEN: 168, STAINED_GLASS_RED: 169, STAINED_GLASS_BLACK: 170,
+CARPET_WHITE: 171, CARPET_ORANGE: 172, CARPET_MAGENTA: 173, CARPET_LIGHT_BLUE: 174, CARPET_YELLOW: 175, CARPET_LIME: 176, CARPET_PINK: 177, CARPET_GRAY: 178, CARPET_LIGHT_GRAY: 179, CARPET_CYAN: 180, CARPET_PURPLE: 181, CARPET_BLUE: 182, CARPET_BROWN: 183, CARPET_GREEN: 184, CARPET_RED: 185, CARPET_BLACK: 186,
 } as const;
 
 export const BLOCKS: BlockDef[] = [];
@@ -210,6 +213,26 @@ for (const [suffix, tile] of [
   const id = (B as Record<string, number>)['WOOL_' + suffix.toUpperCase()];
   const label = suffix.replace(/_/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase()) + ' Wool';
   def(id, 'wool_' + suffix, label, { tiles: all(T[tile]), hardness: 0.8, sound: 'cloth', flammable: true });
+}
+
+// Stained glass and carpets. Both are generated from the same colour list as the wool above so the
+// three families cannot drift apart. Glass keeps plain glass's flags (transparent, culls against
+// itself, drops nothing); carpet is a 1/16-high slab of cloth you can walk on.
+for (const suffix of [
+  'white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray',
+  'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black',
+] as const) {
+  const upper = suffix.toUpperCase();
+  const label = suffix.replace(/_/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase());
+  const glassId = (B as unknown as Record<string, number>)['STAINED_GLASS_' + upper];
+  def(glassId, 'stained_glass_' + suffix, label + ' Stained Glass', {
+    tiles: all((T as unknown as Record<string, number>)['stained_glass_' + suffix]), hardness: 0.3, sound: 'glass', opaque: false, cullSame: true, drops: [],
+  });
+  const carpetId = (B as unknown as Record<string, number>)['CARPET_' + upper];
+  def(carpetId, 'carpet_' + suffix, label + ' Carpet', {
+    tiles: all((T as unknown as Record<string, number>)['carpet_' + suffix]), shape: 'box', box: [0, 0, 0, 1, 0.0625, 1],
+    hardness: 0.1, sound: 'cloth', flammable: true,
+  });
 }
 def(B.VOIDSTONE, 'voidstone', 'Voidstone', { tiles: all(T.voidstone), hardness: 30, tool: 'pickaxe', tier: 4 });
 def(B.LUMEN, 'lumen_block', 'Lumen Block', { tiles: all(T.lumen), hardness: 0.3, light: 15, sound: 'glass', drops: [drop('lumen_shard', 2, 4)] });

@@ -27,6 +27,14 @@ export const TILE_NAMES = [
   'wool_white', 'wool_orange', 'wool_magenta', 'wool_light_blue', 'wool_yellow', 'wool_lime',
   'wool_pink', 'wool_gray', 'wool_light_gray', 'wool_cyan', 'wool_purple', 'wool_blue',
   'wool_brown', 'wool_green', 'wool_red', 'wool_black',
+  'stained_glass_white', 'stained_glass_orange', 'stained_glass_magenta', 'stained_glass_light_blue',
+  'stained_glass_yellow', 'stained_glass_lime', 'stained_glass_pink', 'stained_glass_gray',
+  'stained_glass_light_gray', 'stained_glass_cyan', 'stained_glass_purple', 'stained_glass_blue',
+  'stained_glass_brown', 'stained_glass_green', 'stained_glass_red', 'stained_glass_black',
+  'carpet_white', 'carpet_orange', 'carpet_magenta', 'carpet_light_blue',
+  'carpet_yellow', 'carpet_lime', 'carpet_pink', 'carpet_gray',
+  'carpet_light_gray', 'carpet_cyan', 'carpet_purple', 'carpet_blue',
+  'carpet_brown', 'carpet_green', 'carpet_red', 'carpet_black',
 ] as const;
 
 export type TileName = (typeof TILE_NAMES)[number];

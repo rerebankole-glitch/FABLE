@@ -17,39 +17,48 @@ The auditor misclassified 99.4% of frames as `snow-or-bright` because the studio
 white. That is a known weakness of the classifier's `bright` threshold on non-gameplay footage, not
 a finding.
 
-## The timeline as shown
+## The timeline (2009–2026)
 
-| year | version | headline | what the frame shows |
+This table replaces a reading taken off the 154-second video, which only had room for headline
+names. The version history below is the full shape of the game, including the 2026 "game drop"
+era that the video could only tease.
+
+| era | version | headline | what arrived |
 |---|---|---|---|
-| 2009 | — | — | a single grass block, then a strip of block families; "ALEXA REAL"/skin textures |
-| 2009 | CLASSIC | — | the full block palette, wool and lava/water tiles, a tree, a spider, a sheep, squid |
-| 2010 | INDEV | — | the player model with a full inventory grid of early items |
-| 2010 | INDEV | — | crafting table, furnace, chest, boat/cart shapes, early tools |
-| 2010 | — | — | creeper, skeleton, zombie, sheep, tree |
-| 2010 | — | ADVENTURE UPDATE (PART 1) | sheep colours, spawn eggs, compass, clocks, armour |
-| 2011 | — | ADVENTURE UPDATE (PART 2) | beds, cake, paintings, note block, jukebox, brewing stand, Ender Dragon head |
-| 2012 | 1.0 | — | potions, brewing ingredients, ender pearls | 
-| 2012 | 1.1 | — | spawn eggs in every colour |
-| 2012 | 1.2 | — | jungle wood, ocelot/cat, iron golem, cocoa |
-| 2012 | 1.3 | — | emerald, villager trading hint |
-| 2013 | 1.5 | REDSTONE UPDATE | hoppers, droppers, dispensers, comparators, redstone lamp, minecart with chest, daylight sensor |
-| 2013 | 1.6 | HORSE UPDATE | horses (several coats), horse armour, leads, nametags, hay bales |
-| 2014 | 1.8 | — | prismarine family, sea lanterns, slime blocks, armour stands, banners |
-| 2016 | 1.10 | FROSTBURN UPDATE | husk, stray, polar bear, magma block, bone block, structure block |
-| 2016 | 1.11 | EXPLORATION UPDATE | llamas, shulker boxes, totem of undying, observers |
-| 2016 | 1.12 | — | parrots, concrete in 16 colours, glazed terracotta, terracotta |
-| 2019 | 1.13 | VILLAGE & PILLAGE | the aquatic palette of coral blocks, turtles, pandas, foxes, scaffolding, barrels |
-| 2019 | 1.15 | BUZZY BEES | beehive, bee nest, honeycomb block, honey block, honey bottles, bee |
-| 2021 | 1.17 | — | amethyst clusters, copper blocks, axolotls, glow squid, deepslate |
-| 2022 | 1.18 | CAVES & CLIFFS PART 2 | the new cave/dripstone blocks, lush cave foliage |
-| 2023 | 1.19 | THE WILD UPDATE | mangrove wood, mud, froglight, mangrove propagules |
-| 2023 | 1.20 | — | cherry wood, bamboo wood, chiseled bookshelf, decorated pots, camels, sniffer |
-| 2024 | 1.21 | — | trial chambers palette, copper doors/trapdoors, the mace, breeze, bogged |
-| 2024 | 1.21.2 | BUNDLES OF BRAVERY | **16 dyed bundles** (one per dye colour) |
-| 2024 | 1.21.4 | THE GARDEN AWAKENS | pale oak wood, the creaking, resin blocks, resin clumps |
-| 2025 | 1.21.9 | THE COPPER AGE | copper golem, copper chests/tools, waxed copper palette, several new potions |
-| 2025 | 1.21.11 | MOUNTS OF MAYHEM | **rideable mounts** (several new mob types with saddles), new weapon variants, new ores/ingots |
-| 2026 | — | — | 2026 teaser: a new stone family and a full colour palette |
+| 2009 | Pre-Classic / Classic | — | block placing and breaking, multiplayer servers, Survival Test |
+| 2009–10 | Indev / Infdev | — | crafting, dynamic lighting, tools, finite worlds then infinite terrain |
+| 2010 | Alpha | — | health, hostile mobs at night, biomes, redstone, **Nether** (Halloween Update) |
+| 2010–11 | Beta | — | weather, beds, tameable wolves, pistons, sprinting, hunger, villages, strongholds, mineshafts |
+| 2011 | 1.0 | Adventure Update | launch, the End, Ender Dragon, potion brewing, enchanting |
+| 2012 | 1.1–1.3 | — | jungles, ocelots, ender chests, emeralds, villager trading |
+| 2012 | 1.4.2 | Pretty Scary | Wither boss, beacons, anvils, witches, command blocks |
+| 2013 | 1.5 | Redstone Update | wiring overhaul, hoppers, comparators, droppers, daylight sensors |
+| 2013 | 1.6 | Horse Update | rideable horses and donkeys, leads, carpets, resource packs |
+| 2013 | 1.7 | Changed the World | terrain regeneration, dozens of biomes, stained glass, new flowers |
+| 2014 | 1.8 | Bountiful Update | ocean monuments, guardians, slime blocks, armour stands, Spectator |
+| 2016 | 1.9 | Combat Update | shields, attack cooldowns, End cities, shulkers, elytra |
+| 2016–17 | 1.10–1.12 | Frostburn / Exploration / World of Color | polar bears, woodland mansions, shulker boxes, concrete, parrots |
+| 2018 | 1.13 | Update Aquatic | coral reefs, shipwrecks, kelp, dolphins, turtles, drowned, tridents |
+| 2019 | 1.14 | Village & Pillage | village overhaul, pillager raids, refreshed textures |
+| 2019 | 1.15 | Buzzy Bees | bees, beehives, honey bottles, honey blocks |
+| 2020 | 1.16 | Nether Update | four Nether biomes, piglins, bastions, netherite |
+| 2021–22 | 1.17 & 1.18 | Caves & Cliffs | vertical build limits, underground overhaul, tall mountains |
+| 2022 | 1.19 | The Wild Update | Deep Dark, Ancient Cities, Warden, mangroves, frogs |
+| 2023 | 1.20 | Trails & Tales | cherry groves, archaeology, sniffers, camels, bamboo, armour trims |
+| 2024 | 1.21 | Tricky Trials | trial chambers, breeze, bogged, the mace, crafters |
+| 2024 | 1.21.2 | Bundles of Bravery | bundles, Bedrock Hardcore |
+| 2024 | 1.21.4 | The Garden Awakens | pale garden, the creaking |
+| 2025 | 1.21.5 | Spring to Life | farm animal variants, wildflowers |
+| 2025 | 1.21.6 | Chase the Skies | rideable happy ghasts, Locator Bar |
+| 2025 | 1.21.9 | The Copper Age | copper golems, copper chests, tools, armour |
+| 2025 | 1.21.11 | Mounts of Mayhem | spears, nautiluses, undead mounts |
+| 2026 | 26.1 | Tiny Takeover | redesigned baby mobs, golden dandelions, craftable name tags |
+| 2026 | 26.2 | Chaos Cubed | sulfur caves, cinnabar blocks, physics-driven sulfur cube mobs |
+| 2026 | 26.3 | Wilderness Bound | dappled forests, poplar wood, abandoned camps, cushions, straw beds |
+| 2026 | 26.4 | Deep Freeze | ice caves, brittle ice, frostbite zombies, jukebox playlists |
+
+Two structural notes worth keeping: Mojang moved from one annual patch to smaller frequent "game
+drops" during 2023–24, and switched to year-based version numbers in 2026.
 
 ## What FABLE already has (audited, not assumed)
 
@@ -97,8 +106,9 @@ world content — cheap, and they fix a real annoyance in a 36-slot main invento
 ## Status
 
 **#1, dyeing, is done** (and was indeed the cheap one — no world-generation impact). 16 dyes, 16
-dyed wool blocks, 16 wool tiles drawn by one shared weave function, 16 dyeing recipes and 9 dye
-sources, all reachable in the creative catalogue and the recipe book. Also fixed in the same pass:
+dyed wool blocks, 16 stained glass blocks and 16 carpets, 48 tiles drawn by three shared painters
+off one colour table, 41 dyeing recipes and 9 dye sources, all reachable in the creative catalogue
+and the recipe book. Also fixed in the same pass:
 step-sound duration and relative loudness, pickup/XP/level-up pitch, and the ravine carver (which
 was producing 2-block cracks with a 9-block drop; now 6-wide, 35-deep canyons at 2% coverage).
 Measurements for all of it are in `README.md` beside this file.
