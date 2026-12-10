@@ -16,6 +16,14 @@ export interface Chunk {
   opaque: THREE.Mesh | null;
   water: THREE.Mesh | null;
   meshState: 'none' | 'pending' | 'ready';
+  /** True from the moment a mesh request is posted until its reply lands. `meshState` cannot
+   *  express this: a re-mesh of an already-built chunk keeps meshState 'ready' for the whole
+   *  flight, which is exactly the case an edit is most likely to hit. */
+  meshPending: boolean;
+  /** An edit landed while this chunk's mesh was in flight; re-mesh as soon as it returns.
+   *  requestMesh() clears `dirty`, so without this the edit would be lost and the block the
+   *  player just broke would keep rendering until the chunk happened to be rebuilt. */
+  remeshQueued: boolean;
   dirty: boolean;
   meshId: number;
 }
@@ -79,7 +87,7 @@ export class World {
       const key = chunkKey(m.cx, m.cz);
       this.genInFlight.delete(key);
       if (this.chunks.has(key)) return;
-      const chunk: Chunk = { cx: m.cx, cz: m.cz, data: m.data, biomes: m.biomes, heights: m.heights, light: null, opaque: null, water: null, meshState: 'none', dirty: false, meshId: 0 };
+      const chunk: Chunk = { cx: m.cx, cz: m.cz, data: m.data, biomes: m.biomes, heights: m.heights, light: null, opaque: null, water: null, meshState: 'none', meshPending: false, dirty: false, remeshQueued: false, meshId: 0 };
       this.chunks.set(key, chunk);
       this.anyDirty = true; // neighbours may now be meshable
       const first = !this.visited.has(key);
@@ -89,8 +97,10 @@ export class World {
       this.meshInFlight = Math.max(0, this.meshInFlight - 1);
       const chunk = this.chunks.get(chunkKey(m.cx, m.cz));
       if (!chunk) return;
-      if (m.id !== chunk.meshId) return; // stale
+      if (m.id !== chunk.meshId) return; // stale: a newer request supersedes this reply
+      chunk.meshPending = false;
       this.applyMesh(chunk, m.opaque, m.water, m.light);
+      if (chunk.remeshQueued) { chunk.remeshQueued = false; chunk.dirty = true; this.anyDirty = true; }
     }
   }
 
@@ -216,12 +226,23 @@ export class World {
     const range = lightChange ? 1 : 0;
     for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
       if (dx === 0 && dz === 0) continue;
-      const border = (dx === -1 && lx === 0) || (dx === 1 && lx === 15) || (dz === -1 && lz === 0) || (dz === 1 && lz === 15);
+      const borderX = (dx === -1 && lx === 0) || (dx === 1 && lx === 15);
+      const borderZ = (dz === -1 && lz === 0) || (dz === 1 && lz === 15);
+      const border = borderX || borderZ;
+      // A light change on a chunk EDGE also reaches the diagonally-adjacent chunk: its BFS reads
+      // across the corner into this one. Without the diagonal case that chunk keeps an old light
+      // buffer and shows a hard seam in the shading at the corner.
       if (range || border) {
         const n = this.chunks.get(chunkKey(cx + dx, cz + dz));
-        if (n && (border || (Math.abs(dx) + Math.abs(dz) >= 1))) n.dirty = true;
+        // border  -> the edit touches this chunk's face, so its culling/geometry changes
+        // range   -> light propagates up to 15 blocks, so every neighbour (diagonals included)
+        //            may need to recompute. A corner light change otherwise leaves a seam.
+        if (n && (border || range)) n.dirty = true;
       }
     }
+    // If a mesh request for this chunk is already in flight, requestMesh() has cleared `dirty`
+    // and this edit would never reach the GPU. Park it so the worker reply triggers a re-mesh.
+    if (c.meshPending) c.remeshQueued = true;
     c.dirty = true;
     this.anyDirty = true;
     this.events.emit('blockChanged', x, y, z, old, id);
@@ -321,6 +342,7 @@ export class World {
   private requestMesh(c: Chunk): void {
     c.dirty = false;
     c.meshState = c.meshState === 'ready' ? 'ready' : 'pending';
+    c.meshPending = true;
     c.meshId = this.nextMeshId++;
     this.meshInFlight++;
     this.worker.postMessage({ type: 'mesh', cx: c.cx, cz: c.cz, id: c.meshId });
