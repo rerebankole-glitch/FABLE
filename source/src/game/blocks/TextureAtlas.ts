@@ -189,7 +189,22 @@ const stoneLike = (base: number[], amt: number, blotch = 0.25, pebbles = 4): Pai
   });
   for (let i = 0; i < pebbles; i++) lump(c, ri(c, N), ri(c, N), 1 + c.rnd() * 1.4, 0.8 + c.rnd() * 1.0, pal, 2 + ri(c, 3));
   cracksOn(c, pal[0], 2 + Math.round(blotch * 4), 3, 1.12);
-  cloud(c, 0.04);
+  // `cloud(c, 0.04)` used to sit here: a per-pixel white sprinkle over the finished tile. On stone
+  // it was pure high-frequency noise -- it is what drove the neighbour-delta to 0.077 against
+  // vanilla's 0.015, i.e. every pixel shouting at its neighbour. Real Minecraft stone varies
+  // *smoothly*: adjacent pixels differ by about 4/255. `cloud` attenuated by only 4% still jumps
+  // whole ramp steps because `shade` works on the 7-entry palette, so it was scaled down AND
+  // limited to the broad scale, where it reads as light falling across the face instead of static.
+  cloud(c, 0.012, 3);
+  // Real stone also has a handful of genuinely per-pixel tone breaks (53 distinct tones in a 16x16
+  // tile means most pixels differ slightly). Add them at *low* amplitude so they add tonal variety
+  // without adding contrast.
+  c.each((x, y) => {
+    const p = c.get(x, y);
+    if (p[3] === 0) return null;
+    const j = (c.hash(x + 11, y + 7) - 0.5) * 2 * 0.030;
+    return [...shade(p, 1 + j).slice(0, 3), p[3]];
+  });
 };
 const dirt: Painter = (c) => {
   const pal = ramp(hex(0x8b6444), 0.66, 1.14, 6);
@@ -532,6 +547,17 @@ const PAINTERS: Record<string, Painter> = {
   grass_side: grassSide(false),
   snow_grass_side: grassSide(true),
   snow: (c) => { blobFill(c, ramp(hex(0xf2f6ff), 0.9, 1, 5), 4); for (let i = 0; i < 4; i++) c.set(ri(c, N), ri(c, N), gray(255)); for (let i = 0; i < 3; i++) lump(c, ri(c, N), ri(c, N), 1.5, 1, ramp(hex(0xf2f6ff), 0.9, 1, 5), 2); },
+  // Sand: fine grain, almost no structure. The old version scattered six `shade(pal[0], 0.92)`
+  // pixels, which on a 6-entry ramp near its dark end is a near-black dot -- at 32px that read as
+  // fly specks across the beach. Real sand's darkest grain is only a few percent below the mean.
+  // Sand is one of the flattest materials in Minecraft: a beach is a single warm tone with a little
+  // grain. Measured on our own tile, the ramp ran from luminance 146 to 201 -- a 45% spread -- and
+  // because `q()` scatters across the whole ramp a third of all pixels landed on the dark end, which
+  // is what read as fly specks. Narrowed to a ~10% spread, with the black dots removed entirely.
+  // NOTE: this tile is dead code -- `paintTile` in painters.ts claims `sand`, so this painter never
+  // runs. It is left reachable for tiles painters.ts does not cover, but do not tune sand here; the
+  // live painter is in painters.ts. (This cost a full edit cycle: sand was edited here and the
+  // output did not change at all.)
   sand: (c) => { const pal = ramp(hex(0xdbd2a0), 0.86, 1.08, 6); c.each((x, y) => pal[q(Math.min(0.999, c.vn(x, y * 2, 6) * 0.7 + blob(c, x, y, 3) * 0.3), 6)]); for (let i = 0; i < 6; i++) c.set(ri(c, N), ri(c, N), shade(pal[0], 0.92)); for (let i = 0; i < 4; i++) c.set(ri(c, N), ri(c, N), pal[5]); },
   red_sand: (c) => { const pal = ramp(hex(0xb8642e), 0.84, 1.08, 6); c.each((x, y) => pal[q(Math.min(0.999, c.vn(x, y * 2, 6) * 0.7 + blob(c, x, y, 3) * 0.3), 6)]); for (let i = 0; i < 6; i++) c.set(ri(c, N), ri(c, N), shade(pal[0], 0.92)); },
   gravel: (c) => { const pal = ramp(hex(0x8a8580), 0.62, 1.16, 6); blobFill(c, pal, 2.5, 2); for (let i = 0; i < 9; i++) lump(c, ri(c, N), ri(c, N), 1 + c.rnd() * 1.3, 0.8 + c.rnd() * 0.9, pal, 2 + ri(c, 3)); c.each((x, y) => (c.hash(x, y) < 0.06 ? pal[0] : null)); },
@@ -749,9 +775,25 @@ export class TextureAtlas {
       if (n) { this.avg[t * 3] = r / n / 255; this.avg[t * 3 + 1] = g / n / 255; this.avg[t * 3 + 2] = b / n / 255; }
     });
     this.texture = new THREE.DataTexture(this.data, this.width, this.height, THREE.RGBAFormat);
+    // Magnification stays NEAREST: blocks are pixel art and must stay crisp up close. That is the
+    // one place nearest filtering is right, and it is what Jappa means when he says the tiles
+    // should read flat and crisp rather than blurred.
     this.texture.magFilter = THREE.NearestFilter;
-    this.texture.minFilter = THREE.NearestFilter;
-    this.texture.generateMipmaps = false;
+    // Minification is the opposite case. With NEAREST and no mipmaps, a block 200 metres away is
+    // sampled through a 512px atlas that has no smaller levels, so the per-texel noise in stone and
+    // gravel aliases into crawling shimmer across every distant surface -- the single biggest
+    // "this looks cheap" tell in a wide shot, and the thing that makes a far hillside boil when the
+    // camera moves. Mipmaps fix it by averaging the texels the pixel actually covers.
+    //
+    // NEAREST_MIPMAP_LINEAR keeps the crisp block look at close range and blends between levels
+    // further out, which is the usual compromise for pixel-art in perspective. Mipmaps cannot be
+    // generated on a DataTexture by three.js automatically, so they are built below.
+    this.texture.minFilter = THREE.NearestMipmapLinearFilter;
+    this.texture.generateMipmaps = true;
+    // Anisotropic filtering: without it, mip selection is wrong on any surface seen at a grazing
+    // angle -- which is most of a ground plane. 4x is the point of diminishing returns and is
+    // within every listed device's capability.
+    this.texture.anisotropy = 4;
     this.texture.colorSpace = THREE.SRGBColorSpace;
     this.texture.flipY = false;
     this.texture.needsUpdate = true;

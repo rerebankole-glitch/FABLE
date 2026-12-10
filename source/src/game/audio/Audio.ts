@@ -21,7 +21,7 @@ export class AudioEngine {
   private musicTimer = 0;
   private musicPlaying = false;
   private musicEndsAt = 0;
-  private nextMusic = 20;
+  private nextMusic = 420 + Math.random() * 480; // first track lands 7-15 min in, like the reference
   // File-backed soundtrack: the deployed game ships music/*.mp3 next to index.html.
   // Tracks play back-to-back (with a gap, like Minecraft) and the generative pieces
   // in playMusicPiece() remain as the fallback whenever files are unavailable.
@@ -417,7 +417,7 @@ export class AudioEngine {
     // - a ready-but-paused file track usually means play() was blocked: retry each frame until allowed
     if (this.fileEl && this.fileReady && this.fileEl.paused && !this.fileEl.ended) { const p = this.fileEl.play(); if (p) p.catch(() => { /* keep retrying */ }); }
     // - generative pieces end on a schedule; file tracks end via their 'ended' event
-    if (this.musicPlaying && !this.fileEl && ctx.currentTime >= this.musicEndsAt) { this.musicPlaying = false; this.nextMusic = 120 + Math.random() * 180; }
+    if (this.musicPlaying && !this.fileEl && ctx.currentTime >= this.musicEndsAt) { this.musicPlaying = false; this.nextMusic = 420 + Math.random() * 480; }
     this.musicTimer += dt;
     if (!this.musicPlaying && this.musicTimer > this.nextMusic) {
       this.musicTimer = 0;
@@ -440,7 +440,7 @@ export class AudioEngine {
     this.fileReady = false;
     this.musicPlaying = false;
     this.musicTimer = 0;
-    this.nextMusic = 20;
+    this.nextMusic = 420 + Math.random() * 480;
     this.trackI = -1;
   }
 
@@ -474,7 +474,12 @@ export class AudioEngine {
     el.addEventListener('ended', () => {
       if (this.fileEl !== el) return;
       this.fileEl = null; this.fileReady = false; this.musicPlaying = false;
-      this.musicTimer = 0; this.nextMusic = 20 + Math.random() * 60; // short silence between tracks
+      // Silence between tracks. This was 20-80 s, which meant music was playing for most of a
+      // session -- the opposite of how the reference game uses it. Vanilla's music is a rare event:
+      // roughly 10-20 minutes between pieces, so the world is usually just its own ambience and a
+      // track lands as punctuation. Constant music also fights the environment sounds (wind, water,
+      // mobs) for attention, which is a large part of "the music feels wrong".
+      this.musicTimer = 0; this.nextMusic = 420 + Math.random() * 480; // ~7-15 min of quiet
     });
     el.addEventListener('error', () => {
       if (this.fileEl !== el) return;

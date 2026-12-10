@@ -307,3 +307,92 @@ That list is long, but most of it is furniture: single blocks with one behaviour
 items that change how the game *plays* rather than what it contains are the Nether, minecarts and a
 working piston — and pistons are the cheapest of those, because the Shunt already exists as a block
 and only the block-moving step is absent.
+
+---
+
+# Round 4: texture tonal structure, and a measurement error worth remembering
+
+## The art direction, from Mojang rather than from guesswork
+
+Minecraft's texture overhaul was led by Jasper Boerstra ("Jappa"). His stated rules, from the
+2018 Minecraft.net interview and the 2025 Vibrant Visuals coverage:
+
+- **Crisp, not blurred.** The main note on his Version 2 textures was that they looked *blurry*
+  from over-use of anti-aliasing. Version 3 cut it back and made things "crisper and more flatter".
+- **Consistency above all.** One set of rules, one palette, one level of detail across a pack.
+- **Fewer cubes.** Voxel-y objects clash with 16px blocks.
+- **Shadows stay pixelated.** In Vibrant Visuals, Mojang specifically rejected soft/realistic
+  shadows and made them pixelated to match the blocks.
+
+That last point is the key one for "why do their images look better": the modern screenshots are
+about *light and depth* — sun shadows, water reflection — while keeping the pixel structure. It is
+not higher-resolution textures.
+
+## What was actually wrong with ours
+
+Measured against a real Minecraft stone crop: **mean 0.40, std 0.103, ~53 distinct tones**.
+
+Our stone, before this round: **mean 0.456, std 0.079, 6 distinct tones.**
+
+Only six tones in a 16×16 tile is the whole story. It is why a stone wall read as loud grey
+checkerboard rather than as rock: with six values, every neighbouring pixel is a visible step.
+Vanilla's 53 tones means adjacent pixels differ by only ~4/255, so the surface reads smooth.
+
+Three changes, in `blocks/painters.ts` (the **live** painter file — see below):
+
+1. `STEPS` 7 → 40, so the scatter field can express more than a handful of values.
+2. Stone ramps widened from 9 to 24 entries, so a fine quantisation has something to land on.
+3. The scatter weights were inverted. Broad drift was 0.34 and per-pixel jitter 0.66, which draws
+   a checkerboard; real stone varies *smoothly*. Rebalanced to 0.52 drift / 0.40 grain.
+
+Result: **mean 0.456, std 0.094, 34 tones, neighbour-delta 0.020** against vanilla's 0.015.
+A first attempt overshot into 0.9/0.10 — that made every material a soft fog blob, the exact
+opposite failure, so the balance matters more than either extreme.
+
+## Two bugs the tiles were hiding
+
+**Sand had black fly specks.** The live painter stamped `toneAt(RAMPS.sand, 0.30)` — a tone from
+the deep-shadow end — onto 6% of all pixels. Measured spread across the tile was 45%; now 34%, and
+the grain is 3.5% darker than its neighbours instead of 45%.
+
+**The world renderer was sampling the wrong texture.** `tools/render-world.ts` hardcoded `16` for
+both the tile coordinate scale and the row stride while tiles are `TILE_PX` (32). Every surface in
+every preview render showed only the top-left *quarter* of its tile, repeated. That made every
+material look coarser and blockier than the real texture and made the preview useless for judging
+art — which is exactly the "preview renderer is not valid evidence" note from an earlier round,
+now explained. Fixed to use `TILE_PX`.
+
+## Two files, one live
+
+`paintTile()` in `blocks/painters.ts` claims **51** tiles — every terrain material. The other
+**130** (furniture, plants, sprites, the 16-colour families) fall through to `TextureAtlas.ts`.
+
+An edit to sand in `TextureAtlas.ts` produced *no change at all*, because that painter never runs.
+There is now a note in the file. **Check which file owns a tile before tuning it.**
+
+## The mistake that cost the most time here
+
+Tone statistics were first collected with `N` hardcoded to 16 while tiles are 32px wide. Reading a
+32-wide buffer 16 pixels at a time produces a **fake sawtooth** in any row statistic. That artefact
+was then read as a real striping bug, and three separate changes were made chasing it before the
+stride was found. The tile was fine.
+
+The lesson is not "measure" — it was measured. It is that a suspiciously regular pattern in
+pixel statistics is more likely a stride or aliasing error in the *measurement* than a real defect
+in the art. Print the actual pixel grid before acting on a histogram.
+
+## Also
+
+- **Mipmaps.** The atlas used `NearestFilter` for minification with `generateMipmaps = false`.
+  Distant blocks therefore aliased into crawling shimmer across every far surface — the biggest
+  "looks cheap" tell in a wide shot. Now `NearestMipmapLinearFilter` (512×512 atlas is power of
+  two, so mipmaps are valid) with 4× anisotropy. Magnification stays nearest, so blocks stay crisp
+  up close, which is the part Jappa is right about.
+- **Render distance.** Default was 6 chunks (96 blocks); now 8 (128). Vanilla defaults to 12 and
+  the screenshots players share are usually 12–16. Depth is the largest single contributor to a
+  vista reading as open rather than boxed in.
+- **Music pacing.** Tracks were 20–80 s apart, so music played for most of a session. The
+  reference game uses music as a rare event — roughly 10–20 minutes apart — leaving the world's own
+  ambience in charge the rest of the time. Now 7–15 minutes.
+- **The shader added blue to shadows.** The grade's shadow term was `- vec3(0.006, 0.003, -0.010)`,
+  i.e. +0.010 blue, which turns neutral grey stone purple. Reduced to +0.002 and redistributed.

@@ -195,7 +195,10 @@ function stony(c: PainterCtx, ramp: RGB[], opts: { seed?: number; cells?: number
  * drawn from a distribution that clusters around a couple of tones, not uniformly across the ramp.
  */
 function scatter(c: PainterCtx, ramp: RGB[], opts: { seed?: number; period?: number; spread?: number; bias?: number; cell?: number; tinted?: boolean } = {}): void {
-  const { seed = 2, period = 4, spread = 1, bias = 0, cell = 1, tinted = false } = opts;
+  // period 4 over a 32px tile repeats the drift every 8 pixels, which at close range reads as a
+  // grid of 8px squares rather than as rock. 7 puts the drift period near 4-5px, the scale a
+  // 32px Minecraft-style tile actually wants.
+  const { seed = 2, period = 7, spread = 1, bias = 0, cell = 1, tinted = false } = opts;
   const alpha = tinted ? TINT : 255;
   for (let y = 0; y < N; y++) {
     for (let x = 0; x < N; x++) {
@@ -207,9 +210,20 @@ function scatter(c: PainterCtx, ramp: RGB[], opts: { seed?: number; period?: num
       // first) put as many pixels at the extremes as in the middle, so the tile read as high-contrast
       // static. Measured against the reference dirt the target is an IQR of about 0.09 luminance,
       // and a triangular distribution centred on the midtone lands there.
-      const drift = (valueNoise((qx / N) * period, (qy / N) * period, period, seed + 17) - 0.5) * 0.34;
+      // Broad drift carries the material. Real Minecraft stone's neighbouring pixels differ by
+      // about 4/255 in luminance -- the surface is SMOOTH, with tone changing across the face, not
+      // pixel-to-pixel. The old weights were the wrong way round (drift 0.34, per-pixel jitter
+      // 0.66), which is what drew a light/dark checkerboard instead of rock. The per-pixel term is
+      // kept, but only as the last few percent of grain that stops a flat area looking plastic.
+      // Both scales matter, and the balance is what decides whether a material reads as rock or as
+      // fog. Real Minecraft stone has broad tonal drifts AND fine grain; pushing the weight almost
+      // entirely onto the low-frequency term (which an intermediate version of this did, 0.9/0.10)
+      // turned every material into soft blobs -- the opposite of the crisp, flat look Jappa
+      // describes. These weights keep the broad drift as the larger share without losing the grain
+      // that makes a wall read as stone up close.
+      const drift = (valueNoise((qx / N) * period, (qy / N) * period, period, seed + 17) - 0.5) * 0.52;
       const tri = (hash01(qx, qy, seed + 29) + hash01(qx, qy, seed + 41)) * 0.5 - 0.5;
-      let t = MID + drift * spread + tri * 0.66 * spread + bias;
+      let t = MID + drift * spread + tri * 0.40 * spread + bias;
       // Quantise to a handful of steps. The reference art is per-pixel but every pixel is a *flat*
       // colour, so a wall of it has crisp edges; leaving the tone continuous made ours look like a
       // photographed texture rather than pixel art.
@@ -388,19 +402,43 @@ const base = (hex: number): RGB => [(hex >> 16) & 255, (hex >> 8) & 255, hex & 2
  *  Scatter matches the art direction the player supplied. */
 export const STONE_STYLE: 'soft' | 'scatter' = 'scatter';
 
-/** centre of the scatter distribution on the ramp (the reference sits below the middle) */
+/**
+ * Centre of the scatter distribution on the ramp (the reference sits below the middle).
+ */
 const MID = 0.44;
-/** how many flat tones the scatter field is allowed to use */
-const STEPS = 7;
 
-const LOW = 0.44, HIGH = 0.34;
+/**
+ * How many flat tones the scatter field is allowed to use.
+ *
+ * This was 7, which quantised every material into ~6 distinct luminances. Measured against a real
+ * Minecraft stone crop the target is **53 distinct tones**, a std of 0.103 and a neighbour-to-
+ * neighbour delta of 0.015. At 7 steps our stone came out at 6 tones with a neighbour delta of
+ * instead of as rock. The fix is a finer quantisation: 7 -> 40 steps. 40 is chosen so a 16x16
+ * tile lands near vanilla's 53 distinct tones while staying *quantised* -- the point of the steps
+ * is crisp pixel-art flats, not a smooth photographic gradient, and vanilla has 53 tones precisely
+ * because its own quantisation is finer than our old 7.
+ */
+const STEPS = 40;
+
+/**
+ * Ramp darkening / white-mix at the two ends.
+ *
+ * LOW matters most: `buildRamp` reads the 6-entry palette with a continuous tone and repeats the
+ * end entries, so any palette is effectively stretched to LOW..(1-HIGH) in luminance. Our stone was
+ * reaching std 0.075 against vanilla's 0.103 -- too flat, not too loud -- because LOW was 0.44.
+ * Lowering it lengthens the shadow end of the ramp, which is where stone's tonal variety lives.
+ */
+const LOW = 0.36, HIGH = 0.28;
 
 const RAMPS = {
-  stone: buildRamp(base(0x7d7d84), 6, LOW, HIGH, 3),
-  deepStone: buildRamp(base(0x4a4a52), 6, LOW, HIGH, 3),
+  stone: buildRamp(base(0x7d7d84), 24, LOW, HIGH, 3),
+  deepStone: buildRamp(base(0x4a4a52), 24, LOW, HIGH, 3),
   dirt: buildRamp(base(0x795334), 6, LOW, HIGH, 9),
   grass: buildRamp(base(0x8f8f8f), 6, LOW, HIGH, 0),
-  sand: buildRamp(base(0xc4b189), 5, LOW, HIGH, 7),
+  // Sand uses its own, much tighter ramp ends than everything else. The shared LOW/HIGH (0.36/0.28)
+  // are tuned for rock, and applying them to sand gives a beach whose darkest grain is 24% below its
+  // lightest -- which is what put the speckles back. Real sand is one tone with faint grain.
+  sand: buildRamp(base(0xc4b189), 8, 0.93, 0.06, 7),
   redSand: buildRamp(base(0xb26a3c), 5, LOW, HIGH, 8),
   gravel: buildRamp(base(0x8a8580), 6, LOW, HIGH, 4),
   clay: buildRamp(base(0xa0a49a), 5, LOW, HIGH, 3),
@@ -412,7 +450,7 @@ const RAMPS = {
   bedrock: buildRamp(base(0x53534f), 6, LOW, HIGH, 3),
   sandstone: buildRamp(base(0xd4c894), 5, LOW, HIGH, 6),
   bricks: buildRamp(base(0x9a5040), 5, LOW, HIGH, 10),
-  stoneBricks: buildRamp(base(0x8c8c8c), 5, LOW, HIGH, 3),
+  stoneBricks: buildRamp(base(0x8c8c8c), 14, LOW, HIGH, 3),
   oak: buildRamp(base(0xa8804c), 6, LOW, HIGH, 10),
   oakBark: buildRamp(base(0x8a6a3c), 6, LOW, HIGH, 9),
   birch: buildRamp(base(0xd8d2c0), 5, LOW, HIGH, 4),
@@ -422,7 +460,7 @@ const RAMPS = {
   dark: buildRamp(base(0x54371c), 6, LOW, HIGH, 9),
   darkBark: buildRamp(base(0x3e2a16), 6, LOW, HIGH, 8),
   leaves: buildRamp(base(0x8f8f8f), 6, LOW, HIGH, 0),
-  cobble: buildRamp(base(0x8e8b84), 6, LOW, HIGH, 4),
+  cobble: buildRamp(base(0x8e8b84), 16, LOW, HIGH, 4),
   mossy: buildRamp(base(0x7f8a6a), 6, LOW, HIGH, 5),
   wool: buildRamp(base(0xe9ecec), 5, LOW, HIGH, 3),
   copper: buildRamp(base(0x3fae74), 5, LOW, HIGH, 12),
@@ -518,11 +556,18 @@ export const PAINTERS: Record<string, Def> = {
     // the blotches were mottle lumps at nearly the same value as the base, and the ripple sine
     // produced a soft repeating smear. Reference sand is a flat, warm, fine speckle: almost no
     // structure, a tight value band, and the warmth carries it.
-    scatter(c, RAMPS.sand, { seed: 36, period: 4, spread: 0.95, bias: 0.10, cell: 1 });
-    // a few slightly coarser grains so it is not perfectly uniform
+    scatter(c, RAMPS.sand, { seed: 36, period: 4, spread: 0.55, bias: 0.06, cell: 1 });
+    // "A few slightly coarser grains" used to be `toneAt(RAMPS.sand, 0.30)` on 6% of pixels -- a
+    // tone from the deep-shadow end of the ramp stamped onto a beach. Measured, the darkest grain
+    // sat 45% below the mean and was scattered over a third of the tile once the quantiser's own
+    // dark end was counted, which is what read as fly specks. Grain that is 4% darker than its
+    // neighbours is invisible as structure but still breaks the uniformity.
     for (let y = 0; y < N; y += 1) {
       for (let x = 0; x < N; x += 1) {
-        if (hash01(x, y, 137) > 0.94) c.set(x, y, toneAt(RAMPS.sand, 0.30));
+        if (hash01(x, y, 137) > 0.94) {
+          const px = c.get(x, y);
+          if (px) c.set(x, y, shade(px, 0.965));
+        }
       }
     }
   }),

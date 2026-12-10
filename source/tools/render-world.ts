@@ -10,6 +10,7 @@ import { deflateSync } from 'node:zlib';
 import { Generator } from '../src/game/world/Generator';
 import { TextureAtlas } from '../src/game/blocks/TextureAtlas';
 import { ATLAS_COLS, TILE_PX } from '../src/game/blocks/Tiles';
+const N = TILE_PX;
 import { BLOCKS } from '../src/game/blocks/Blocks';
 import { blockIndex, CHUNK_SIZE } from '../src/game/core/types';
 
@@ -56,12 +57,19 @@ function getBlock(x: number, y: number, z: number): number {
 // ---------------------------------------------------------------- atlas sampling
 const atlas = new TextureAtlas();
 const tilePx = (tile: number): Uint8ClampedArray => atlas.tiles[tile];
-/** Sample a tile with the same NEAREST filtering the GPU uses, wrapping per block. */
+/**
+ * Sample a tile with the same NEAREST filtering the GPU uses, wrapping per block.
+ *
+ * This used to hardcode 16 for both the coordinate scale and the row stride while tiles are
+ * TILE_PX (32) wide. The result was that every rendered surface showed only the top-left 16x16
+ * QUARTER of its tile, then repeated it -- which made every material look coarser and blockier
+ * than the real texture, and made the preview useless for judging art. `N` is the tile size.
+ */
 function sample(tile: number, u: number, v: number): [number, number, number, number] {
   const d = tilePx(tile);
-  const tx = Math.min(15, Math.max(0, Math.floor(u * 16)));
-  const ty = Math.min(15, Math.max(0, Math.floor(v * 16)));
-  const i = (ty * 16 + tx) * 4;
+  const tx = Math.min(N - 1, Math.max(0, Math.floor(u * N)));
+  const ty = Math.min(N - 1, Math.max(0, Math.floor(v * N)));
+  const i = (ty * N + tx) * 4;
   return [d[i], d[i + 1], d[i + 2], d[i + 3]];
 }
 // Real per-biome tints, straight from the biome table the mesher uses.
@@ -219,7 +227,7 @@ for (let py = 0; py < H; py++) {
       const light = 0.42 + 0.58 * (shade * (0.6 + 0.4 * sky)) + 0.18 * ndl;
       // biome tint for tinted tiles (grass, leaves) - the atlas marks them with alpha 128
       // alpha 128 in the atlas is the "tint me with the biome colour" flag
-      const a = tilePx(tile)[((Math.floor(hit.v * 16) * 16) + Math.floor(hit.u * 16)) * 4 + 3];
+      const a = tilePx(tile)[((Math.floor(hit.v * N) * N) + Math.floor(hit.u * N)) * 4 + 3];
       const tinted = a === 128;
       const hx2 = cam.pos[0] + dx * hit.t, hz2 = cam.pos[2] + dz * hit.t;
       const tt = tintAt(Math.floor(hx2), Math.floor(hz2));

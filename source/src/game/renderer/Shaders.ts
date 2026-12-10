@@ -183,9 +183,15 @@ void main() {
     // lift is gone. Reference: source/reference/mc-video/README.md.
     float l = dot(col, vec3(0.299, 0.587, 0.114));
     col = mix(vec3(l), col, 0.94);
-    // warm highlights / cool shadows, halved: the old split was strong enough to yellow the
-    // greens, which is why FABLE's grass sat 15 degrees too warm in hue (86.9 vs vanilla 101.7)
-    col += (vec3(0.016, 0.010, -0.008) * l - vec3(0.006, 0.003, -0.010) * (1.0 - l)) * (1.0 - fog);
+    // Warm highlights / cool shadows. The old split was strong enough to yellow the greens, which
+    // is why FABLE's grass sat 15 degrees too warm in hue (86.9 vs vanilla 101.7) -- so it was
+    // halved. It then overshot in the other direction: the shadow term added +0.010 of blue, and
+    // on a neutral material that is exactly what a blue cast looks like. Grey stone came out
+    // purple, which measured up as the most obvious colour error in a straight world render.
+    //
+    // Vanilla's grade is much gentler and does not push blue into the dark end at all: shadows are
+    // neutral-to-warm, and the split only tints the *light* side. Redistributed accordingly.
+    col += (vec3(0.016, 0.010, -0.004) * l - vec3(0.004, 0.002, -0.002) * (1.0 - l)) * (1.0 - fog);
   }
 #endif
   // sRGB encode -- UNLESS this frame is being rendered into PostFX's linear render target, in
