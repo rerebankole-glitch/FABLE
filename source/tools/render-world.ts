@@ -1,0 +1,256 @@
+// Software voxel renderer: renders the REAL FABLE world (real Generator, real texture atlas,
+// real lighting rules) to a PNG with no GPU and no browser. This exists so the art can be judged
+// and iterated on in this environment, and so the screenshots on the website can be replaced with
+// images of the actual game instead of borrowed ones.
+//
+//   npx esbuild tools/render-world.ts --bundle --platform=node --format=esm --outfile=dist/rw.mjs
+//   node dist/rw.mjs [out.png] [seed] [camera preset]
+import { writeFileSync, mkdirSync } from 'node:fs';
+import { deflateSync } from 'node:zlib';
+import { Generator } from '../src/game/world/Generator';
+import { TextureAtlas } from '../src/game/blocks/TextureAtlas';
+import { ATLAS_COLS, TILE_PX } from '../src/game/blocks/Tiles';
+import { BLOCKS } from '../src/game/blocks/Blocks';
+import { blockIndex, CHUNK_SIZE } from '../src/game/core/types';
+
+const S = CHUNK_SIZE;
+const OUT = process.argv[2] ?? 'dist/preview/world.png';
+const SEED = Number(process.argv[3] ?? 1337);
+const PRESET = process.argv[4] ?? 'day';
+const W = Number(process.env.RW_W ?? 1280);
+const H = Number(process.env.RW_H ?? 720);
+
+// ---------------------------------------------------------------- PNG out
+const crcT = (() => { const t: number[] = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = (b: Uint8Array) => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = crcT[(c ^ b[i]) & 0xff] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+const chunk = (type: string, data: Uint8Array) => {
+  const len = Buffer.alloc(4); len.writeUInt32BE(data.length);
+  const td = Buffer.concat([Buffer.from(type, 'ascii'), Buffer.from(data)]);
+  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td));
+  return Buffer.concat([len, td, crc]);
+};
+function writePNG(path: string, rgba: Uint8Array, w: number, h: number) {
+  const raw = Buffer.alloc((w * 4 + 1) * h);
+  for (let y = 0; y < h; y++) { raw[y * (w * 4 + 1)] = 0; Buffer.from(rgba.buffer, rgba.byteOffset + y * w * 4, w * 4).copy(raw, y * (w * 4 + 1) + 1); }
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 6;
+  mkdirSync(path.slice(0, path.lastIndexOf('/')) || '.', { recursive: true });
+  writeFileSync(path, Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', new Uint8Array(0))]));
+}
+
+// ---------------------------------------------------------------- world
+console.log('generating world, seed', SEED);
+const gen = new Generator({ seed: SEED, structures: true, worldType: 'normal', dimension: 'overworld' });
+const R = 6; // chunks each way
+const chunks = new Map<string, ReturnType<Generator['generateChunk']>>();
+const kk = (cx: number, cz: number) => cx + ',' + cz;
+for (let cx = -R; cx <= R; cx++) for (let cz = -R; cz <= R; cz++) chunks.set(kk(cx, cz), gen.generateChunk(cx, cz));
+
+function getBlock(x: number, y: number, z: number): number {
+  if (y < 0 || y >= 128) return 0;
+  const cx = Math.floor(x / S), cz = Math.floor(z / S);
+  const c = chunks.get(kk(cx, cz));
+  if (!c) return 0;
+  return c.data[blockIndex(x, y, z)];
+}
+
+// ---------------------------------------------------------------- atlas sampling
+const atlas = new TextureAtlas();
+const tilePx = (tile: number): Uint8ClampedArray => atlas.tiles[tile];
+/** Sample a tile with the same NEAREST filtering the GPU uses, wrapping per block. */
+function sample(tile: number, u: number, v: number): [number, number, number, number] {
+  const d = tilePx(tile);
+  const tx = Math.min(15, Math.max(0, Math.floor(u * 16)));
+  const ty = Math.min(15, Math.max(0, Math.floor(v * 16)));
+  const i = (ty * 16 + tx) * 4;
+  return [d[i], d[i + 1], d[i + 2], d[i + 3]];
+}
+// Real per-biome tints, straight from the biome table the mesher uses.
+import { BIOMES } from '../src/game/world/Biomes';
+function tintAt(x: number, z: number): { grass: [number, number, number]; foliage: [number, number, number] } {
+  const cx = Math.floor(x / S), cz = Math.floor(z / S);
+  const c = chunks.get(kk(cx, cz));
+  const bi = c ? c.biomes[((x & 15) * S + (z & 15))] : 3;
+  const bm = BIOMES[bi] ?? BIOMES[3];
+  return { grass: bm.grass as [number, number, number], foliage: bm.foliage as [number, number, number] };
+}
+
+// ---------------------------------------------------------------- camera
+interface Cam { pos: [number, number, number]; yaw: number; pitch: number; fov: number }
+const PRESETS: Record<string, Cam> = {
+  // eye-level in a clearing, looking at the horizon
+  day: { pos: [8, 0, 8], yaw: 0.6, pitch: -0.12, fov: 75 },
+  // high vantage point looking down over terrain (the "overworld vista" shot)
+  vista: { pos: [8, 0, 8], yaw: 2.2, pitch: -0.32, fov: 82 },
+  // low, close to the ground among the grass
+  ground: { pos: [8, 0, 8], yaw: 4.0, pitch: 0.02, fov: 78 },
+};
+const cam = { ...PRESETS[PRESET] ?? PRESETS.day };
+const COL = (PRESET === 'vista' ? 34 : 24);
+
+// find a standable surface: highest solid block near the camera origin, then lift for the preset
+// Choose a camera spot on dry, open land with clear sky above and terrain in front of it.
+let surf = 0;
+{
+  let best = { x: 8, z: 8, y: 62, score: -1 };
+  for (let gx = -40; gx <= 40; gx += 2) for (let gz = -40; gz <= 40; gz += 2) {
+    // topmost solid block first, then reject the spot if there is water anywhere above it
+    let top = -1;
+    for (let y = 127; y > 0; y--) { const b = getBlock(gx, y, gz); if (b && BLOCKS[b]?.solid && !BLOCKS[b]?.liquid && !BLOCKS[b]?.leaves) { top = y; break; } }
+    if (top < 0) continue;
+    let watery = false;
+    for (let y = top + 1; y <= top + 4; y++) { const b = getBlock(gx, y, gz); if (b && BLOCKS[b]?.liquid) { watery = true; break; } }
+    if (watery) continue;
+    // sky must be clear 8 blocks up
+    let clear = true;
+    for (let y = top + 1; y <= top + 8; y++) if (getBlock(gx, y, gz)) { clear = false; break; }
+    if (!clear) continue;
+    // reject an isolated pit (surface blasted down to stone): all four neighbours must be close
+    let sunken = false;
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      let nh = 0;
+      for (let y = 127; y > 0; y--) { const b = getBlock(gx + dx, y, gz + dz); if (b && BLOCKS[b]?.solid) { nh = y; break; } }
+      if (Math.abs(nh - top) > 6) { sunken = true; break; }
+    }
+    if (sunken) continue;
+    // prefer land near sea level with height variety nearby (looks like terrain, not a flat plain)
+    let variety = 0;
+    for (let d = 4; d <= 20; d += 4) { const h = (() => { for (let y = 127; y > 0; y--) { const b = getBlock(gx + d, y, gz); if (b && BLOCKS[b]?.solid) return y; } return 0; })(); variety += Math.abs(h - top); }
+    // favour open, sunlit ground near sea level over deep cave floors
+    // prefer high, open ground so the camera is above the canopy with a long sightline
+    const score = variety * 0.5 + top;
+    if (score > best.score) best = { x: gx, z: gz, y: top, score };
+  }
+  cam.pos[0] = best.x; cam.pos[2] = best.z; surf = best.y;
+  console.log('camera column', best.x, best.z, 'ground', best.y, 'score', best.score.toFixed(1));
+}
+cam.pos[1] = surf + (PRESET === 'vista' ? 24 : PRESET === 'ground' ? 1.7 : 2.6);
+console.log('camera at', cam.pos, 'ground y', surf);
+
+// ---------------------------------------------------------------- sun / sky (matches Environment.ts colours)
+const SUN = (() => { const a = 0.9; const v = [Math.cos(a + Math.PI / 2), Math.sin(a + Math.PI / 2), 0.25]; const l = Math.hypot(...v); return v.map((c) => c / l); })();
+const SKY_TOP: [number, number, number] = [0x4a / 255, 0x7d / 255, 0xd8 / 255];
+const SKY_HORIZON: [number, number, number] = [0x9d / 255, 0xc4 / 255, 0xf0 / 255];
+const FOG: [number, number, number] = [0xb8 / 255, 0xd2 / 255, 0xf0 / 255];
+
+// ---------------------------------------------------------------- raycast a column
+const t0 = Date.now();
+const img = new Uint8Array(W * H * 4);
+const aspect = W / H;
+const fovScale = Math.tan((cam.fov * Math.PI) / 180 / 2);
+const cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+
+// DDA over the voxel grid, matching the mesher's face selection so texture orientation is right
+function trace(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number): { hit: number; t: number; nx: number; ny: number; nz: number; u: number; v: number } | null {
+  let x = Math.floor(ox), y = Math.floor(oy), z = Math.floor(oz);
+  const stepX = dx > 0 ? 1 : -1, stepY = dy > 0 ? 1 : -1, stepZ = dz > 0 ? 1 : -1;
+  const invX = Math.abs(1 / dx), invY = Math.abs(1 / dy), invZ = Math.abs(1 / dz);
+  let tMaxX = ((dx > 0 ? x + 1 - ox : ox - x)) * invX;
+  let tMaxY = ((dy > 0 ? y + 1 - oy : oy - y)) * invY;
+  let tMaxZ = ((dz > 0 ? z + 1 - oz : oz - z)) * invZ;
+  let nx = 0, ny = 0, nz = 0;
+  let t = 0;
+  for (let i = 0; i < 400; i++) {
+    const b = getBlock(x, y, z);
+    if (b && BLOCKS[b] && BLOCKS[b].solid && !BLOCKS[b].transparent && !BLOCKS[b].liquid) {
+      // texture coords on the hit face
+      const hx = ox + dx * t, hy = oy + dy * t, hz = oz + dz * t;
+      let u: number, v: number;
+      if (nx === 1) { u = 1 - (hz - z); v = 1 - (hy - y); }
+      else if (nx === -1) { u = hz - z; v = 1 - (hy - y); }
+      else if (ny === 1) { u = hx - x; v = hz - z; }
+      else if (ny === -1) { u = hx - x; v = 1 - (hz - z); }
+      else if (nz === 1) { u = hx - x; v = 1 - (hy - y); }
+      else { u = 1 - (hx - x); v = 1 - (hy - y); }
+      return { hit: b, t, nx, ny, nz, u, v };
+    }
+    if (tMaxX < tMaxY && tMaxX < tMaxZ) { t = tMaxX; x += stepX; tMaxX += invX; nx = -stepX; ny = 0; nz = 0; }
+    else if (tMaxY < tMaxZ) { t = tMaxY; y += stepY; tMaxY += invY; nx = 0; ny = -stepY; nz = 0; }
+    else { t = tMaxZ; z += stepZ; tMaxZ += invZ; nx = 0; ny = 0; nz = -stepZ; }
+    if (t > 260) break;
+  }
+  return null;
+}
+
+/** pick the tile for a face, the same way the mesher does */
+function tileFor(b: number, nx: number, ny: number, nz: number): number {
+  const def = BLOCKS[b] as unknown as Record<string, unknown>;
+  const pick = (k: string) => (def[k] as number[] | undefined);
+  if (ny === 1) return (pick('top') ?? pick('all') ?? [0])[0] as number;
+  if (ny === -1) return (pick('bottom') ?? pick('all') ?? [0])[0] as number;
+  if (Math.abs(nx) === 1) return (pick('side') ?? pick('all') ?? [0])[0] as number;
+  return (pick('side') ?? pick('all') ?? [0])[0] as number;
+}
+
+for (let py = 0; py < H; py++) {
+  for (let px = 0; px < W; px++) {
+    const ndcX = ((px + 0.5) / W) * 2 - 1;
+    const ndcY = 1 - ((py + 0.5) / H) * 2;
+    // camera space direction
+    const cxx = ndcX * fovScale * aspect, cyy = ndcY * fovScale, czz = -1;
+    // yaw around Y, then pitch around X
+    const cxr = cxx * cy - czz * sy;
+    const czr = cxx * sy + czz * cy;
+    const dyr = cyy * cp - czz * sp;
+    const dzr = cyy * sp + czz * cp;
+    const len = Math.hypot(cxr, dyr, dzr);
+    const dx = cxr / len, dy = dyr / len, dz = czr / len;
+
+    const o = (py * W + px) * 4;
+    const hit = trace(cam.pos[0], cam.pos[1], cam.pos[2], dx, dy, dz);
+
+    let r: number, g: number, b: number;
+    if (hit) {
+      const tile = tileFor(hit.hit, hit.nx, hit.ny, hit.nz);
+      const [tr, tg, tb] = sample(tile, hit.u, hit.v);
+      // face shading: top brightest, sides mid, bottom darkest (matches the mesher's AO/shade term)
+      const shade = hit.ny === 1 ? 1.0 : hit.ny === -1 ? 0.55 : Math.abs(hit.nx) === 1 ? 0.78 : 0.88;
+      // crude sky occlusion: sample upward from the hit point
+      let sky = 1;
+      if (hit.ny === 1) {
+        sky = 1;
+      } else {
+        let occ = 0;
+        for (let k = 1; k <= 6; k++) if (getBlock(Math.floor(cam.pos[0] + dx * hit.t) + (hit.nx ? hit.nx * 0 : 0), Math.floor(cam.pos[1] + dy * hit.t) + k, Math.floor(cam.pos[2] + dz * hit.t))) occ++;
+        sky = 1 - occ / 12;
+      }
+      // directional sun term on the face
+      const ndl = Math.max(0, hit.nx * SUN[0] + hit.ny * SUN[1] + hit.nz * SUN[2]);
+      const light = 0.42 + 0.58 * (shade * (0.6 + 0.4 * sky)) + 0.18 * ndl;
+      // biome tint for tinted tiles (grass, leaves) - the atlas marks them with alpha 128
+      // alpha 128 in the atlas is the "tint me with the biome colour" flag
+      const a = tilePx(tile)[((Math.floor(hit.v * 16) * 16) + Math.floor(hit.u * 16)) * 4 + 3];
+      const tinted = a === 128;
+      const hx2 = cam.pos[0] + dx * hit.t, hz2 = cam.pos[2] + dz * hit.t;
+      const tt = tintAt(Math.floor(hx2), Math.floor(hz2));
+      const isLeaf = /leaves/.test(BLOCKS[hit.hit]?.name ?? '');
+      const useTint = isLeaf ? tt.foliage : tt.grass;
+      const cr = tinted ? useTint[0] : 1, cg = tinted ? useTint[1] : 1, cb = tinted ? useTint[2] : 1;
+      r = (tr / 255) * light * cr;
+      g = (tg / 255) * light * cg;
+      b = (tb / 255) * light * cb;
+      // fog
+      const f = Math.min(1, Math.max(0, (hit.t - 40) / 90));
+      r = r * (1 - f) + FOG[0] * f; g = g * (1 - f) + FOG[1] * f; b = b * (1 - f) + FOG[2] * f;
+    } else {
+      // sky gradient
+      const up = Math.max(0, dy);
+      const k = Math.pow(up, 0.55);
+      r = SKY_HORIZON[0] * (1 - k) + SKY_TOP[0] * k;
+      g = SKY_HORIZON[1] * (1 - k) + SKY_TOP[1] * k;
+      b = SKY_HORIZON[2] * (1 - k) + SKY_TOP[2] * k;
+      // sun disc + glow
+      const sd = Math.max(0, dx * SUN[0] + dy * SUN[1] + dz * SUN[2]);
+      r += Math.pow(sd, 900) * 2.2 + Math.pow(sd, 18) * 0.35;
+      g += Math.pow(sd, 900) * 2.0 + Math.pow(sd, 18) * 0.30;
+      b += Math.pow(sd, 900) * 1.5 + Math.pow(sd, 18) * 0.18;
+    }
+    img[o] = Math.min(255, Math.max(0, r * 255));
+    img[o + 1] = Math.min(255, Math.max(0, g * 255));
+    img[o + 2] = Math.min(255, Math.max(0, b * 255));
+    img[o + 3] = 255;
+  }
+}
+console.log('rays traced in', Date.now() - t0, 'ms');
+writePNG(OUT, img, W, H);
+console.log('wrote', OUT);

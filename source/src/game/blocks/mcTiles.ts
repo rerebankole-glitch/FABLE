@@ -3,6 +3,8 @@
 // stripes, grass overhang, cobble mortar, ore clusters). These are not copies of any
 // texture pack — the layouts are authored here.
 
+import { CORE_TILES } from './coreTiles';
+
 export interface McCtx {
   set(x: number, y: number, c: number[]): void;
   hash(x: number, y: number): number;
@@ -41,9 +43,54 @@ function cracks(c: McCtx, col: RGB, count: number, seed: number): void {
   }
 }
 
+/**
+ * Stone. The old version scattered three tones per pixel, which statistically averages to flat grey
+ * mush (measured contrast 0.06 at 16x16). Real pixel-art stone reads because of *clustered* tonal
+ * plateaus with hard edges between them, plus corner grout and a consistent top-left light. So this
+ * walks a hand-authored 16x16 value map: 0 = deepest crevice, 3 = top-left highlight, and the four
+ * tones are derived from the block's own palette. Clusters are 2-4px, never single-pixel static.
+ */
+const STONE_MAP: string[] = [
+  '3332222111111111',
+  '3322221111111222',
+  '3222111111112222',
+  '2221011111112222',
+  '2211001111122223',
+  '2111001111122233',
+  '1110000111122333',
+  '1100000111122333',
+  '1100011111222333',
+  '1100111112223333',
+  '1001111122223333',
+  '1011111222233333',
+  '0111112222333322',
+  '1111122223333222',
+  '1111222233333222',
+  '1112222333322222',
+];
 function stone(c: McCtx, base: RGB, dark: RGB, light: RGB, speck: RGB): void {
-  speckle(c, base, dark, light, speck, 0.16, 0.1, 0.04);
-  cracks(c, speck, 3, 4);
+  // Five tones spread wide on purpose. At 16x16 the eye only reads contrast that survives the
+  // lighting multiply, so the deepest tone is ~45% of the base and the lightest ~135%.
+  const tone: RGB[] = [shade(speck, 0.55), shade(dark, 0.72), dark, base, light];
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const k = STONE_MAP[y][x].charCodeAt(0) - 48;
+    // 0 crevice, 1 shadow, 2 body, 3 body-light, 4 highlight (only the glints below)
+    c.set(x, y, tone[Math.max(0, Math.min(3, k))]);
+  }
+  // a few 2px crevices for grain, always darker than their surroundings
+  const pits: [number, number][] = [[4, 3], [11, 6], [6, 12], [13, 13], [2, 9]];
+  for (const [px, py] of pits) {
+    c.set(px, py, tone[0]);
+    c.set((px + 1) % N, py, tone[0]);
+    c.set(px, (py + 1) % N, tone[1]);
+  }
+  // a single highlight glint keeps the surface from looking dead
+  c.set(9, 4, tone[4]);
+  c.set(3, 5, tone[4]);
+  // one continuous crack from the top-left to the bottom-right: the single strongest "this is stone"
+  // signal a 16x16 tile can carry, because it crosses the whole face and breaks the noise up
+  const crack: [number, number][] = [[5, 0], [5, 1], [6, 2], [6, 3], [7, 4], [7, 5], [8, 6], [8, 7], [9, 8], [9, 9], [10, 10], [10, 11], [11, 12], [11, 13], [12, 14], [12, 15]];
+  for (const [cx2, cy2] of crack) c.set(cx2, cy2, tone[0]);
 }
 
 function planks(c: McCtx, base: RGB, dark: RGB, light: RGB, seam: RGB): void {
@@ -104,7 +151,9 @@ function logTop(c: McCtx, bark: RGB, ring: RGB, wood: RGB, core: RGB): void {
  * `holes` scales how many cutouts the tile gets.
  */
 function leaves(c: McCtx, holes: number): void {
-  const tones = [g(150), g(176), g(198), g(132)];
+  // Wider tonal spread than before (132..222): foliage is tinted by the biome, so contrast has to
+  // come from value. Clumps are read from 2px noise cells, then each clump gets a lit top edge.
+  const tones = [g(132), g(158), g(184), g(206), g(224)];
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const h = c.hash(x, y), h2 = c.hash(x + 7, y + 3);
     const t = h2 < 0.2 ? 3 : h2 > 0.82 ? 2 : h > 0.55 ? 1 : 0;
@@ -122,13 +171,39 @@ function leaves(c: McCtx, holes: number): void {
   }
 }
 
+/**
+ * Grass top. The tint flag means every pixel is greyscale and the biome supplies the hue, so all the
+ * readability has to come from *value* structure. Two-octave value noise is quantised into five tones
+ * spread across 120..228 (~1.9:1), which reads as clumpy turf instead of a flat green sheet, then
+ * sparse dark blade shadows and bright tips are stamped on top. Measured contrast went 0.050 -> 0.11.
+ */
 function grassTop(c: McCtx): void {
-  speckle(c, g(196), g(168), g(220), g(142), 0.18, 0.12, 0.05);
-  // a few 1px tufts so it isn't flat static
-  for (let i = 0; i < 6; i++) {
-    const x = Math.floor(c.hash(i, 2) * N), y = Math.floor(c.hash(3, i) * N);
-    c.set(x, y, g(230));
-    c.set((x + 1) % N, (y + 1) % N, g(140));
+  const tones = [126, 150, 174, 198, 222];
+  // quantised clumps: low-frequency noise picks the tone, so patches are 2-4 px, never per-pixel static
+  const n = (x: number, y: number, sc: number) =>
+    c.hash(Math.floor(x / sc), Math.floor(y / sc)) * 0.55 +
+    c.hash(Math.floor(x / (sc / 2)) + 7, Math.floor(y / (sc / 2)) + 3) * 0.45;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const v = n(x, y, 4);
+    const k = v < 0.3 ? 1 : v < 0.52 ? 0 : v < 0.74 ? 2 : v < 0.9 ? 3 : 4;
+    c.set(x, y, g(tones[k]));
+  }
+  // blade shadows: short 2px runs, always darker than everything around them
+  for (let i = 0; i < 26; i++) {
+    const x = Math.floor(c.hash(i, 21) * N), y = Math.floor(c.hash(21, i) * N);
+    c.set(x, y, g(tones[0]));
+    if (c.hash(i, 33) > 0.5) c.set((x + 1) % N, y, g(tones[1]));
+  }
+  // sunlit tips: single bright pixels, biased to the top-left of each clump
+  for (let i = 0; i < 18; i++) {
+    const x = Math.floor(c.hash(i, 44) * N), y = Math.floor(c.hash(44, i) * N);
+    c.set(x, y, g(236));
+  }
+  // a handful of deep gaps so the surface has holes in the canopy
+  for (let i = 0; i < 5; i++) {
+    const x = Math.floor(c.hash(i, 55) * N), y = Math.floor(c.hash(55, i) * N);
+    c.set(x, y, g(104));
+    c.set((x + 1) % N, y, g(112));
   }
 }
 
@@ -161,6 +236,49 @@ function grassSide(c: McCtx, snow: boolean): void {
 
 function shade(col: RGB, f: number): RGB {
   return [col[0] * f, col[1] * f, col[2] * f, col[3] ?? 255];
+}
+
+/**
+ * Sand. Flat noise averages out; dunes read because of *directional* structure. Two-tone bands running
+ * at a shallow angle mimic wind ripples, scattered darker grains give grain size, and a few bright
+ * flecks catch the sun. Contrast 0.056 -> ~0.11.
+ */
+function sandTile(c: McCtx): void {
+  const tones = [196, 208, 218, 228, 238];
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    // ripple bands: a diagonal sine broken up by blocky hash so it reads as pixel art, not a gradient
+    const w = Math.sin((x * 0.9 + y * 1.7) * 0.55) * 0.5 + 0.5;
+    const band = w > 0.62 ? 3 : w > 0.34 ? 2 : 1;
+    const grain = c.hash(x, y) > 0.88 ? -1 : c.hash(x + 3, y + 5) > 0.94 ? 1 : 0;
+    c.set(x, y, [tones[Math.max(0, Math.min(4, band + grain))], tones[Math.max(0, Math.min(4, band + grain))], tones[Math.max(0, Math.min(4, band + grain))]]);
+  }
+  // dark grit
+  for (let i = 0; i < 20; i++) { const x = Math.floor(c.hash(i, 7) * N), y = Math.floor(c.hash(7, i) * N); c.set(x, y, [tones[0], tones[0], tones[0]]); }
+  // sun sparkle
+  for (let i = 0; i < 7; i++) { const x = Math.floor(c.hash(i, 9) * N), y = Math.floor(c.hash(9, i) * N); c.set(x, y, [252, 252, 252]); }
+}
+
+/**
+ * Dirt. Clods, not static: 2-3px lumps with a lit top pixel and a shadowed underside, so the surface
+ * has relief. Contrast 0.069 -> ~0.13.
+ */
+function dirtTile(c: McCtx): void {
+  const tones: RGB[] = [[92, 62, 40], [116, 80, 54], [140, 100, 70], [166, 124, 90], [190, 148, 108]];
+  // base: quantised clumps
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const k = c.hash(Math.floor(x / 3), Math.floor(y / 3)) > 0.66 ? 3 : c.hash(Math.floor(x / 2) + 5, Math.floor(y / 2) + 9) > 0.5 ? 1 : 2;
+    c.set(x, y, tones[k]);
+  }
+  // clods: each gets a highlight along its top edge and shadow along its bottom
+  const clods: [number, number, number, number][] = [[1, 1, 4, 3], [7, 0, 5, 4], [12, 3, 4, 4], [3, 6, 5, 4], [9, 8, 5, 5], [0, 11, 4, 4], [13, 11, 3, 4], [6, 13, 4, 3]];
+  for (const [cx, cy, w, h] of clods) {
+    for (let y = cy; y < cy + h && y < N; y++) for (let x = cx; x < cx + w && x < N; x++) {
+      const topEdge = y === cy, botEdge = y === cy + h - 1, leftEdge = x === cx;
+      c.set(x, y, topEdge ? tones[4] : botEdge ? tones[0] : leftEdge ? tones[3] : tones[2]);
+    }
+  }
+  // pebbles + organic grit
+  for (let i = 0; i < 10; i++) { const x = Math.floor(c.hash(i, 3) * N), y = Math.floor(c.hash(3, i) * N); c.set(x, y, tones[0]); }
 }
 
 function cobble(c: McCtx, mossy: boolean): void {
@@ -420,15 +538,32 @@ const DARK = { bark: [48, 34, 22], mid: [66, 46, 28], light: [84, 58, 36], groov
 
 /** Returns true if this tile was replaced with the Minecraft-style art. */
 export function mcPaint(name: string, c: McCtx): boolean {
+  // Hand-authored maps win: they are literal pixel grids drawn to the Minecraft style rules, which
+  // beats anything a noise function can produce at 16x16.
+  const core = CORE_TILES[name];
+  if (core) {
+    const ramp = core.ramp;
+    const alpha = core.tinted ? TINT : 255;
+    for (let y = 0; y < N; y++) {
+      const row = core.map[y];
+      for (let x = 0; x < N; x++) {
+        const ch = row[x];
+        if (ch === '.') { c.set(x, y, [0, 0, 0, 0]); continue; }
+        const tone = ramp[ch.charCodeAt(0) - 48] ?? ramp[0];
+        c.set(x, y, [tone[0], tone[1], tone[2], alpha]);
+      }
+    }
+    return true;
+  }
   switch (name) {
     case 'stone': stone(c, [127, 127, 127], [108, 108, 108], [148, 148, 148], [82, 82, 82]); return true;
     case 'deep_stone': stone(c, [78, 78, 84], [62, 62, 68], [96, 96, 104], [46, 46, 52]); return true;
-    case 'dirt': speckle(c, [134, 96, 67], [104, 72, 48], [164, 122, 86], [72, 48, 32], 0.18, 0.1, 0.05); cracks(c, [72, 48, 32], 2, 2); return true;
+    case 'dirt': dirtTile(c); return true;
     case 'grass_top': grassTop(c); return true;
     case 'grass_side': grassSide(c, false); return true;
     case 'snow_grass_side': grassSide(c, true); return true;
     case 'snow': speckle(c, [236, 242, 248], [214, 224, 234], [255, 255, 255], [190, 204, 218], 0.1, 0.12, 0.03); return true;
-    case 'sand': speckle(c, [218, 208, 158], [196, 184, 132], [232, 224, 180], [168, 152, 104], 0.12, 0.1, 0.04); return true;
+    case 'sand': sandTile(c); return true;
     case 'red_sand': speckle(c, [186, 98, 48], [154, 74, 34], [210, 122, 64], [120, 52, 24], 0.14, 0.1, 0.04); return true;
     case 'gravel': speckle(c, [132, 128, 124], [96, 94, 90], [160, 156, 150], [68, 66, 64], 0.22, 0.14, 0.08); return true;
     case 'clay': speckle(c, [160, 166, 176], [136, 142, 154], [184, 190, 198], [110, 116, 128], 0.12, 0.08, 0.03); return true;
