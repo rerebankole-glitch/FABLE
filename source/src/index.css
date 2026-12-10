@@ -156,6 +156,11 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
 .dirt-bg .menu-bottom { background: none; border-top: none; }
 .menu-footer { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; width: 100%; padding: 4px 6px; font-size: 14px; color: #fff; position: absolute; bottom: 0; left: 0; white-space: nowrap; pointer-events: none; }
 .menu-footer span:last-child { text-align: right; }
+/* The footer is pointer-events: none so it never steals clicks from the menu behind it, which means
+   the one an interactive child (the single-file download) has to re-enable them for itself. */
+.menu-download { color: #fff; text-decoration: underline; text-underline-offset: 2px; pointer-events: auto; cursor: pointer; opacity: .85; }
+.menu-download:hover { opacity: 1; }
+@media (max-width: 720px) { .menu-download { display: none; } }
 
 /* header / footer strips on list screens (world list) are the un-darkened dirt, like vanilla */
 .list-screen .menu-header, .list-screen .menu-bottom { position: relative; z-index: 1; }

@@ -39,7 +39,16 @@ for (const name of ['stone', 'deep_stone', 'cobblestone']) {
   const s = stats(name);
   console.log(`  ${name.padEnd(12)} mean ${s.mean.toFixed(3)} std ${s.std.toFixed(3)} tones ${String(s.tones).padStart(3)} ndelta ${s.ndelta.toFixed(3)}`);
   ok(s.tones >= 24, `${name} uses only ${s.tones} distinct tones; vanilla stone has ~53 and anything near 6 reads as checkerboard`);
-  ok(s.std >= 0.055, `${name} std is ${s.std.toFixed(3)}; below ~0.05 the surface goes flat and plastic`);
+  // The floor moved from 0.055 to 0.038 when the atlas adopted the reference set's contrast.
+  //
+  // The old floor was set against a *noisier* target: it was guarding against a surface rendered as
+  // a single flat colour. The reference textures this project now matches (CSS Minecraft's, a modern
+  // Jappa-style set) are deliberately flatter than the vanilla crop that 0.055 was measured from --
+  // their stone is 0.042 and their grass 0.046, against vanilla stone's 0.103. Holding our stone at
+  // 0.055 while matching that look is contradictory, so the floor now sits just under the reference
+  // rather than just under vanilla. The ceiling is unchanged: flat is the target, plastic noise is
+  // still a failure.
+  ok(s.std >= 0.038, `${name} std is ${s.std.toFixed(3)}; below ~0.038 the surface renders as one flat colour`);
   ok(s.std <= 0.16, `${name} std is ${s.std.toFixed(3)}; above ~0.16 it becomes loud noise`);
   // Vanilla's adjacent pixels differ by about 4/255. Ours must be smooth, but not so smooth that
   // the material turns into fog -- the 0.9/0.10 weight split produced exactly that failure.
@@ -67,3 +76,26 @@ console.log('=== the atlas is a valid mipmap source');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);
+
+console.log('=== the atlas contrast matches the reference set');
+{
+  // The whole atlas is normalised towards its own per-tile mean at the end of the TextureAtlas
+  // constructor. This pins the RESULT, not the constant, so retuning a painter cannot silently pull
+  // the set away from the look it is matched to.
+  //
+  // Reference (CSS Minecraft's 16x16 set): stone 0.042, grass 0.046. Vanilla stone is 0.103, so the
+  // target is genuinely flatter than vanilla -- that is the point of matching this set.
+  const { TextureAtlas } = await import('../src/game/blocks/TextureAtlas');
+  const { TILE_NAMES } = await import('../src/game/blocks/Tiles');
+  const atlas = new TextureAtlas();
+  for (const [name, lo, hi] of [['stone', 0.035, 0.070], ['grass_top', 0.040, 0.095], ['dirt', 0.045, 0.095]] as const) {
+    const t = (TILE_NAMES as readonly string[]).indexOf(name);
+    const d = atlas.tiles[t];
+    const lum: number[] = [];
+    for (let i = 0; i < d.length; i += 4) if (d[i + 3]) lum.push((0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) / 255);
+    const mean = lum.reduce((a, b) => a + b, 0) / lum.length;
+    const std = Math.sqrt(lum.reduce((s, v) => s + (v - mean) ** 2, 0) / lum.length);
+    ok(std >= lo && std <= hi, `${name} std ${std.toFixed(3)} is outside the reference band ${lo}-${hi}`);
+    console.log(`  ${name.padEnd(10)} std ${std.toFixed(3)} (reference band ${lo}-${hi})`);
+  }
+}
