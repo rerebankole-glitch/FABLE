@@ -239,6 +239,10 @@ function solidPng(r: number, g: number, b: number, size: number): Uint8Array {
   const { getAtlas } = await import('../src/game/blocks/TextureAtlas');
   const { T } = await import('../src/game/blocks/Tiles');
 
+  /** The live atlas buffer for a tile. NB: getAtlas() hands back one shared buffer, so this must
+   *  be sampled (not held) — the signature helper below reads it immediately. */
+  const tileBuf = (tile: number): Uint8Array => getAtlas().tiles[tile];
+
   /** Mean RGB of a tile, read straight from the atlas buffer the chunk shader samples. */
   const tileRgb = (tile: number): [number, number, number] => {
     const buf = getAtlas().tiles[tile];
@@ -249,10 +253,14 @@ function solidPng(r: number, g: number, b: number, size: number): Uint8Array {
     }
     return n ? [Math.round(r / n), Math.round(g / n), Math.round(b / n)] : [0, 0, 0];
   };
-  const builtin = {
-    stone: tileRgb(T.stone), dirt: tileRgb(T.dirt), oak_planks: tileRgb(T.oak_planks),
-    cobblestone: tileRgb(T.cobblestone), coal_ore: tileRgb(T.coal_ore), grass_top: tileRgb(T.grass_top),
-  };
+  // Snapshot the built-in pixels themselves, not just their average colour. Two different
+  // paintings of dirt can average to almost the same RGB, which made this check report a
+  // false failure once the built-in art got a proper tonal ramp.
+  const PROBE = ['stone', 'dirt', 'oak_planks', 'cobblestone', 'coal_ore'] as const;
+  const T_ = T as unknown as Record<string, number>;
+  const sig = (t: Uint8Array) => { let h = 2166136261; for (let i = 0; i < t.length; i++) { h ^= t[i]; h = Math.imul(h, 16777619); } return (h >>> 0).toString(16); };
+  const builtinSig: Record<string, string> = {};
+  for (const t of PROBE) builtinSig[t] = sig(tileBuf(T_[t]));
 
   for (const pack of FREE_PACKS) {
     console.log(`\n=== free pack: ${pack.name} (${pack.id})`);
@@ -262,12 +270,11 @@ function solidPng(r: number, g: number, b: number, size: number): Uint8Array {
     ok(res.tiles >= 50, `${pack.id}: only ${res.tiles} block textures applied`);
     ok(res.items >= 20, `${pack.id}: only ${res.items} item textures applied`);
     // the pack's own art must be in the atlas, not the built-in art
-    for (const tile of ['stone', 'dirt', 'oak_planks', 'cobblestone', 'coal_ore'] as const) {
+    for (const tile of PROBE) {
       const now = tileRgb(T[tile]);
-      const was = builtin[tile];
-      const delta = Math.abs(now[0] - was[0]) + Math.abs(now[1] - was[1]) + Math.abs(now[2] - was[2]);
-      console.log(`  ${tile.padEnd(12)} built-in rgb(${was}) -> pack rgb(${now})`);
-      ok(delta > 8, `${pack.id}: ${tile} did not change (delta ${delta})`);
+      const replaced = sig(tileBuf(T_[tile])) !== builtinSig[tile];
+      console.log(`  ${tile.padEnd(12)} pack rgb(${now}) ${replaced ? 'replaced built-in art' : 'STILL BUILT-IN'}`);
+      ok(replaced, `${pack.id}: ${tile} still shows the built-in texture, the pack never applied`);
     }
     // grass top must still be a tint-flagged neutral (the biome colours it once, not twice)
     const grass = getAtlas().tiles[T.grass_top];
@@ -281,8 +288,7 @@ function solidPng(r: number, g: number, b: number, size: number): Uint8Array {
     ok(opaque === 256 && tinted === opaque, `${pack.id}: grass_top lost its tint flag (${tinted}/${opaque})`);
     ok(coloured === 0, `${pack.id}: grass_top is pre-tinted (${coloured} coloured pixels) — the biome tint would be applied twice`);
     await clearResourcePack();
-    const restored = tileRgb(T.stone);
-    ok(restored.join() === builtin.stone.join(), `${pack.id}: clearing the pack did not restore the built-in atlas`);
+    ok(sig(tileBuf(T_.stone)) === builtinSig.stone, `${pack.id}: clearing the pack did not restore the built-in atlas`);
   }
 
   // every pack must look different from its siblings: same painter table, different art
