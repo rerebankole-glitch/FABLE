@@ -57,6 +57,39 @@ for (const c of COLOURS) {
   ok((TILE_NAMES as readonly string[]).includes('wool_' + c), `no tile wool_${c}`);
 }
 
+console.log('=== stained glass and carpets: same 16 colours, same reachability');
+for (const c of COLOURS) {
+  const g = matchRecipe([makeStack('glass', 1), makeStack('dye_' + c, 1)], 2);
+  ok(!!g, `glass + dye_${c} does not craft`);
+  if (g) ok(recipeResult(g).id === 'stained_glass_' + c, `glass + dye_${c} -> ${recipeResult(g).id}`);
+  // carpet is a 2-wide shaped recipe from the coloured wool, yielding 3
+  const cp = matchRecipe([makeStack('wool_' + c, 1), makeStack('wool_' + c, 1)], 2);
+  ok(!!cp, `wool_${c} x2 does not craft`);
+  if (cp) ok(recipeResult(cp).id === 'carpet_' + c, `wool_${c} x2 -> ${recipeResult(cp).id}`);
+  if (cp) ok(recipeResult(cp).count === 3, `carpet_${c} yields ${recipeResult(cp).count}, expected 3`);
+}
+for (const c of COLOURS) {
+  for (const fam of ['stained_glass', 'carpet']) {
+    const id = (B as unknown as Record<string, number>)[`${fam === 'carpet' ? 'CARPET' : 'STAINED_GLASS'}_${c.toUpperCase()}`];
+    ok(!!BLOCKS[id], `no block for ${fam}_${c}`);
+    ok((TILE_NAMES as readonly string[]).includes(`${fam}_${c}`), `no tile ${fam}_${c}`);
+  }
+}
+// carpet must be walkable-height, not a full cube
+{
+  const id = (B as unknown as Record<string, number>)['CARPET_RED'];
+  const d = BLOCKS[id];
+  ok(d.shape === 'box', `carpet shape is ${d.shape}, expected box`);
+  ok(!!d.box && Math.abs(d.box[4] - 0.0625) < 1e-6, `carpet height is ${d.box?.[4]}, expected 0.0625`);
+}
+// stained glass must stay transparent like plain glass
+{
+  const id = (B as unknown as Record<string, number>)['STAINED_GLASS_CYAN'];
+  const d = BLOCKS[id];
+  ok(d.opaque === BLOCKS[B.GLASS].opaque, 'stained glass opacity differs from plain glass');
+  ok(d.cullSame === BLOCKS[B.GLASS].cullSame, 'stained glass cullSame differs from plain glass');
+}
+
 console.log('=== all 17 wool tiles are visually distinct');
 {
   const atlas = new TextureAtlas();
@@ -67,6 +100,14 @@ console.log('=== all 17 wool tiles are visually distinct');
     seen.add(k);
   }
   ok(seen.size === 17, `expected 17 distinct wool colours, got ${seen.size}`);
+  for (const fam of ['stained_glass', 'carpet']) {
+    const distinct = new Set<string>();
+    for (let t = 0; t < TILE_NAMES.length; t++) {
+      if (!TILE_NAMES[t].startsWith(fam + '_')) continue;
+      distinct.add([0, 1, 2].map((i) => atlas.avg[t * 3 + i].toFixed(2)).join(','));
+    }
+    ok(distinct.size === 16, `expected 16 distinct ${fam} colours, got ${distinct.size}`);
+  }
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

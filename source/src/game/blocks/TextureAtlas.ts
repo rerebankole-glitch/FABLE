@@ -78,10 +78,42 @@ const q = (v: number, n: number): number => Math.max(0, Math.min(n - 1, Math.flo
 /** n shades of `base` from factor lo (darkest) to hi (brightest) */
 const ramp = (base: number[], lo: number, hi: number, n: number): number[][] => Array.from({ length: n }, (_, i) => shade(base, lo + (hi - lo) * (i / (n - 1))));
 /**
+ * The 16 dye colours, in vanilla's order. Wool, stained glass and carpet all read from this one
+ * table so the three families cannot drift apart.
+ */
+const DYE_RGB: Record<string, number> = {
+  white: 0xe9ecec, orange: 0xf07613, magenta: 0xbd44b3, light_blue: 0x3aafd9,
+  yellow: 0xf8c627, lime: 0x70b919, pink: 0xed8dac, gray: 0x3e4447,
+  light_gray: 0x8e8e86, cyan: 0x158991, purple: 0x792aac, blue: 0x35399d,
+  brown: 0x724728, green: 0x546d1b, red: 0xa12722, black: 0x141519,
+};
+
+/**
  * The wool weave. Vanilla's 16 wool tiles are the same cloth in 16 colours, so this is one
  * painter with a colour argument rather than 16 near-identical closures.
  * The odd/even offset gives the plain-weave checker; `vn` adds the fibre noise.
  */
+/**
+ * Stained glass. Vanilla's stained glass is a flat tinted pane with a lighter bevel and a couple of
+ * specular streaks; it is not a texture with grain, so this deliberately does less than woolWeave.
+ */
+function stainedGlass(c: PaintCtx, base: number[]): void {
+  const bevelTop = shade(base, 1.35), bevelBottom = shade(base, 0.72);
+  c.each((x, y) => {
+    if (x === 0 || y === 0) return [...bevelTop, 255];
+    if (x === 15 || y === 15) return [...bevelBottom, 255];
+    if (x + y === 5 || x + y === 6 || x + y === 19 || x + y === 20) return [255, 255, 255, 150];
+    // interior is translucent, so a stained-glass window actually lets light through
+    return [...shade(base, 0.96 + c.vn(x, y, 6) * 0.08), 215];
+  });
+}
+
+/** Carpet. Same cloth as wool but seen from the top, so a finer, flatter weave. */
+function carpetWeave(c: PaintCtx, base: number[]): void {
+  const pal = ramp(base, 0.84, 1.02, 4);
+  c.each((x, y) => pal[Math.min(3, q(c.vn(x, y, 5), 4) + (((x + y) % 3 === 0) ? 1 : 0))]);
+}
+
 function woolWeave(c: PaintCtx, base: number[]): void {
   const pal = ramp(base, 0.8, 1.04, 5);
   c.each((x, y) => {
@@ -492,7 +524,7 @@ const cracks = (stage: number): Painter => (c) => {
 
 const OAK = hex(0x9c7a4a), BIRCH = hex(0xd8cfa8), SPRUCE = hex(0x6b4b2a), DARK = hex(0x4a3320);
 
-const PAINTERS: Record<TileName, Painter> = {
+const PAINTERS: Record<string, Painter> = {
   stone: stoneLike(hex(0x7d7d7d), 12),
   deep_stone: stoneLike(hex(0x4c4c52), 10, 0.35, 3),
   dirt,
@@ -568,25 +600,9 @@ const PAINTERS: Record<TileName, Painter> = {
   stone_bricks: brickPattern(hex(0x8a8a8a), hex(0x565656), 8, 4),
   bricks: brickPattern(hex(0x9c4a3a), hex(0xb8ab9c), 8, 4, 3),
   glass: (c) => c.each((x, y) => (x === 0 || y === 0 || x === 15 || y === 15 ? hex(0xe6f3fc) : (x + y === 5 || x + y === 6 || x + y === 19 || x + y === 20) ? [255, 255, 255, 110] : [255, 255, 255, 0])),
-  // Wool. One painter, parameterised by base colour, so all 16 dyed variants share exactly the
-  // same weave and only the hue differs -- which is how vanilla's 16 wool tiles read.
+  // Wool, stained glass and carpet. Each family is one painter with a colour argument, so the 16
+  // variants of a family share a pattern and differ only in hue -- which is how vanilla's sets read.
   wool: (c) => woolWeave(c, hex(0xe0e6ec)),
-  wool_white: (c) => woolWeave(c, hex(0xe9ecec)),
-  wool_orange: (c) => woolWeave(c, hex(0xf07613)),
-  wool_magenta: (c) => woolWeave(c, hex(0xbd44b3)),
-  wool_light_blue: (c) => woolWeave(c, hex(0x3aafd9)),
-  wool_yellow: (c) => woolWeave(c, hex(0xf8c627)),
-  wool_lime: (c) => woolWeave(c, hex(0x70b919)),
-  wool_pink: (c) => woolWeave(c, hex(0xed8dac)),
-  wool_gray: (c) => woolWeave(c, hex(0x3e4447)),
-  wool_light_gray: (c) => woolWeave(c, hex(0x8e8e86)),
-  wool_cyan: (c) => woolWeave(c, hex(0x158991)),
-  wool_purple: (c) => woolWeave(c, hex(0x792aac)),
-  wool_blue: (c) => woolWeave(c, hex(0x35399d)),
-  wool_brown: (c) => woolWeave(c, hex(0x724728)),
-  wool_green: (c) => woolWeave(c, hex(0x546d1b)),
-  wool_red: (c) => woolWeave(c, hex(0xa12722)),
-  wool_black: (c) => woolWeave(c, hex(0x141519)),
   voidstone: (c) => { stoneLike(hex(0x2a1e3e), 20, 0.3, 3)(c); c.each((x, y) => (c.hash(x, y + 9) > 0.94 ? hex(0x6a4aa0) : null)); },
   lumen: (c) => {
     const pal = ramp(hex(0xb8862c), 0.72, 1.04, 5); blobFill(c, pal, 3);
@@ -689,6 +705,15 @@ const PAINTERS: Record<TileName, Painter> = {
   moon: (c) => c.each((x, y) => { const d = Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5)); if (d > 5) return [0, 0, 0, 0]; const cr = c.vn(x, y, 3) > 0.62; return cr ? hex(0xa8b0c0) : hex(0xdde4f0); }),
   portal: (c) => c.each((x, y) => mix(hex(0x5a1a9a, 200), hex(0xc06aff, 200), c.vn(x, y, 4))),
 };
+
+// The 16-colour families are generated rather than written out 48 times. `PAINTERS` is declared
+// with `Object.assign` here so the table stays a single const and TypeScript keeps the TileName
+// key type.
+Object.assign(PAINTERS as Record<TileName, Painter>, Object.fromEntries([
+  ...Object.entries(DYE_RGB).map(([k, rgb]) => ['wool_' + k, (c: PaintCtx) => woolWeave(c, hex(rgb))]),
+  ...Object.entries(DYE_RGB).map(([k, rgb]) => ['stained_glass_' + k, (c: PaintCtx) => stainedGlass(c, hex(rgb))]),
+  ...Object.entries(DYE_RGB).map(([k, rgb]) => ['carpet_' + k, (c: PaintCtx) => carpetWeave(c, hex(rgb))]),
+]));
 
 export class TextureAtlas {
   readonly width = ATLAS_COLS * TILE_PX;

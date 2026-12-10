@@ -63,6 +63,12 @@ shaped('wool', 1, ['SS', 'SS'], { S: 'string' });
 const WOOL_COLOURS = ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray',
   'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black'];
 for (const c of WOOL_COLOURS) shapeless('wool_' + c, 1, ['wool', 'dye_' + c]);
+// Stained glass and carpets, same one-recipe-per-colour shape as the wool above.
+// Carpets yield 3, matching vanilla, so a single dye covers a room's worth of floor.
+for (const c of WOOL_COLOURS) {
+  shapeless('stained_glass_' + c, 1, ['glass', 'dye_' + c]);
+  shaped('carpet_' + c, 3, ['WW'], { W: 'wool_' + c });
+}
 // Reverse direction: strip the colour back to plain wool? No -- vanilla cannot do that, and
 // inventing it would quietly change the economy. Dye is a one-way cost.
 
