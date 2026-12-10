@@ -93,8 +93,22 @@ export function mid(ramp: RGB[]): RGB {
 
 /** pick a ramp entry from a continuous 0..1 tone, so callers can work smoothly */
 export function toneAt(ramp: RGB[], t: number): RGB {
-  const x = Math.max(0, Math.min(1, t)) * (ramp.length - 1);
-  return ramp[Math.round(x)];
+  // INTERPOLATE the ramp, do not snap to its stops.
+  //
+  // This was the single biggest reason the tiles looked wrong. A 6-tone ramp sampled with
+  // Math.round() gives a 6-colour texture, and a 6-colour field has hard steps at every edge - that
+  // is the "shattered glass" look. Measured against real Minecraft stone (53 distinct tones,
+  // neighbour delta 0.015) our stone had 6 tones and the same average neighbour delta, so the
+  // texture read as a handful of flat plates instead of a surface.
+  //
+  // Interpolating costs nothing, keeps the authored colour language, and restores the hundreds of
+  // near-neighbour values that make a surface look like a material.
+  const n = ramp.length - 1;
+  const x = Math.max(0, Math.min(1, t)) * n;
+  const i = Math.floor(x), f = x - i;
+  if (i >= n) return ramp[n];
+  const a = ramp[i], b = ramp[i + 1];
+  return [clamp255(a[0] + (b[0] - a[0]) * f), clamp255(a[1] + (b[1] - a[1]) * f), clamp255(a[2] + (b[2] - a[2]) * f)];
 }
 
 /** multiply a colour by a factor (used for AO, seams and shadow bands) */

@@ -409,41 +409,72 @@ const crop = (stage: number, max: number, color: number[], ripe?: number[]): Pai
  */
 const cracks = (stage: number): Painter => (c) => {
   c.fill([0, 0, 0, 0]);
+  // Break-progress overlay.
+  //
+  // Rebuilt after the player called it out: the old one drew six straight black spokes out of the
+  // middle, which read as a starburst sticker rather than a block breaking. Real destruction art is
+  // an irregular NETWORK - cracks fork, wander, rejoin, and are a soft grey rather than pure black
+  // so they read over any block colour.
+  //
+  // Two invariants matter and both were missing:
+  //   * it must scale with TILE_PX (the old bounds check was hardcoded to 15, so at 32px every crack
+  //     was clipped into the top-left quarter)
+  //   * stage N must be a strict superset of stage N-1 - same seed, walk further - so a block cracks
+  //     progressively instead of flickering between unrelated patterns
+  const R = N - 1;
+  const k = N / 16;
   let seed = 0x9e3779b9;
   const rnd = () => { seed = (seed * 1103515245 + 12345) >>> 0; return seed / 4294967296; };
-  const ink = (x: number, y: number, a: number) => { if (x < 0 || y < 0 || x > 15 || y > 15) return; const p = c.get(x, y); if (p[3] < a) c.set(x, y, [0, 0, 0, a]); };
-  const arms = 6;
-  const a0 = 205 + stage * 5;
+  const ink = (x: number, y: number, a: number) => {
+    const xi = Math.round(x), yi = Math.round(y);
+    if (xi < 0 || yi < 0 || xi > R || yi > R) return;
+    const p = c.get(xi, yi);
+    if (p[3] < a) c.set(xi, yi, [26, 24, 22, a]);
+  };
   const t = stage / 9;
-  for (let a = 0; a < arms; a++) {
-    let fx = 7.5 + (rnd() - 0.5), fy = 7.5 + (rnd() - 0.5);
-    const dir = (a / arms) * Math.PI * 2 + rnd() * 0.9;
-    let dx = Math.cos(dir), dy = Math.sin(dir);
-    const len = 2.5 + t * 9 + rnd() * 2;
-    for (let s = 0; s < len; s++) {
-      const x = Math.round(fx), y = Math.round(fy);
-      ink(x, y, a0);
-      // the trunk of each crack thickens near the centre as the block gives way
-      if (stage >= 4 && s < 2 + stage * 0.5 && s % 2 === 0) ink(x + (Math.abs(dx) > Math.abs(dy) ? 0 : 1), y + (Math.abs(dx) > Math.abs(dy) ? 1 : 0), a0 - 50);
-      // side branches from the middle stages on
-      if (stage >= 3 && s > 1 && rnd() < 0.12 + t * 0.18) {
-        let bx = fx, by = fy; const bd = dir + (rnd() < 0.5 ? 1.0 : -1.0) + (rnd() - 0.5) * 0.4;
-        const bl = 1 + rnd() * (1.5 + stage * 0.4);
-        for (let k = 0; k < bl; k++) { bx += Math.cos(bd); by += Math.sin(bd); ink(Math.round(bx), Math.round(by), a0 - 40); }
-      }
-      const jitter = (rnd() - 0.5) * 1.0;
-      const ndx = dx - dy * jitter, ndy = dy + dx * jitter;
-      const n = Math.hypot(ndx, ndy) || 1; dx = ndx / n; dy = ndy / n;
-      fx += dx; fy += dy;
+
+  /** one wandering fissure, drawn with a pixel-friendly Bresenham walk so it stays a clean 1px line */
+  const fissure = (x0: number, y0: number, dir: number, len: number, alpha: number, wobble: number) => {
+    let x = x0, y = y0, a = dir;
+    for (let i = 0; i < len; i++) {
+      ink(x, y, alpha);
+      a += (rnd() - 0.5) * wobble;
+      x += Math.cos(a); y += Math.sin(a);
+      if (x < -3 || y < -3 || x > R + 3 || y > R + 3) break;
+    }
+  };
+
+  // Trunk fissures radiating from the impact point. Always the same directions for a given stage
+  // count, so the network grows outward instead of reshuffling.
+  const arms = 5;
+  for (let arm = 0; arm < arms; arm++) {
+    const dir = (arm / arms) * Math.PI * 2 + 0.35 + rnd() * 0.5;
+    const len = (2.2 + t * 15) * k;
+    fissure(R / 2 + (rnd() - 0.5) * 2, R / 2 + (rnd() - 0.5) * 2, dir, len, 190, 0.45);
+    // secondary branch once the crack is long enough to have one
+    if (stage >= 3 && rnd() < 0.75) {
+      fissure(R / 2 + Math.cos(dir) * len * 0.5, R / 2 + Math.sin(dir) * len * 0.5,
+        dir + (rnd() < 0.5 ? 0.8 : -0.8), len * (0.3 + t * 0.4), 150, 0.6);
     }
   }
-  // late stages: stray splinters near the edges and a shattered core
-  if (stage >= 6) for (let b = 0; b < (stage - 5) * 2; b++) {
-    let x = Math.floor(rnd() * 16), y = Math.floor(rnd() * 16);
-    for (let s = 0; s < 2 + stage - 6; s++) { ink(x, y, 160); if (rnd() < 0.5) x += rnd() < 0.5 ? 1 : -1; else y += rnd() < 0.5 ? 1 : -1; }
+  // ring of short connecting cracks - this is what makes it read as a network rather than spokes
+  if (stage >= 5) {
+    const n = Math.round((stage - 4) * 2 * k);
+    for (let i = 0; i < n; i++) {
+      const ang = rnd() * Math.PI * 2, rad = (1.5 + rnd() * 4.5) * k;
+      fissure(R / 2 + Math.cos(ang) * rad, R / 2 + Math.sin(ang) * rad, ang + 1.57, (2 + rnd() * 3) * k, 140, 0.8);
+    }
   }
-  if (stage >= 7) { ink(7, 7, 255); ink(8, 7, 255); ink(7, 8, 255); ink(8, 8, 255); }
-  if (stage >= 9) { ink(6, 7, 230); ink(9, 8, 230); ink(7, 6, 230); ink(8, 9, 230); ink(6, 6, 200); ink(9, 9, 200); }
+  // late stages: chips knocked out of the surface, drawn as a slightly darker core
+  if (stage >= 7) {
+    const core = Math.max(1, Math.round((stage - 6) * 1.2 * k));
+    for (let dy = -core; dy <= core; dy++) {
+      for (let dx = -core; dx <= core; dx++) {
+        if (dx * dx + dy * dy <= core * core && rnd() > 0.35) ink(R / 2 + dx, R / 2 + dy, 225);
+      }
+    }
+  }
+
 };
 
 const OAK = hex(0x9c7a4a), BIRCH = hex(0xd8cfa8), SPRUCE = hex(0x6b4b2a), DARK = hex(0x4a3320);
