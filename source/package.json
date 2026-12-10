@@ -1,7 +1,7 @@
 {
   "name": "fable",
   "private": true,
-  "version": "5.1.0",
+  "version": "5.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -52,7 +52,8 @@
     "test:ravine": "esbuild tests/ravine.test.ts --bundle --platform=node --format=esm --outfile=dist/ravine.test.mjs --log-level=warning && node dist/ravine.test.mjs",
     "test:art": "esbuild tests/art.test.ts --bundle --platform=node --format=esm --outfile=dist/art.test.mjs --log-level=warning --external:three && node dist/art.test.mjs",
     "test:painters": "esbuild tests/painters.test.ts --bundle --platform=node --format=esm --outfile=dist/painters.test.mjs --log-level=warning && node dist/painters.test.mjs",
-    "test:sunshadow": "esbuild tests/sunshadow.test.ts --bundle --platform=node --format=esm --outfile=dist/sunshadow.test.mjs --log-level=warning && node dist/sunshadow.test.mjs"
+    "test:sunshadow": "esbuild tests/sunshadow.test.ts --bundle --platform=node --format=esm --outfile=dist/sunshadow.test.mjs --log-level=warning && node dist/sunshadow.test.mjs",
+    "build:single": "npm run -s build && node tools/build-single.mjs"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.1.11",

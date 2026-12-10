@@ -33,10 +33,24 @@ cd source
 npm install
 npm run dev        # http://localhost:5173
 npm run build      # → source/dist/  (keep the split build together when hosting)
-npm test           # 4591 assertions
+npm run build:single  # → source/dist/fable.html, one self-contained file
+npm test           # 4668 assertions
 ```
 
 The source lives under `source/`. From the repository root, `src/...` paths do not resolve.
+
+### One-file build
+
+`npm run build:single` writes **`dist/fable.html`** — the whole game in a single file: CSS in a
+`<style>`, the bundle in an inline `<script type="module">`, and the world-generation worker already
+inlined by Vite as a blob. No `./assets/` folder, no network requests, opens straight from
+`file://`. 1.5 MB on disk, 463 KB over the wire once the server gzips it.
+
+The deployed copy is served at `game/fable.html`, so it can be downloaded from the live site rather
+than rebuilt. Two things in the packaging are easy to get wrong and are handled in
+`tools/build-single.mjs`: the bundle must keep `type="module"` (inlining it as a classic script loses
+module semantics), and any `</script>` inside the JS has to be escaped or it closes the tag early.
+The inlined script is verified to parse as an ES module unchanged.
 
 ## Controls
 

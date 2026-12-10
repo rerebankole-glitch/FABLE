@@ -61,6 +61,12 @@ export function MainMenu() {
         </div>
         <div className="menu-footer">
           <span>{VERSION}</span>
+          {/* The one-file build is served next to the split build, so this link is a real download
+              rather than a rebuild instruction. It is deliberately a plain anchor: the file is
+              1.5 MB and the browser's own download UI is better than anything worth writing. */}
+          <a className="menu-download" href="./fable.html" download="fable.html" title="Download the whole game as one HTML file">
+            Download as one file
+          </a>
           <span>{fullscreenSupported() ? 'F11 fullscreen. Runs entirely in your browser.' : 'Runs entirely in your browser.'}</span>
         </div>
       </div>
