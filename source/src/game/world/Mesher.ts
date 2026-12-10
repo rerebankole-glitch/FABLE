@@ -2,6 +2,7 @@ import { B, BLOCKS, OPAQUE, LIGHT, ATTEN } from '../blocks/Blocks';
 import { BIOMES, leafTint } from './Biomes';
 import { CHUNK_HEIGHT, CHUNK_SIZE, blockIndex } from '../core/types';
 import { ATLAS_COLS, ATLAS_ROWS } from '../blocks/Tiles';
+import { SunHeightMap, SUN_DIR } from './SunShadow';
 
 export interface ChunkSource {
   get(cx: number, cz: number): { data: Uint8Array; biomes: Uint8Array } | undefined;
@@ -49,6 +50,10 @@ const FACES: Face[] = [
 // 0.5 gives a soft contact shadow that grounds blocks against each other. That grounding is a big
 // part of why reference terrain looks solid and ours looked pasted on.
 const AO_CURVE = [0.5, 0.66, 0.83, 1.0];
+/** How much of a face's brightness survives when the sun is blocked. */
+/** Fraction of its brightness a fully-shadowed top face keeps. 0.88 is a 12% drop: enough to read
+ * as shade, small enough that the world does not look overcast. */
+const SUN_SHADOW = 0.72;
 const SKY_CURVE = new Float32Array(16);
 const BLK_CURVE = new Float32Array(16);
 for (let i = 0; i < 16; i++) {
@@ -235,6 +240,18 @@ export function meshChunk(region: Region, cx: number, cz: number, smooth: boolea
     colCache[o] = r / n; colCache[o + 1] = g / n; colCache[o + 2] = b / n;
     colCache[o + 3] = fr / n; colCache[o + 4] = fg / n; colCache[o + 5] = fb / n;
   }
+  // Sun visibility is baked here rather than sampled per frame: the shadow of a block is a property
+  // of the terrain, and the terrain is exactly what this function already has in hand. One heightmap
+  // over the padded region makes each test 18 comparisons instead of a per-vertex voxel march.
+  const sunMap = new SunHeightMap(PW);
+  sunMap.build((x, y, z) => {
+    const i = ((x + P) * PW + (z + P)) * H + y;
+    if (i < 0 || i >= blocks.length) return false;
+    const id = blocks[i];
+    return id !== B.AIR && SunHeightMap.opaqueForSun(BLOCKS[id]?.name ?? '', !!OPAQUE[id]);
+  }, -P, -P, H);
+  sunMap.bake();
+
   const WHITE = [1, 1, 1];
   // Deferred full-cube faces, one flat list per face direction. Each entry is
   // [lx, y, lz, tile, sky, blk, aoShade, flag] and is merged into rectangles below.
@@ -256,7 +273,6 @@ export function meshChunk(region: Region, cx: number, cz: number, smooth: boolea
         const cidx = (lx * S + lz) * 6;
         const tint = def.tint ? (def.name.endsWith('leaves') ? leafTint(def.name, [colCache[cidx + 3], colCache[cidx + 4], colCache[cidx + 5]]) : [colCache[cidx], colCache[cidx + 1], colCache[cidx + 2]]) : WHITE;
         const wx = lx, wy = y, wz = lz; // local mesh coords (chunk-local, chunk positioned in world)
-        void ox; void oz;
 
         if (def.shape === 'cross') {
           const l = [SKY_CURVE[sky[ri]], BLK_CURVE[blk[ri]], 1];
@@ -302,6 +318,10 @@ export function meshChunk(region: Region, cx: number, cz: number, smooth: boolea
           }
           const tile = def.tiles[f];
           const [u0, v0, uw, vh] = tileUV(tile);
+          // One test per face, not per vertex: all four corners share a normal and a block, so the
+          // shadow either covers the face or it does not. The normal is passed so the sample starts
+          // in the empty cell beside the block rather than inside it.
+          const sunVis = sunMap.visible(ox + lx, y + 0.5, oz + lz, face.n[0], face.n[1], face.n[2]);
           // corners
           for (let k = 0; k < 4; k++) {
             const c = face.c[k];
@@ -342,7 +362,21 @@ export function meshChunk(region: Region, cx: number, cz: number, smooth: boolea
             const blkN = BLK_CURVE[bI] + (BLK_CURVE[Math.min(15, bI + 1)] - BLK_CURVE[bI]) * bF;
             lightsTmp[k][0] = skyN;
             lightsTmp[k][1] = blkN;
-            lightsTmp[k][2] = AO_CURVE[ao] * face.shade;
+            // The shade channel carries AO * face shading * cast shadow. Multiplying the sun in
+            // here rather than adding a fourth vertex attribute keeps the vertex format unchanged
+            // and costs nothing per frame; the cost is that a shadow cannot be un-multiplied from
+            // AO later, which is fine because both are statically baked.
+            // Sun visibility darkens the face, but only as much as there is sun to lose: a face
+            // already turned away from the sun is not made darker still, because it was never
+            // receiving that light. `facing` is how much this face points at the sun, so a top face
+            // (facing 0.78) takes 78% of the drop and a wall pointing away takes none.
+            //
+            // Weighting by `facing` rather than applying a flat multiplier is what stops the world
+            // reading as overcast: a flat multiplier darkened every face in the same patches by the
+            // same amount, so shaded ground and shaded cave walls looked identical.
+            const facing = Math.max(0, face.n[0] * SUN_DIR.x + face.n[1] * SUN_DIR.y + face.n[2] * SUN_DIR.z);
+            const shadeOut = 1 - (1 - sunVis) * facing * (1 - SUN_SHADOW);
+            lightsTmp[k][2] = AO_CURVE[ao] * face.shade * shadeOut;
           }
           const flip = lightsTmp[0][2] + lightsTmp[2][2] < lightsTmp[1][2] + lightsTmp[3][2];
           const useTint = def.tint ? tint : WHITE;
