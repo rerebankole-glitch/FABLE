@@ -257,9 +257,13 @@ export class PostFX {
 
           // filmic grade: lift shadows a touch cool, roll off highlights warm, then a soft knee.
           if (uGrade > 0.5) {
+            // The old c * 1.06 was a second, independent brightness lift on top of the one already
+            // removed from the chunk shader's GRADE block. Both were pushing the frame past
+            // vanilla: measured grass value was 0.498 against vanilla's 0.359. The shoulder is
+            // kept (it stops highlights clipping) but the exposure lift is not.
             float l = dot(c, vec3(0.299, 0.587, 0.114));
-            c += (vec3(-0.006, -0.002, 0.010) * (1.0 - l) + vec3(0.016, 0.008, -0.004) * l) * 0.5;
-            c = filmic(c * 1.06);
+            c += (vec3(-0.004, -0.001, 0.007) * (1.0 - l) + vec3(0.010, 0.005, -0.003) * l) * 0.5;
+            c = filmic(c);
           }
 
           vec2 dq = vUv - 0.5;

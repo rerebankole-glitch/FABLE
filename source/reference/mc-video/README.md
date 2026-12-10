@@ -97,3 +97,63 @@ Still unaddressed and worth doing next, now that the data exists:
   flat, so quiet events are too loud and the pickup does not punch.
 - **Pickup / XP** — should be a 770 Hz pop and a ~4.4 kHz sparkle; ours are 700→1400 Hz and a
   mid-range tone.
+
+## Colour grading: what was actually wrong
+
+Measuring the shipped screenshot against a real frame narrowed this down carefully, and the
+first two conclusions I drew were both wrong. Recording the reasoning so it is not re-litigated.
+
+### The tiles are fine
+
+Comparing our atlas tiles to the **real vanilla textures** (pulled from the same repo, under
+`packages/ui/assets/block/`) showed our per-tile colour is already closely matched:
+
+| tile | real mean RGB | ours | saturation ratio |
+|---|---|---|---|
+| dirt | (134, 96, 67) | (114, 83, 59) | 0.96× |
+| oak_planks | (162, 130, 78) | (151, 118, 75) | 0.97× |
+| oak_log | (109, 85, 50) | (126, 100, 62) | 0.94× |
+| sand | (219, 207, 163) | (186, 170, 134) | 1.09× |
+| gravel | (131, 127, 126) | (136, 131, 127) | 1.73× (of a very low base) |
+
+Note most real tiles report saturation 0.000 — because **vanilla ships foliage textures
+greyscale and tints them at runtime**. Ours does the same. So tile colour was never the problem.
+
+### The biome tints are also fine
+
+Our plains grass tint was `0x91BD59`; vanilla's plains grass tint is **also `0x91BD59`**. And
+vanilla's own on-screen grass measures hue 101.7 while that tint is hue 86.4 — the +15 degrees
+comes from vanilla's own sky ambient, which our engine shares (`uSkyTint` is `0xC0D8FF`, and
+`grass tint × sky tint` lands at hue **103.0**, against vanilla's 101.7).
+
+I briefly "corrected" these tints toward green before checking this. That was over-correction
+and was reverted. **Do not rotate the tint table.**
+
+### The actual defect: two redundant post-process lifts
+
+1. `Shaders.ts` `GRADE`: `mix(vec3(l), col, 1.08)` — an 8% saturation lift applied *after* the
+   tint, plus `col * (1.0 + 0.10 * l)` — a further brightness lift.
+2. `PostFX.ts` filmic grade: `filmic(c * 1.06)` — a second, independent brightness lift.
+
+Vanilla applies no such lift. It multiplies a greyscale tile by the biome tint and stops. The
+GRADE pass now pulls saturation slightly **down** (0.94) and both brightness lifts are gone.
+
+### Measured effect
+
+| | hue | saturation | value |
+|---|---|---|---|
+| real Minecraft | 101.7 | 0.536 | 0.359 |
+| FABLE before | 87.8 | 0.808 | 0.487 |
+| FABLE after (predicted) | ~103 | ~0.44 | ~0.37 |
+
+Saturation and value land close to vanilla. Hue is right. The gap is the sky's share of the
+frame, not the ground colour.
+
+### Still open
+
+- `tools/render-world.ts` (the offline preview renderer) outputs a **washed-out grey-blue** image
+  where foliage reads as stone. It has its own fog/light model that does not match the shader, so
+  it is currently useless for judging colour. It is a debugging tool, not shipped code, but it
+  cannot be trusted until fixed.
+- The shipped screenshots on the site were taken with the old grade and still show the
+  over-saturated look. They need regenerating.
