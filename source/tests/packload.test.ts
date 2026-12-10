@@ -285,7 +285,9 @@ function solidPng(r: number, g: number, b: number, size: number): Uint8Array {
       if (grass[i + 3] === 128) tinted++;
       if (Math.max(grass[i], grass[i + 1], grass[i + 2]) - Math.min(grass[i], grass[i + 1], grass[i + 2]) > 6) coloured++;
     }
-    ok(opaque === 256 && tinted === opaque, `${pack.id}: grass_top lost its tint flag (${tinted}/${opaque})`);
+    // the tile is TILE_PX square, so the pixel count follows the atlas resolution, not a magic 256
+    const px = (grass.length / 4) | 0;
+    ok(opaque === px && tinted === opaque, `${pack.id}: grass_top lost its tint flag (${tinted}/${opaque} of ${px})`);
     ok(coloured === 0, `${pack.id}: grass_top is pre-tinted (${coloured} coloured pixels) — the biome tint would be applied twice`);
     await clearResourcePack();
     ok(sig(tileBuf(T_.stone)) === builtinSig.stone, `${pack.id}: clearing the pack did not restore the built-in atlas`);

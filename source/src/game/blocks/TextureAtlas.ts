@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TILE_NAMES, ATLAS_COLS, ATLAS_ROWS, TILE_PX, T, type TileName } from './Tiles';
 import { hash2, mulberry32 } from '../world/Noise';
+import { paintTile } from './painters';
 import { mcPaint } from './mcTiles';
 
 type RGBA = [number, number, number, number];
@@ -640,9 +641,14 @@ export class TextureAtlas {
     this.avg = new Float32Array(TILE_NAMES.length * 3);
     TILE_NAMES.forEach((name, t) => {
       const tile = new Uint8ClampedArray(N * N * 4);
-      const ctx = makeCtx(tile, 1000 + t * 7919);
-      // Hand-authored Minecraft-style tiles win over the older noisy painters.
-      if (!mcPaint(name, ctx)) (PAINTERS[name] || PAINTERS.white)(ctx);
+      // Order matters. The new procedural painters carry the whole art system now: hard structure
+      // (plank seams, stone cells, brick courses) with continuous surface tone, at TILE_PX
+      // resolution. The older hand-drawn 16px maps still cover the furniture and sprites the
+      // painters do not, and mcPaint() is the fallback for those.
+      if (!paintTile(name, tile, 1000 + t * 7919)) {
+        const ctx = makeCtx(tile, 1000 + t * 7919);
+        if (!mcPaint(name, ctx)) (PAINTERS[name] || PAINTERS.white)(ctx);
+      }
       this.tiles[t] = tile;
       const col = t % ATLAS_COLS, row = Math.floor(t / ATLAS_COLS);
       let r = 0, g = 0, b = 0, n = 0;
