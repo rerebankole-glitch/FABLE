@@ -34,6 +34,17 @@ export interface PainterCtx {
   rnd(x: number, y: number, salt?: number): number;
 }
 
+/** multi-octave tileable value noise: gives the soft blotchy structure real block art has,
+ *  instead of the per-pixel static that reads as dirt/corruption */
+function fbm(x: number, y: number, period: number, seed: number, octaves = 3): number {
+  let v = 0, amp = 0.5, per = period, tot = 0;
+  for (let o = 0; o < octaves; o++) {
+    v += valueNoise((x / N) * per, (y / N) * per, per, seed + o * 131) * amp;
+    tot += amp; amp *= 0.5; per *= 2;
+  }
+  return v / tot;
+}
+
 function makeCtx(buf: Uint8Array | Uint8ClampedArray, seed: number): PainterCtx {
   const ctx: PainterCtx = {
     buf,
@@ -110,41 +121,100 @@ function grained(c: PainterCtx, ramp: RGB[], opts: { seed?: number; cell?: numbe
   }
 }
 
-/** stone: hard angular cells with real crevices, lit faces and dark undersides */
-function stony(c: PainterCtx, ramp: RGB[], opts: { seed?: number; cells?: number; crevice?: number } = {}): void {
-  const { seed = 2, cells = 5, crevice = 0.85 } = opts;
-  const ncells = Math.round(cells * K);
-  const ncrev = crevice * K * 0.72;
-  // Voronoi-ish cells give the chunky plate look; per-cell tone shift stops it reading as one rock.
+/**
+ * Stone.
+ *
+ * This was rebuilt against a reference crop of real Minecraft stone, measured:
+ *     mean 0.40, std 0.103, 53 distinct tones, neighbour delta 0.015
+ * Our version measured 6 tones with a hard black crack network - it looked like shattered glass
+ * because every edge was a full-value step, and the cells were outlined in near-black.
+ *
+ * Real Minecraft stone is a *soft* field: a couple of broad tonal drifts, a few stones that are
+ * barely lighter than their neighbours, and at most a couple of hairline marks that are only a
+ * shade darker than the rock itself. Almost nothing is outlined.
+ */
+function stony(c: PainterCtx, ramp: RGB[], opts: { seed?: number; cells?: number; crevice?: number; style?: 'soft' | 'scatter' } = {}): void {
+  const { seed = 2, cells = 5, crevice = 1, style = STONE_STYLE } = opts;
+  if (style === 'scatter') {
+    // per-pixel stone, as in the reference pack. No joints, no cells: the palette variation alone
+    // carries it, and a couple of slightly darker pixels suggest depth without drawing cracks.
+    scatter(c, ramp, { seed, period: 4, spread: 1 });
+    return;
+  }
+  const ncells = Math.max(3, Math.round(cells * Math.sqrt(K)));
+  const ncrev = Math.max(0.9, crevice * K * 0.55);
+
+  // Cell centres, each with a small tone offset. The offsets are deliberately TINY (about one
+  // ramp step): stones differ, they do not shout.
   const pts: { x: number; y: number; t: number }[] = [];
-  for (let i = 0; i < ncells; i++) pts.push({ x: c.rnd(i, 0, seed) * N, y: c.rnd(0, i, seed) * N, t: 0.34 + c.rnd(i, i, seed + 1) * 0.44 });
-  const dist = (x: number, y: number): [number, number] => {
-    let best = 1e9, second = 1e9, who = 0;
-    for (let i = 0; i < pts.length; i++) {
-      const dx = Math.min(Math.abs(x - pts[i].x), N - Math.abs(x - pts[i].x));
-      const dy = Math.min(Math.abs(y - pts[i].y), N - Math.abs(y - pts[i].y));
-      const d = Math.hypot(dx, dy);
-      if (d < best) { second = best; best = d; who = i; } else if (d < second) second = d;
-    }
-    return [best, second - best];
-  };
+  for (let i = 0; i < ncells; i++) {
+    pts.push({
+      x: c.rnd(i, 0, seed) * N,
+      y: c.rnd(0, i, seed) * N,
+      t: (c.rnd(i, i, seed + 1) - 0.5) * 0.16,
+    });
+  }
+
   for (let y = 0; y < N; y++) {
     for (let x = 0; x < N; x++) {
-      const [, edge] = dist(x, y);
-      let own = 0, bd = 1e9;
+      // broad drifts first - this is what stops the face reading as one flat colour
+      let t = 0.44
+        + (fbm(x, y, 2, seed + 40, 3) - 0.5) * 0.34
+        + (fbm(x, y, 5, seed + 50, 2) - 0.5) * 0.16;
+
+      // find the nearest and second-nearest cell, wrap-aware
+      let bd = 1e9, sd = 1e9, own = 0;
       for (let i = 0; i < pts.length; i++) {
-        const dx = Math.min(Math.abs(x - pts[i].x), N - Math.abs(x - pts[i].x));
-        const dy = Math.min(Math.abs(y - pts[i].y), N - Math.abs(y - pts[i].y));
-        const d = Math.hypot(dx, dy);
-        if (d < bd) { bd = d; own = i; }
+        const dx = Math.abs(x - pts[i].x); const ddx = Math.min(dx, N - dx);
+        const dy = Math.abs(y - pts[i].y); const ddy = Math.min(dy, N - dy);
+        const d = Math.hypot(ddx, ddy);
+        if (d < bd) { sd = bd; bd = d; own = i; } else if (d < sd) sd = d;
       }
-      let t = pts[own].t;
-      t += valueNoise(x / (2.2 * K), y / (2.2 * K), Math.round(N / (2.2 * K)), seed + 5) * 0.20 - 0.10;
-      t += (c.rnd(x, y, seed + 9) - 0.5) * 0.07;
-      if (edge < ncrev) t -= (1 - edge / ncrev) * 0.50; // the crevice itself
-      else if (edge < ncrev + 1.1 * K) t += 0.05;       // catch-light just inside the edge
-      t += (1 - (x + y) / (2 * (N - 1))) * 0.09;
+      t += pts[own].t;
+      const edge = sd - bd;
+
+      // Hairline joints. The darker line is only ~18% of the ramp, and it is one pixel of a wider
+      // soft gradient rather than a black outline, which is the whole difference.
+      if (edge < ncrev) t -= 0.17 * (1 - edge / ncrev);
+      // the pixel just inside a joint catches a little light, as on a rounded stone
+      else if (edge < ncrev + 1.4 * K) t += 0.045;
+
+      // top-left light, gentler than before
+      t += (1 - (x + y) / (2 * (N - 1))) * 0.06;
       c.set(x, y, toneAt(ramp, t));
+    }
+  }
+}
+
+/**
+ * The other half of the reference language: *per-pixel* tone scatter.
+ *
+ * The first reference pack is per-pixel (dirt, stone and cobble are all random pixels from a small
+ * palette, no clustering at all), while stock Minecraft is blobby. Both exist, so the painter
+ * supports both and `STONE_STYLE` picks. Per-pixel still needs a plausible palette: the pixels are
+ * drawn from a distribution that clusters around a couple of tones, not uniformly across the ramp.
+ */
+function scatter(c: PainterCtx, ramp: RGB[], opts: { seed?: number; period?: number; spread?: number; bias?: number; cell?: number; tinted?: boolean } = {}): void {
+  const { seed = 2, period = 4, spread = 1, bias = 0, cell = 1, tinted = false } = opts;
+  const alpha = tinted ? TINT : 255;
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      // Sample the noise on a coarse lattice so runs of neighbouring pixels share a tone. The
+      // reference art is made of small FLAT colour blocks; drawing every pixel independently gave
+      // a fine dithered mist that reads as noise rather than as a material.
+      const qx = Math.floor(x / cell) * cell, qy = Math.floor(y / cell) * cell;
+      // Weighted pick around the middle of the ramp. Sampling the ramp uniformly (what this did
+      // first) put as many pixels at the extremes as in the middle, so the tile read as high-contrast
+      // static. Measured against the reference dirt the target is an IQR of about 0.09 luminance,
+      // and a triangular distribution centred on the midtone lands there.
+      const drift = (valueNoise((qx / N) * period, (qy / N) * period, period, seed + 17) - 0.5) * 0.34;
+      const tri = (hash01(qx, qy, seed + 29) + hash01(qx, qy, seed + 41)) * 0.5 - 0.5;
+      let t = MID + drift * spread + tri * 0.66 * spread + bias;
+      // Quantise to a handful of steps. The reference art is per-pixel but every pixel is a *flat*
+      // colour, so a wall of it has crisp edges; leaving the tone continuous made ours look like a
+      // photographed texture rather than pixel art.
+      t = Math.round(Math.max(0, Math.min(1, t)) * STEPS) / STEPS;
+      c.set(x, y, toneAt(ramp, t), alpha);
     }
   }
 }
@@ -314,6 +384,15 @@ const base = (hex: number): RGB => [(hex >> 16) & 255, (hex >> 8) & 255, hex & 2
 
 /** every material shares one spread; individual materials only differ in base colour and hue drift.
  *  LOW darkens the shadow end, HIGH mixes the highlight toward white. */
+/** 'scatter' = per-pixel like the reference pack, 'soft' = blobby like stock Minecraft.
+ *  Scatter matches the art direction the player supplied. */
+export const STONE_STYLE: 'soft' | 'scatter' = 'scatter';
+
+/** centre of the scatter distribution on the ramp (the reference sits below the middle) */
+const MID = 0.44;
+/** how many flat tones the scatter field is allowed to use */
+const STEPS = 7;
+
 const LOW = 0.44, HIGH = 0.34;
 
 const RAMPS = {
@@ -392,26 +471,24 @@ export const PAINTERS: Record<string, Def> = {
   }),
 
   // ---------------------------------------------------------------- soil
-  dirt: mk((c) => mottle(c, RAMPS.dirt, { seed: 31, scale: 2.4, lumps: 5, grain: 0.14 })),
+  dirt: mk((c) => {
+    // matches the reference dirt crop: per-pixel, flat-coloured, tight value band, with the
+    // occasional embedded pebble drawn in a cool grey so it separates from the warm soil
+    scatter(c, RAMPS.dirt, { seed: 31, period: 3, spread: 1.62, bias: 0.04, cell: 2 });
+    const pebble = buildRamp(base(0x9aa0a6), 4, 0.62, 0.20, 2);
+    for (let i = 0; i < 4; i++) {
+      const x = Math.floor(c.rnd(i, 7, 133) * N), y = Math.floor(c.rnd(7, i, 134) * N);
+      c.set(x, y, toneAt(pebble, 0.5));
+    }
+  }),
   grass_top: mk((c) => {
-    // Grass top is the tile the player looks at most, and a mottle alone never read as grass -
-    // it scored 0.14 contrast and looked like green felt. Draw actual blades: each one is a 2-3 px
-    // stroke with a dark root and a lit tip, packed densely enough to read as a lawn.
-    mottle(c, RAMPS.grass, { seed: 32, scale: 2.6, lumps: 4, grain: 0.13, tinted: true });
-    const blade = (x: number, y: number, len: number, lean: number) => {
-      for (let k = 0; k < len; k++) {
-        const t = 0.30 + (k / Math.max(1, len - 1)) * 0.62; // dark root -> lit tip
-        c.set(x + Math.round(lean * k), y - k, toneAt(RAMPS.grass, t), TINT);
-      }
-    };
-    for (let i = 0; i < 70; i++) {
-      const x = Math.floor(c.rnd(i, 2, 121) * N);
-      const y = Math.floor(c.rnd(2, i, 122) * N);
-      const len = 2 + Math.floor(c.rnd(i, 5, 125) * 3);
-      const lean = (c.rnd(i, 6, 126) - 0.5) * 0.9;
-      blade(x, y, len, lean);
-      // shadow pooled at the base of each blade separates it from the lawn behind
-      c.set(x, y + 1, toneAt(RAMPS.grass, 0.12), TINT);
+    // Per-pixel lawn, matching the reference: dense two-tone speckle with a slow drift so it does
+    // not read as uniform noise. The earlier version drew blades, which was the wrong language -
+    // the reference grass is a flat speckled field with no visible individual blade.
+    scatter(c, RAMPS.grass, { seed: 32, period: 3, spread: 1.30, bias: 0.07, cell: 2, tinted: true });
+    for (let i = 0; i < N * 2; i++) {
+      const x = Math.floor(c.rnd(i, 2, 121) * N), y = Math.floor(c.rnd(2, i, 122) * N);
+      c.set(x, y, toneAt(RAMPS.grass, 0.86), TINT); // occasional sunlit blade tip
     }
   }),
   grass_side: mk((c) => {
@@ -531,7 +608,23 @@ export const PAINTERS: Record<string, Def> = {
   birch_log_top: mk((c) => rings(c, RAMPS.birch, { seed: 75 })),
   spruce_log_top: mk((c) => rings(c, RAMPS.spruce, { seed: 76 })),
   dark_log_top: mk((c) => rings(c, RAMPS.dark, { seed: 77 })),
-  oak_leaves: mk((c) => leafy(c, RAMPS.leaves, { seed: 81, cut: 0.06 })),
+  oak_leaves: mk((c) => {
+    // Reference oak leaves are a dense speckle of dark and light greens with small holes, NOT the
+    // clump lattice tried earlier - that read as a tiled pattern. Holes are sparse and irregular.
+    scatter(c, RAMPS.leaves, { seed: 81, period: 4, spread: 1.5, cell: 2, tinted: true });
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        // carve a few 1-2px gaps so the canopy shows sky through it
+        if (hash01(x, y, 91) > 0.93) c.set(x, y, [0, 0, 0], 0);
+      }
+    }
+    // deepen the holes' rims so the canopy has depth
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        if (c.get(x, y) && c.rnd(x, y, 92) > 0.86) c.set(x, y, toneAt(RAMPS.leaves, 0.22), TINT);
+      }
+    }
+  }),
   birch_leaves: mk((c) => leafy(c, buildRamp(base(0xa4a4a4), 6, LOW, HIGH, 0), { seed: 82, cut: 0.16 })),
   spruce_leaves: mk((c) => leafy(c, buildRamp(base(0x8a8a8a), 6, LOW, HIGH, 0), { seed: 83, cut: 0.04 })),
   dark_leaves: mk((c) => leafy(c, buildRamp(base(0x7e7e7e), 6, LOW, HIGH, 0), { seed: 84, cut: 0.03 })),
