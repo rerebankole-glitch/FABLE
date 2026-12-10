@@ -225,9 +225,13 @@ export class Environment {
   fogRange(renderDistance: number): [number, number] {
     this.farPlane = renderDistance * 16 + 200; // mirrors Game.applySettings camera.far
     const far = renderDistance * 16;
-    let near = far * 0.62, f = far * 0.96;
-    if (this.weatherIntensity > 0) { near *= 1 - this.weatherIntensity * 0.45; f *= 1 - this.weatherIntensity * 0.3; }
-    if (this.isVoid) { near = far * 0.35; f = far * 0.9; }
+    // Fog used to start at 62% of the draw distance, which washed out the far half of every vista -
+    // the player's screenshots keep distant terrain crisp and readable, and that depth is a large
+    // part of why they look open. Start at 84% and finish right at the edge, so terrain stays
+    // legible for almost the whole draw distance and only the last few blocks blend out.
+    let near = far * 0.84, f = far * 1.0;
+    if (this.weatherIntensity > 0) { near *= 1 - this.weatherIntensity * 0.40; f *= 1 - this.weatherIntensity * 0.22; }
+    if (this.isVoid) { near = far * 0.55; f = far * 0.94; }
     if (this.underwater) { near = 3; f = 22 + this.daylight * 10; }
     return [Math.max(2, near), Math.max(6, f)];
   }

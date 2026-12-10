@@ -275,13 +275,17 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
 /* hotbar sprite look: dark translucent frame with a light inner bevel, selector drawn as a white square */
 /* Light, high-contrast slots so the bar still reads when the sun goes down: a lifted cell fill, a
    visible divider between slots, and a bright white selector with a dark keyline for separation. */
-.hotbar { display: flex; gap: 0; padding: 0; background: rgba(14,14,18,0.55); border: var(--px) solid rgba(0,0,0,0.9); box-shadow: inset 0 0 0 var(--px) rgba(255,255,255,0.35), 0 0 0 var(--px) rgba(0,0,0,0.5); pointer-events: auto; position: relative; }
-.hotbar .slot { border: 0; border-left: var(--px) solid rgba(255,255,255,0.22); background: rgba(255,255,255,0.12); box-shadow: inset 0 var(--px) 0 rgba(255,255,255,0.14); width: 40px; height: 40px; }
+/* Hotbar frame: near-black slab with a thin cool-grey bevel. The previous version used a 0.35 white
+   inner bevel over a 0.55 black field, which read as a bright chrome strip and pulled the eye off
+   the world. Minecraft's hotbar is visually quiet - a dark neutral panel that separates the slots
+   without competing with the terrain. */
+.hotbar { display: flex; gap: 0; padding: 0; background: rgba(10,10,13,0.78); border: var(--px) solid rgba(0,0,0,0.92); box-shadow: inset 0 0 0 var(--px) rgba(150,155,168,0.28), 0 0 0 var(--px) rgba(0,0,0,0.55); pointer-events: auto; position: relative; }
+.hotbar .slot { border: 0; border-left: var(--px) solid rgba(140,145,158,0.20); background: rgba(255,255,255,0.055); box-shadow: inset 0 var(--px) 0 rgba(255,255,255,0.075); width: 40px; height: 40px; }
 .hotbar .slot:first-child { border-left: 0; }
 .hotbar .slot:hover { background: rgba(255,255,255,0.20); }
 .hotbar .slot:hover::after { display: none; }
 .hotbar .slot-selected { outline: none; }
-.hotbar .slot-selected { background: rgba(255,255,255,0.26); }
+.hotbar .slot-selected { background: rgba(255,255,255,0.14); }
 .hotbar .slot-selected::before { content: ""; position: absolute; inset: -4px; border: calc(var(--px) * 2) solid #fff; box-shadow: inset 0 0 0 var(--px) rgba(0,0,0,0.55), 0 0 0 var(--px) rgba(0,0,0,0.6); z-index: 2; pointer-events: none; }
 .status-bars { display: flex; justify-content: space-between; width: 100%; padding: 0; margin-bottom: 2px; }
 .status-left, .status-right { display: flex; flex-direction: column; gap: 0; }
