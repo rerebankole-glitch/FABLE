@@ -20,6 +20,11 @@
   --grass-tile: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Crect width='16' height='16' fill='%236a9b3a'/%3E%3Cg fill='%2379ad45'%3E%3Crect x='1' y='2' width='2' height='1'/%3E%3Crect x='7' y='1' width='1' height='2'/%3E%3Crect x='12' y='4' width='2' height='1'/%3E%3Crect x='3' y='9' width='1' height='2'/%3E%3Crect x='9' y='8' width='2' height='1'/%3E%3Crect x='14' y='12' width='1' height='2'/%3E%3C/g%3E%3Cg fill='%23578a2e'%3E%3Crect x='4' y='4' width='1' height='1'/%3E%3Crect x='10' y='2' width='1' height='1'/%3E%3Crect x='6' y='11' width='2' height='1'/%3E%3Crect x='12' y='9' width='1' height='1'/%3E%3Crect x='1' y='13' width='2' height='1'/%3E%3C/g%3E%3C/svg%3E");
 }
 * { box-sizing: border-box; }
+/* The `hidden` attribute must always win over a element's own display rule. Without this, any
+   element given a display (e.g. `.play-gate .row { display: flex }`, `.btn { display: inline-flex }`)
+   stays visible when `hidden` is set — which made the play gate show "Play Fullscreen" during loading
+   and kept that button on screen even when the browser cannot enter fullscreen. */
+[hidden] { display: none !important; }
 html { scroll-behavior: smooth; }
 body {
   margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 18px; line-height: 1.45;

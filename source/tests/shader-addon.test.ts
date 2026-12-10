@@ -28,6 +28,8 @@ if (imported.ok) {
   ok('shader addons: round-trip preserves name', imported.addon.name === first.name);
   ok('shader addons: round-trip preserves waving feature', imported.addon.features.waving === first.features.waving);
   ok('shader addons: round-trip preserves bloom tuning', imported.addon.tuning.bloomStrength === first.tuning.bloomStrength);
+  ok('shader addons: round-trip preserves the volumetric flag', imported.addon.features.volumetrics === first.features.volumetrics);
+  ok('shader addons: round-trip preserves the glare flag', imported.addon.features.sunshafts === first.features.sunshafts);
 }
 
 // 3. Security: Reject prototype pollution and dangerous properties
@@ -42,7 +44,7 @@ const uncalibrated = {
   name: 'Test Clamped',
   author: 'Tester',
   description: 'Out of bounds values',
-  features: { waving: true, water: false, grade: true, sunlight: true, godrays: false, bloom: true, vignette: false },
+  features: { waving: true, water: false, grade: true, sunlight: true, godrays: false, bloom: true, vignette: false, sunshafts: true, volumetrics: false, filmic: true },
   tuning: {
     colorTemp: 999.0, // should clamp to 1.0
     bloomStrength: -50.0, // should clamp to 0.0

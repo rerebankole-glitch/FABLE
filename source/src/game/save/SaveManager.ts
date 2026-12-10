@@ -64,11 +64,16 @@ export class SaveManager {
     }
     if (this.useLocal) {
       const out: WorldSave[] = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k && k.startsWith(LS_PREFIX)) { try { out.push(JSON.parse(localStorage.getItem(k)!)); } catch { /* skip */ } }
-      }
-      return out;
+      // `localStorage` can throw on access (blocked site data, sandboxed embed), not just on read:
+      // guard the whole enumeration so the world list degrades to empty instead of rejecting.
+      try {
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith(LS_PREFIX)) { try { out.push(JSON.parse(localStorage.getItem(k)!)); } catch { /* skip */ } }
+        }
+      } catch { /* storage unavailable: fall through to whatever memory holds */ }
+      if (out.length || !this.memory.size) return out;
+      return Array.from(this.memory.values());
     }
     return Array.from(this.memory.values());
   }
@@ -244,7 +249,7 @@ export class SaveManager {
       });
       return;
     }
-    if (this.useLocal) localStorage.removeItem(LS_PREFIX + id);
+    if (this.useLocal) { try { localStorage.removeItem(LS_PREFIX + id); } catch { /* storage unavailable */ } }
     this.memory.delete(id);
   }
 

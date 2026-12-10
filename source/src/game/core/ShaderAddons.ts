@@ -8,6 +8,12 @@ export interface ShaderAddonFeatures {
   godrays: boolean;
   bloom: boolean;
   vignette: boolean;
+  /** anamorphic sun glare: ghost discs + spectral streak */
+  sunshafts: boolean;
+  /** volumetric in-scatter haze (depth-occluded shafts) */
+  volumetrics: boolean;
+  /** filmic shoulder + lift/gamma/gain */
+  filmic: boolean;
 }
 
 export interface ShaderAddonTuning {
@@ -34,7 +40,7 @@ export const DEFAULT_SHADER_ADDONS: ShaderAddon[] = [
     name: 'Vanilla Enhanced',
     author: 'FABLE Studio',
     description: 'Subtle waving foliage and animated water ripples that preserve the classic pixel aesthetic.',
-    features: { waving: true, water: true, grade: false, sunlight: true, godrays: false, bloom: false, vignette: false },
+    features: { waving: true, water: true, grade: false, sunlight: true, godrays: false, bloom: false, vignette: false, sunshafts: false, volumetrics: false, filmic: false },
     tuning: { colorTemp: 0, bloomStrength: 0.2, vignetteStrength: 0.2, brightness: 0 },
   },
   {
@@ -43,7 +49,7 @@ export const DEFAULT_SHADER_ADDONS: ShaderAddon[] = [
     name: 'Amber Twilight',
     author: 'FABLE Community',
     description: 'Golden hour atmosphere with rich warm highlights, vibrant foliage sway, and soft sunset rays.',
-    features: { waving: true, water: true, grade: true, sunlight: true, godrays: true, bloom: true, vignette: true },
+    features: { waving: true, water: true, grade: true, sunlight: true, godrays: true, bloom: true, vignette: true, sunshafts: true, volumetrics: true, filmic: true },
     tuning: { colorTemp: 0.45, bloomStrength: 0.35, vignetteStrength: 0.3, brightness: 0.05 },
   },
   {
@@ -52,7 +58,7 @@ export const DEFAULT_SHADER_ADDONS: ShaderAddon[] = [
     name: 'Alpine Crisp',
     author: 'Glacier Modding',
     description: 'Cool mountain air, crystalline water reflections, subtle bloom, and crisp sunlit ridges.',
-    features: { waving: true, water: true, grade: true, sunlight: true, godrays: true, bloom: true, vignette: false },
+    features: { waving: true, water: true, grade: true, sunlight: true, godrays: true, bloom: true, vignette: false, sunshafts: false, volumetrics: true, filmic: true },
     tuning: { colorTemp: -0.35, bloomStrength: 0.25, vignetteStrength: 0.15, brightness: 0.08 },
   },
   {
@@ -61,7 +67,7 @@ export const DEFAULT_SHADER_ADDONS: ShaderAddon[] = [
     name: 'Midnight Veil',
     author: 'Shadow Works',
     description: 'Mystical moonlight with deep shadows, cool chromatic temperature, and focused peripheral vignette.',
-    features: { waving: true, water: true, grade: true, sunlight: false, godrays: false, bloom: true, vignette: true },
+    features: { waving: true, water: true, grade: true, sunlight: false, godrays: false, bloom: true, vignette: true, sunshafts: false, volumetrics: false, filmic: true },
     tuning: { colorTemp: -0.5, bloomStrength: 0.4, vignetteStrength: 0.45, brightness: 0 },
   },
   {
@@ -70,7 +76,7 @@ export const DEFAULT_SHADER_ADDONS: ShaderAddon[] = [
     name: 'Vibrant Fantasy',
     author: 'Aetherial Pack',
     description: 'Vivid saturated colours, dancing grass, gentle godrays, and radiant floral bloom.',
-    features: { waving: true, water: true, grade: true, sunlight: true, godrays: true, bloom: true, vignette: true },
+    features: { waving: true, water: true, grade: true, sunlight: true, godrays: true, bloom: true, vignette: true, sunshafts: true, volumetrics: true, filmic: true },
     tuning: { colorTemp: 0.2, bloomStrength: 0.45, vignetteStrength: 0.25, brightness: 0.1 },
   },
   {
@@ -79,7 +85,7 @@ export const DEFAULT_SHADER_ADDONS: ShaderAddon[] = [
     name: 'Retro Sepia',
     author: 'Vintage Pixels',
     description: 'Nostalgic warm film grading with heavy vignette and soft contrast curves.',
-    features: { waving: false, water: true, grade: true, sunlight: true, godrays: false, bloom: false, vignette: true },
+    features: { waving: false, water: true, grade: true, sunlight: true, godrays: false, bloom: false, vignette: true, sunshafts: false, volumetrics: false, filmic: false },
     tuning: { colorTemp: 0.65, bloomStrength: 0.1, vignetteStrength: 0.5, brightness: 0.02 },
   },
   {
@@ -88,7 +94,7 @@ export const DEFAULT_SHADER_ADDONS: ShaderAddon[] = [
     name: 'Performance Lite',
     author: 'Fast Track',
     description: 'Optimized profile for laptops and mobile GPUs: waving leaves and water enabled with no post-processing overhead.',
-    features: { waving: true, water: true, grade: false, sunlight: true, godrays: false, bloom: false, vignette: false },
+    features: { waving: true, water: true, grade: false, sunlight: true, godrays: false, bloom: false, vignette: false, sunshafts: false, volumetrics: false, filmic: false },
     tuning: { colorTemp: 0, bloomStrength: 0, vignetteStrength: 0, brightness: 0 },
   },
 ];
@@ -141,6 +147,9 @@ export function validateShaderAddon(raw: unknown): { ok: true; addon: ShaderAddo
     godrays: boolVal(feat.godrays, true),
     bloom: boolVal(feat.bloom, true),
     vignette: boolVal(feat.vignette, true),
+    sunshafts: boolVal(feat.sunshafts, false),
+    volumetrics: boolVal(feat.volumetrics, false),
+    filmic: boolVal(feat.filmic, false),
   };
 
   // Numeric tuning parameters clamped to safe bounds
@@ -203,6 +212,9 @@ export function currentSettingsAsAddon(name = 'My Custom Shaders'): ShaderAddon 
       godrays: s.shaderGodrays,
       bloom: s.shaderBloom,
       vignette: s.shaderVignette,
+      sunshafts: s.shaderSunshafts,
+      volumetrics: s.shaderVolumetrics,
+      filmic: s.shaderGrade2,
     },
     tuning: {
       colorTemp: s.shaderColorTemp,
@@ -222,6 +234,9 @@ export function applyShaderAddon(addon: ShaderAddon, game?: { applySettings(): v
   settings.set('shaderGodrays', addon.features.godrays);
   settings.set('shaderBloom', addon.features.bloom);
   settings.set('shaderVignette', addon.features.vignette);
+  settings.set('shaderSunshafts', addon.features.sunshafts);
+  settings.set('shaderVolumetrics', addon.features.volumetrics);
+  settings.set('shaderGrade2', addon.features.filmic);
   settings.set('shaderColorTemp', addon.tuning.colorTemp);
   settings.set('brightness', addon.tuning.brightness);
   if (game) game.applySettings();
