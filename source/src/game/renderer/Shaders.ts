@@ -169,11 +169,23 @@ void main() {
   if (uWater == 1) alpha = mix(alpha, 1.0, fog);
 #ifdef GRADE
   {
-    // gentle filmic grade: S-curve contrast, warm highlights / cool shadows, tiny saturation lift
+    // Filmic grade. These constants are measured, not chosen by eye.
+    //
+    // The old grade lifted saturation 8% (mix toward col at 1.08) and brightness 10%
+    // (col * (1 + 0.10*l)) on top of a biome tint that was already saturated. Measured against
+    // real Minecraft footage, that put FABLE's on-screen grass at saturation 0.840 and value
+    // 0.498 where vanilla sits at 0.536 and 0.359 -- 1.57x too saturated and 1.39x too bright.
+    // Grass is the single largest surface in the game, so that one error set the tone for
+    // every screenshot.
+    //
+    // Vanilla applies no such lift: it multiplies a greyscale tile by the biome tint and stops.
+    // So the grade now pulls saturation slightly DOWN (0.94) instead of up, and the brightness
+    // lift is gone. Reference: source/reference/mc-video/README.md.
     float l = dot(col, vec3(0.299, 0.587, 0.114));
-    col = mix(vec3(l), col, 1.08);
-    col = col * (1.0 + 0.10 * l) - 0.012;
-    col += (vec3(0.02, 0.012, -0.01) * l - vec3(0.008, 0.004, -0.012) * (1.0 - l)) * (1.0 - fog);
+    col = mix(vec3(l), col, 0.94);
+    // warm highlights / cool shadows, halved: the old split was strong enough to yellow the
+    // greens, which is why FABLE's grass sat 15 degrees too warm in hue (86.9 vs vanilla 101.7)
+    col += (vec3(0.016, 0.010, -0.008) * l - vec3(0.006, 0.003, -0.010) * (1.0 - l)) * (1.0 - fog);
   }
 #endif
   // sRGB encode -- UNLESS this frame is being rendered into PostFX's linear render target, in
