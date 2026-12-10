@@ -71,6 +71,8 @@ export const B = {
   OAK_LOG_X: 129, OAK_LOG_Z: 130, BIRCH_LOG_X: 131, BIRCH_LOG_Z: 132,
   SPRUCE_LOG_X: 133, SPRUCE_LOG_Z: 134, DARK_LOG_X: 135, DARK_LOG_Z: 136,
   STRIPPED_LOG_X: 137, STRIPPED_LOG_Z: 138,
+  // dyed wool
+WOOL_WHITE: 139, WOOL_ORANGE: 140, WOOL_MAGENTA: 141, WOOL_LIGHT_BLUE: 142, WOOL_YELLOW: 143, WOOL_LIME: 144, WOOL_PINK: 145, WOOL_GRAY: 146, WOOL_LIGHT_GRAY: 147, WOOL_CYAN: 148, WOOL_PURPLE: 149, WOOL_BLUE: 150, WOOL_BROWN: 151, WOOL_GREEN: 152, WOOL_RED: 153, WOOL_BLACK: 154,
 } as const;
 
 export const BLOCKS: BlockDef[] = [];
@@ -197,6 +199,18 @@ def(B.STONE_BRICKS, 'stone_bricks', 'Stone Bricks', { tiles: all(T.stone_bricks)
 def(B.BRICKS, 'bricks', 'Bricks', { tiles: all(T.bricks), hardness: 2, tool: 'pickaxe', tier: 1 });
 def(B.GLASS, 'glass', 'Glass', { tiles: all(T.glass), hardness: 0.3, sound: 'glass', opaque: false, cullSame: true, drops: [] });
 def(B.WOOL, 'wool', 'Wool', { tiles: all(T.wool), hardness: 0.8, sound: 'cloth', flammable: true });
+// 16 dyed wool blocks. Same hardness/sound/flags as plain wool; only the tile differs.
+for (const [suffix, tile] of [
+  ['white', 'wool_white'], ['orange', 'wool_orange'], ['magenta', 'wool_magenta'],
+  ['light_blue', 'wool_light_blue'], ['yellow', 'wool_yellow'], ['lime', 'wool_lime'],
+  ['pink', 'wool_pink'], ['gray', 'wool_gray'], ['light_gray', 'wool_light_gray'],
+  ['cyan', 'wool_cyan'], ['purple', 'wool_purple'], ['blue', 'wool_blue'],
+  ['brown', 'wool_brown'], ['green', 'wool_green'], ['red', 'wool_red'], ['black', 'wool_black'],
+] as const) {
+  const id = (B as Record<string, number>)['WOOL_' + suffix.toUpperCase()];
+  const label = suffix.replace(/_/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase()) + ' Wool';
+  def(id, 'wool_' + suffix, label, { tiles: all(T[tile]), hardness: 0.8, sound: 'cloth', flammable: true });
+}
 def(B.VOIDSTONE, 'voidstone', 'Voidstone', { tiles: all(T.voidstone), hardness: 30, tool: 'pickaxe', tier: 4 });
 def(B.LUMEN, 'lumen_block', 'Lumen Block', { tiles: all(T.lumen), hardness: 0.3, light: 15, sound: 'glass', drops: [drop('lumen_shard', 2, 4)] });
 def(B.HELLSTONE, 'hellstone', 'Hellstone', { tiles: all(T.hellstone), hardness: 0.4, tool: 'pickaxe', tier: 1 });

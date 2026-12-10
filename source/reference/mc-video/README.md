@@ -157,3 +157,103 @@ frame, not the ground colour.
   cannot be trusted until fixed.
 - The shipped screenshots on the site were taken with the old grade and still show the
   over-saturated look. They need regenerating.
+
+---
+
+# Round 2: audio durations, dyeing, ravines
+
+Three separate defects, each measured before and after. All numbers below come from the code in
+this repo at the commit that carries this note, not from listening.
+
+## Step sounds were a tenth of a second long
+
+Vanilla's footstep buffers are ~0.49 s. FABLE's synth was emitting 0.08–0.16 s bursts, so a step
+read as a click with pitch rather than a footfall. Duration was raised to 0.40–0.46 s per material.
+
+Relative loudness was also flat across materials, which is why every surface sounded alike.
+Vanilla's steps are very uneven — grass is nearly inaudible (relative RMS 0.007) while wood is
+about six times louder (0.041). The synth now matches that spread instead of firing every material
+at the same gain.
+
+| material | was (s) | now (s) | was rel. gain | now rel. gain |
+|---|---|---|---|---|
+| grass / plant | 0.16 | 0.42 | 0.22 | 0.07 |
+| stone | 0.11 | 0.44 | 0.30 | 0.20 |
+| wood | 0.10 | 0.40 | 0.30 | 0.20 |
+| sand | 0.16 | 0.40 | 0.22 | 0.10 |
+| gravel | 0.16 | 0.46 | 0.30 | 0.15 |
+| snow | 0.15 | 0.40 | 0.20 | 0.09 |
+
+## Pickup, XP and level-up were at the wrong pitch
+
+| sound | vanilla duration | vanilla centre | FABLE before | FABLE now |
+|---|---|---|---|---|
+| pickup (`random_pop`) | 0.17 s | ~770 Hz | 0.08 s swept 700→1900 Hz | 0.17 s falling 900→620 Hz |
+| XP orb (`random_orb`) | 0.77 s | ~4454 Hz | 0.10 s at 1200–2000 Hz | 0.70 s at 3400–5200 Hz |
+| level-up (`random_levelup`) | 1.75 s | ~4408 Hz | 0.36 s arpeggio at 523–1047 Hz | 0.96 s arpeggio at 1047–3136 Hz |
+
+The pickup sweep direction was the real error: vanilla pops *down*, FABLE swept *up*, and an
+upward sweep reads as a UI confirmation rather than an item pickup.
+
+## Dyeing (this was the largest cheap feature gap)
+
+`grep -c dye src/game` returned **0** before this change. Vanilla's 16 wool colours were entirely
+unreachable.
+
+- 16 dye items (`dye_white` … `dye_black`), 16 dyed wool blocks (ids 139–154), 16 wool tiles.
+- All 16 tiles are painted by one `woolWeave(ctx, base)` function, so they share a weave and differ
+  only in hue — the way vanilla's set reads. Measured mean colours, sampled from the real atlas:
+
+```
+wool_white        rgb(208,211,211)   wool_orange  rgb(216,106,17)   wool_magenta rgb(170,61,161)
+wool_light_blue   rgb( 53,160,199)   wool_yellow  rgb(223,178,35)   wool_lime    rgb(101,167,23)
+wool_pink         rgb(213,127,155)   wool_gray    rgb( 56, 61, 64)  wool_light_gray rgb(129,129,122)
+wool_cyan         rgb( 19,125,132)   wool_purple  rgb(109, 38,156)  wool_blue    rgb( 48, 52,143)
+wool_brown        rgb(103, 64, 36)   wool_green   rgb( 76, 99, 24)  wool_red     rgb(145, 35, 30)
+wool_black        rgb( 18, 19, 23)
+```
+
+17 distinct colours (plain wool plus 16), 0 duplicates, every hue within a few degrees of vanilla's
+dye.
+
+Recipes: `wool + dye_<colour>` → `wool_<colour>` (16 recipes), plus 9 one-ingredient dye sources
+(three flowers, coal, flint, fern, clay ball, gravel, dead bush). Verified by driving the real
+`matchRecipe` matcher: `dead_bush → dye_brown → wool_brown` works end to end.
+
+**Two real bugs this surfaced:**
+
+1. `dye_green` from `tall_grass` — that is a *tile* name, not an item. The registry validator
+   caught it; swapped to `fern`.
+2. `dye_brown` from `oak_log` — `oak_log` is already the 1-ingredient planks recipe, so a second
+   1-ingredient recipe on the same grid cell would shadow one of them. Swapped to `dead_bush`.
+
+Also added a validator rule that block ids must fit the `Uint8Array` chunk store (0–254). The tree
+was at id 138 before this change and now reaches 154; nothing was checking the ceiling, and an
+overflow would silently wrap to a different block when written into a chunk.
+
+## Ravines were 2-block cracks with a 9-block drop
+
+The old note in this file called this "19 open columns per 4096". That measurement was wrong: it
+compared a column's carved surface against `heights[]`, and `heights[]` is written **after**
+carving (`heights[i] = Math.max(top, SEA_LEVEL)` with `top` the post-carve surface). The two
+numbers were the same number, so every depth read as zero and the carver looked fine.
+
+Measured properly — against the surrounding terrain, over a 512×512 block area at seed 1337:
+
+| | before | after |
+|---|---|---|
+| cross-sections measured | 6802 | 2009 |
+| median width | 9 | 6 |
+| **median drop** | **9** | **35** |
+| surface coverage | 8.3% | 2.1% |
+
+The real defect was the depth taper. `carve = y > h - 34 * wall` with `wall = 1 - ravineF/0.012`
+reaches zero at the band edge, so even columns well inside the band carved almost nothing near its
+rim and the canyon collapsed to its centreline — a slot. A floor of 76% depth keeps the walls
+near-vertical and the whole band walkable.
+
+The band also had to widen (0.012 → 0.12) to be walkable at all, which on its own would have
+carpeted 8.3% of the surface in canyons. Rarity is now carried by a separate low-frequency gate
+(`mush` noise, > 0.55) so width and rarity are independent knobs instead of the same one.
+
+Guarded by `tests/ravine.test.ts` (5 assertions on width, depth, count and coverage).

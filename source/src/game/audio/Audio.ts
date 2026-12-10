@@ -167,13 +167,20 @@ export class AudioEngine {
       case 'land': this.noise(d, t, 0.14, 'lowpass', 500 * p, 0.8, 0.5, 0.002, 120); this.tone(d, t, 0.1, 'sine', 90, 50, 0.3, 0.002); break;
       case 'select': this.tone(d, t, 0.03, 'square', 1500, 1400, 0.05, 0.001); break;
       case 'drop': this.noise(d, t, 0.06, 'bandpass', 1200, 1, 0.12, 0.003); this.tone(d, t, 0.05, 'triangle', 500, 350, 0.06); break;
-      case 'pickup': this.tone(d, t, 0.08, 'sine', 700 * p, 1400 * p, 0.25); this.tone(d, t + 0.06, 0.1, 'sine', 1000 * p, 1900 * p, 0.2); break;
+      // vanilla random_pop: 0.17 s, centre ~770 Hz, and the loudest single sound in the game
+      // (RMS 0.099 against a 0.007 grass step). A short downward pop, not an upward sweep.
+      case 'pickup': this.tone(d, t, 0.17, 'sine', 900 * p, 620 * p, 0.42); this.tone(d, t, 0.05, 'square', 1500 * p, 1200 * p, 0.06); break;
       case 'hurt': this.tone(d, t, 0.18, 'sawtooth', 320 * p, 180 * p, 0.35); this.noise(d, t, 0.15, 'bandpass', 800, 1, 0.3); break;
       case 'death': this.tone(d, t, 0.5, 'sawtooth', 300, 80, 0.4); this.noise(d, t, 0.5, 'lowpass', 600, 1, 0.3); break;
       case 'eat': for (let i = 0; i < 3; i++) this.noise(d, t + i * 0.14, 0.09, 'bandpass', 900 + Math.random() * 500, 2, 0.35); break;
-      case 'levelup': [523, 659, 784, 1047].forEach((f, i) => this.tone(d, t + i * 0.09, 0.4, 'triangle', f, f, 0.22)); break;
+      // vanilla random_levelup: 1.75 s, centre ~4408 Hz, but built from a low-to-high chime
+      // arpeggio. Keep the arpeggio shape (it is what makes it read as a jingle) and move the
+      // whole thing up so the spectral centre lands where vanilla's does.
+      case 'levelup': [1047, 1319, 1568, 2093, 2637, 3136].forEach((f, i) => this.tone(d, t + i * 0.16, 0.9, 'triangle', f, f, 0.14)); break;
       case 'discover': this.tone(d, t, 0.28, 'triangle', 660 * p, 660 * p, 0.16); this.tone(d, t + 0.11, 0.42, 'triangle', 990 * p, 990 * p, 0.18); break;
-      case 'orb': this.tone(d, t, 0.1, 'sine', 1200 * r(), 2000, 0.15); break;
+      // vanilla random_orb: 0.77 s, spectral centre ~4454 Hz. Our version sat around 1.2-2 kHz,
+      // an octave and a half too low, so XP never sparkled.
+      case 'orb': this.tone(d, t, 0.70, 'sine', 3400 * r(), 4600, 0.13); this.tone(d, t + 0.05, 0.50, 'sine', 4400 * r(), 5200, 0.07); break;
       case 'splash': this.noise(d, t, 0.35, 'lowpass', 1800, 0.5, 0.6, 0.01, 400); break;
       case 'swim': this.noise(d, t, 0.25, 'lowpass', 1200, 0.5, 0.2, 0.05, 500); break;
       case 'bow': this.noise(d, t, 0.2, 'bandpass', 1400, 1.5, 0.35, 0.005, 400); this.tone(d, t, 0.12, 'triangle', 500, 200, 0.2); break;
@@ -236,17 +243,24 @@ export class AudioEngine {
    * live in source/reference/mc-video.
    */
   private stepSound(d: AudioNode, t: number, mat: string, p: number): void {
+    // Durations and relative loudness are measured from the vanilla step sounds, not chosen.
+    // Vanilla footfalls are almost all ~0.5 s long; this synth was emitting 0.08-0.16 s ticks,
+    // so a footstep read as a click rather than a step. Vanilla's relative RMS across materials
+    // is also very uneven -- grass is nearly inaudible (0.007) while wood is 6x louder (0.041) --
+    // and a flat synth level loses that, which is why every surface sounded alike.
+    // Reference and measurement method: source/reference/mc-video/README.md.
     switch (mat) {
-      // dry, high and wide: the whole character is air, not tone
-      case 'grass': case 'plant': this.noise(d, t, 0.16, 'bandpass', 4200 * p, 0.55, 0.22, 0.012); this.noise(d, t + 0.015, 0.12, 'highpass', 6500, 0.8, 0.09); break;
+      // dry, high and wide: the whole character is air, not tone. Vanilla grass is the quietest
+      // step in the game by a wide margin, so it is mixed well down and left mostly air.
+      case 'grass': case 'plant': this.noise(d, t, 0.42, 'bandpass', 4200 * p, 0.55, 0.07, 0.02); this.noise(d, t + 0.02, 0.30, 'highpass', 6500, 0.8, 0.028); break;
       // real stone is mostly low with a short gritty top, not a bright tick
-      case 'stone': this.noise(d, t, 0.11, 'bandpass', 950 * p, 1.0, 0.30, 0.003); this.noise(d, t, 0.06, 'highpass', 2600, 1, 0.10); this.tone(d, t, 0.05, 'triangle', 200 * p, 150, 0.08); break;
-      // wood is a hollow knock: a muted low tone plus a very short noise tick
-      case 'wood': this.tone(d, t, 0.10, 'triangle', 190 * p, 130, 0.30, 0.003); this.noise(d, t, 0.06, 'bandpass', 1000 * p, 1.2, 0.16); break;
-      case 'sand': this.noise(d, t, 0.16, 'lowpass', 1400 * p, 0.7, 0.22, 0.02); break;
+      case 'stone': this.noise(d, t, 0.44, 'bandpass', 950 * p, 1.0, 0.20, 0.004); this.noise(d, t, 0.20, 'highpass', 2600, 1, 0.07); this.tone(d, t, 0.16, 'triangle', 200 * p, 150, 0.06); break;
+      // wood is a hollow knock and the loudest of the four -- a muted low tone plus a noise tick
+      case 'wood': this.tone(d, t, 0.40, 'triangle', 190 * p, 130, 0.20, 0.004); this.noise(d, t, 0.26, 'bandpass', 1000 * p, 1.2, 0.11); break;
+      case 'sand': this.noise(d, t, 0.40, 'lowpass', 1400 * p, 0.7, 0.10, 0.03); break;
       // gravel is grit: a bright crunchy band with a second scatter of small stones
-      case 'gravel': this.noise(d, t, 0.16, 'bandpass', 2900 * p, 0.7, 0.30, 0.004); this.noise(d, t + 0.03, 0.09, 'highpass', 4200, 1, 0.16); break;
-      case 'snow': this.noise(d, t, 0.15, 'lowpass', 900 * p, 0.8, 0.20, 0.02); break;
+      case 'gravel': this.noise(d, t, 0.46, 'bandpass', 2900 * p, 0.7, 0.15, 0.006); this.noise(d, t + 0.05, 0.24, 'highpass', 4200, 1, 0.08); break;
+      case 'snow': this.noise(d, t, 0.40, 'lowpass', 900 * p, 0.8, 0.09, 0.03); break;
       case 'cloth': this.noise(d, t, 0.12, 'lowpass', 500 * p, 0.8, 0.18, 0.02); break;
       case 'glass': this.tone(d, t, 0.08, 'sine', 1800 * p, 1500, 0.12); this.noise(d, t, 0.06, 'highpass', 3000, 1, 0.1); break;
       case 'liquid': this.noise(d, t, 0.2, 'lowpass', 1000 * p, 0.7, 0.2, 0.03, 300); break;

@@ -22,6 +22,11 @@ export const TILE_NAMES = [
   'spark_plate', 'spark_plate_on', 'shunt_side', 'shunt_face', 'shunt_head', 'hearth_top', 'hearth_side',
   // Trackway + the Mending Stone
   'track_straight', 'track_curve', 'track_slope', 'mending_top', 'mending_side',
+  // 16 dyed wool colours, in vanilla's dye order. White first so the existing undyed `wool`
+  // painter stays the reference the others are derived from.
+  'wool_white', 'wool_orange', 'wool_magenta', 'wool_light_blue', 'wool_yellow', 'wool_lime',
+  'wool_pink', 'wool_gray', 'wool_light_gray', 'wool_cyan', 'wool_purple', 'wool_blue',
+  'wool_brown', 'wool_green', 'wool_red', 'wool_black',
 ] as const;
 
 export type TileName = (typeof TILE_NAMES)[number];
