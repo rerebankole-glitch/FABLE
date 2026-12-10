@@ -1,0 +1,137 @@
+# FABLE
+
+An original voxel sandbox adventure that runs entirely in the browser — procedurally generated
+world, procedurally painted block textures, procedural audio, no third-party game assets.
+
+**Play it:** https://rerebankole-glitch.github.io/FABLE/
+
+FABLE is its own game with its own art, but it is deliberately shaped like the classic voxel
+sandbox it grew out of: the same 16-block textures, the same survival loop, the same feel. Where
+this file mentions Minecraft it is as a **reference to measure against**, not a claim of
+relationship. FABLE is not affiliated with Mojang or Microsoft.
+
+---
+
+## What's here
+
+| | |
+|---|---|
+| **Engine** | TypeScript + three.js + React, bundled with Vite |
+| **World** | Infinite procedural terrain, 20 biomes, caves, ravines, rivers, structures |
+| **Content** | 187 blocks, 261 items, 168 recipes |
+| **Art** | Every block texture painted procedurally at runtime — no image files |
+| **Audio** | Synthesised effects plus a bundled original soundtrack |
+| **Saves** | IndexedDB, with migration and recovery |
+| **Offline** | Installable PWA with a service-worker cache |
+
+---
+
+## Run it
+
+```bash
+cd source
+npm install
+npm run dev        # http://localhost:5173
+npm run build      # → source/dist/  (keep the split build together when hosting)
+npm test           # 4591 assertions
+```
+
+The source lives under `source/`. From the repository root, `src/...` paths do not resolve.
+
+## Controls
+
+| Action | Key |
+| --- | --- |
+| Move / jump / sprint / sneak | WASD / Space / Shift / Ctrl |
+| Mine / attack · use / place | Left mouse · Right mouse |
+| Inventory · drop · chat & commands | E · Q · T (or `/`) |
+| Fly (creative) | F or double-tap Space |
+| Screenshot | F2 |
+| Debug overlay · pause | F3 · Esc |
+
+Touch devices get a joystick, a look-pad (tap = use, hold = mine) and on-screen buttons. Every key
+is rebindable in *Settings → Controls*.
+
+## Commands
+
+`/help /seed /time set <day|night|noon|n> /gamemode <mode> /give <item> [n] /tp x y z`
+`/weather <clear|rain|storm> /kill /heal /xp n /summon <mob> /difficulty <d> /spawn /setblock …`
+
+---
+
+## Layout
+
+```
+source/src/game/
+  core/       types, settings + i18n, Game (loop, input, interaction, saving)
+  blocks/     block registry; the procedural texture atlas (the built-in art)
+  items/      item registry and icons
+  crafting/   recipes, smelting
+  world/      terrain generation, biomes, mesher, lighting, structures
+  renderer/   shaders, sky and weather, post-processing
+  audio/      synthesised effects and the music player
+  entities/   mobs, physics, vehicles
+  player/     movement, collision, camera
+  redstone/   the Spark signal system
+  save/       persistence
+source/src/ui/          React screens (menu, inventory, settings, HUD)
+source/tools/           offline tools: world renderer, tile dump, video auditor
+source/reference/       measurements and art references (see below)
+```
+
+## The art pipeline
+
+Block textures are **painted procedurally at startup**, not loaded from PNGs. Two painters exist
+and only one of them is live for terrain:
+
+- `blocks/painters.ts` — paints 51 tiles, including every terrain material. **This is the live one.**
+- `blocks/TextureAtlas.ts` — paints the remaining 130 (furniture, plants, sprites, the 16-colour
+  families).
+
+`paintTile()` in `painters.ts` is consulted first; anything it declines falls through. If a terrain
+texture does not change when you edit it, you are editing the wrong file.
+
+Tiles are **32×32** (`TILE_PX`), not 16. Anything that samples a tile must use `TILE_PX` for both
+the coordinate scale and the row stride — hardcoding 16 silently shows the top-left quarter.
+
+## Measuring instead of guessing
+
+`source/reference/mc-video/` records every comparison made against real Minecraft — audio spectral
+centres, colour measurements under a fixed light, tile statistics, and the update timeline. Read it
+before "fixing" a colour or a sound by eye; the file exists because eyeballing got it wrong
+repeatedly.
+
+Tools worth knowing:
+
+```bash
+cd source
+npx esbuild tools/tile-sheet.ts --bundle --platform=node --format=esm --outfile=dist/t.mjs --external:three
+node dist/t.mjs                      # magnified contact sheet of the real generated tiles
+npx esbuild tools/render-world.ts --bundle --platform=node --format=esm --outfile=dist/rw.mjs
+node dist/rw.mjs out.png 1337 day    # software raycast of the real world, no GPU
+```
+
+Both exist because there is no way to screenshot the live game from a headless environment. They
+render the **real** generator, atlas and lighting, so they are valid evidence — unlike a preview
+renderer with its own data model.
+
+## Deploying
+
+The site is static and serves from `main`. After changing game source, the built bundle must be
+committed or the live site keeps the old one:
+
+```bash
+cd source && npm run build && node tools/build-site.mjs
+cd .. && cp -r source/site-dist/game/assets/. game/assets/
+cp source/site-dist/game/index.html game/index.html
+cp source/site-dist/sw.js sw.js      # cache version bump
+```
+
+Delete the superseded `game/assets/index-*.js` afterwards.
+
+---
+
+## Credits
+
+Original code, art and soundtrack. Minecraft is a trademark of Mojang Synergies AB; FABLE is an
+independent work that references it only as a measuring stick.

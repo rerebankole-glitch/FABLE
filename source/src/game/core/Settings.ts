@@ -140,7 +140,12 @@ export const KEY_LABELS: Record<string, string> = {
 };
 
 export const DEFAULT_SETTINGS: Settings = {
-  renderDistance: 6, fov: 75, smoothLighting: true, particles: 2, viewBobbing: true, clouds: true, fog: true, chunkSpeed: 2,
+  // 8 chunks (128 blocks) rather than 6 (96). Vanilla's default is 12 and the screenshots that
+  // players share are almost always 12-16: depth is the largest single contributor to a wide shot
+  // looking open rather than boxed in. 8 is a deliberate middle -- it is a material improvement in
+  // how far a vista reads while still being a load most devices already handle at 'medium', and
+  // the quality presets below still scale all the way down to 4 for weaker hardware.
+  renderDistance: 8, fov: 75, smoothLighting: true, particles: 2, viewBobbing: true, clouds: true, fog: true, chunkSpeed: 2,
   masterVolume: 0.8, musicVolume: 0.5, envVolume: 0.8, weatherVolume: 0.8, mobVolume: 0.9, blockVolume: 0.9, uiVolume: 0.8, playerVolume: 1,
   sensitivity: 0.3, invertMouse: false, toggleSprint: false, uiScale: 1, cameraShake: true, motionEffects: true,
   crosshairSize: 1, crosshairColor: '#ffffff', language: 'en', keys: { ...DEFAULT_KEYS }, playerName: 'Player', flyKey: 'KeyF',
