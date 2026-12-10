@@ -1156,7 +1156,11 @@ export class Game {
     const bobX = Math.sin(p.bobPhase) * 0.03 * bobAmt, bobY = -Math.abs(Math.cos(p.bobPhase)) * 0.03 * bobAmt;
     const dyaw = p.yaw - this.lastYaw, dpitch = p.pitch - this.lastPitch;
     this.lastYaw = p.yaw; this.lastPitch = p.pitch;
-    const k = Math.min(1, dt * 12);
+    // The held item lags the camera slightly, which is what makes it feel attached to a body instead
+    // of glued to the screen. Damped at ~5/s rather than 12/s: at the old rate it caught up within a
+    // few frames and the effect was invisible. This is deliberately not frame-rate dependent - the
+    // 1-exp(-rate*dt) form gives the same motion at 30 and 240 fps, where `dt * rate` does not.
+    const k = 1 - Math.exp(-5 * dt);
     this.handSway.x += (Math.max(-0.08, Math.min(0.08, dyaw * 0.6)) - this.handSway.x) * k;
     this.handSway.y += (Math.max(-0.08, Math.min(0.08, -dpitch * 0.6)) - this.handSway.y) * k;
     const side = this.handSide;

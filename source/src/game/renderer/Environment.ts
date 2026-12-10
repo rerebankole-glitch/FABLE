@@ -68,8 +68,15 @@ export class Environment {
   /** cloud layer height in blocks (settings) */
   cloudHeight = 150;
 
-  private cDaySky = new THREE.Color(0x78a7ff);
-  private cDayHorizon = new THREE.Color(0xc0d8ff);
+  // Day sky measured off Minecraft screenshots (the player sent a stack of them):
+  //   zenith  rgb( 72, 116, 200)   #4874c8
+  //   horizon rgb(150, 190, 232)   #96bee8
+  // The previous values (#78a7ff over #c0d8ff) were too saturated and too pale - the pair sat at
+  // roughly the same value as the old horizon across the whole dome, so the sky read as one flat
+  // sheet of blue. Minecraft's dome has a real vertical gradient: a deeper blue overhead easing
+  // into a pale, almost white-blue at the horizon.
+  private cDaySky = new THREE.Color(0x4874c8);
+  private cDayHorizon = new THREE.Color(0x96bee8);
   private cNightSky = new THREE.Color(0x02030a);
   private cNightHorizon = new THREE.Color(0x0a1020);
   private cSunset = new THREE.Color(0xff8c4a);
@@ -140,27 +147,47 @@ export class Environment {
     this.celestial.frustumCulled = false;
     this.group.add(this.celestial);
 
-    // clouds: a big textured plane generated procedurally
-    const cw = 64;
+    // Clouds.
+    //
+    // The old layer was random noise box-blurred over 5x5 and thresholded, which produced a soft,
+    // uniform dither of blobs whose silhouette changed with the threshold. Minecraft's clouds are
+    // crisp-edged irregular masses: big flat white areas with sharp, genuinely lumpy borders.
+    //
+    // So: fractal value noise (three octaves, which gives large masses with detail on their edges),
+    // thresholded hard for the crisp edge, at 4x the resolution so the silhouettes are not blocky.
+    // The alpha is kept binary - antialiasing is what made the old layer look like fog.
+    const cw = 256;
     const cdata = new Uint8Array(cw * cw * 4);
+    const cn = new Float32Array(cw * cw);
+    const cn2 = new Float32Array(cw * cw);
+    const cn3 = new Float32Array(cw * cw);
     const crnd = mulberry32(99);
-    const noise = new Float32Array(cw * cw);
-    for (let i = 0; i < noise.length; i++) noise[i] = crnd();
+    for (let i = 0; i < cn.length; i++) { cn[i] = crnd(); cn2[i] = crnd(); cn3[i] = crnd(); }
+    const sample = (arr: Float32Array, period: number, x: number, y: number): number => {
+      // tileable bilinear sample of a `period x period` lattice
+      const fx = (x / cw) * period, fy = (y / cw) * period;
+      const x0 = Math.floor(fx), y0 = Math.floor(fy);
+      const tx = fx - x0, ty = fy - y0;
+      const w = (a: number, b: number) => arr[(((b % period) + period) % period) * period + (((a % period) + period) % period)];
+      const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+      const a = w(x0, y0) + (w(x0 + 1, y0) - w(x0, y0)) * sx;
+      const b = w(x0, y0 + 1) + (w(x0 + 1, y0 + 1) - w(x0, y0 + 1)) * sx;
+      return a + (b - a) * sy;
+    };
     for (let i = 0; i < cw * cw; i++) {
       const x = i % cw, y = Math.floor(i / cw);
-      let s = 0;
-      for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) s += noise[((y + dy + cw) % cw) * cw + ((x + dx + cw) % cw)];
-      const v = s / 25 > 0.52 ? 255 : 0;
+      const f = sample(cn, 8, x, y) * 0.55 + sample(cn2, 16, x, y) * 0.30 + sample(cn3, 32, x, y) * 0.15;
+      const v = f > 0.545 ? 255 : 0;
       cdata[i * 4] = 255; cdata[i * 4 + 1] = 255; cdata[i * 4 + 2] = 255; cdata[i * 4 + 3] = v;
     }
     const ctex = new THREE.DataTexture(cdata, cw, cw, THREE.RGBAFormat);
     ctex.magFilter = THREE.NearestFilter; ctex.minFilter = THREE.NearestFilter;
     ctex.wrapS = ctex.wrapT = THREE.RepeatWrapping;
-    ctex.repeat.set(4, 4);
+    ctex.repeat.set(2, 2);
     ctex.needsUpdate = true;
     const cg = new THREE.PlaneGeometry(2048, 2048);
     cg.rotateX(-Math.PI / 2);
-    const cloudMat = new THREE.MeshBasicMaterial({ map: ctex, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    const cloudMat = new THREE.MeshBasicMaterial({ map: ctex, transparent: true, opacity: 0.92, depthWrite: false, side: THREE.DoubleSide, fog: false });
     // fade the clouds out towards the far plane instead of clipping them hard
     cloudMat.onBeforeCompile = (shader) => {
       shader.uniforms.uCloudFade = this.cloudFade;
