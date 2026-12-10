@@ -5,6 +5,7 @@
  * sources), blitted into the live texture atlas and the item-icon caches, and persisted in
  * IndexedDB so it survives reloads. Vanilla-format packs made for Minecraft (e.g. Faithful) work.
  */
+import { TILE_PX } from '../blocks/Tiles';
 import { unzipSync } from 'fflate';
 import { getAtlas } from '../blocks/TextureAtlas';
 import { TILE_NAMES } from '../blocks/Tiles';
@@ -175,11 +176,15 @@ async function png16(bytes: Uint8Array): Promise<HTMLCanvasElement | null> {
     // The old code cropped a 16x16 window out of the middle of HD textures instead of scaling them,
     // so a 32x pack came out as a zoomed-in corner of every block.
     const frame = bmp.height > bmp.width && bmp.height % bmp.width === 0 ? bmp.width : Math.min(bmp.width, bmp.height);
+    // Scale into the atlas tile size. Packs are authored at 16x16 (or 32x/64x HD); the built-in
+    // atlas is TILE_PX square. Drawing every pack into a hardcoded 16x16 canvas left a 32x atlas
+    // holding 16x16 art in its corner - three quarters of each tile stayed blank, which is exactly
+    // how this showed up (384 tinted pixels out of 1024).
     const cv = document.createElement('canvas');
-    cv.width = 16; cv.height = 16;
+    cv.width = TILE_PX; cv.height = TILE_PX;
     const ctx = cv.getContext('2d')!;
     ctx.imageSmoothingEnabled = false; // nearest-neighbour: pack art stays crisp pixel art
-    ctx.drawImage(bmp, 0, 0, frame, frame, 0, 0, 16, 16);
+    ctx.drawImage(bmp, 0, 0, frame, frame, 0, 0, TILE_PX, TILE_PX);
     return cv;
   } catch {
     return null;

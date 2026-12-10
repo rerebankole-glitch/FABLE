@@ -1,0 +1,559 @@
+// Procedural 16x16 block painters.
+//
+// Every painter here follows the same contract: hard-edged *structure*, soft *surface*.
+// Structure (plank seams, stone cells, brick courses, log rings) is placed deliberately and never
+// moves. Surface (grain, mottle, wear) is continuous tone inside that structure. That split is what
+// separates art from noise - the noise-versus-structure finding from the earlier pass still holds,
+// but the answer was not "flatten everything to 5 tones", it was "keep the structure hard and let
+// the surface be continuous".
+//
+// All painters are deterministic: same seed, same tile, every build.
+
+import { buildRamp, hash01, valueNoise, shade, toneAt, type RGB } from './art/style';
+import { TILE_PX } from './Tiles';
+
+export type Tile = Uint8Array | Uint8ClampedArray; // RGBA, TILE_PX*TILE_PX*4
+
+// Every painter is written in normalised terms against N, so the whole art system moves to a
+// higher tile resolution by changing TILE_PX alone. 32 gives 4x the pixels the hand-drawn 16px
+// maps had, which is what the reference pack's smooth ring/plank shapes actually need.
+const N = TILE_PX;
+/** resolution scale: all the pixel radii below were tuned at 16px, so they scale with the tile */
+const K = N / 16;
+export const TINT = 128;
+
+export interface PainterCtx {
+  /** RGBA buffer, already zeroed */
+  buf: Uint8Array | Uint8ClampedArray;
+  /** set one pixel; does nothing outside the tile or for a transparent colour */
+  set(x: number, y: number, c: RGB, alpha?: number): void;
+  get(x: number, y: number): RGB | null;
+  /** read a tone in 0..1, out of bounds wraps */
+  tone(x: number, y: number): number;
+  /** seed-varying randomness, deterministic */
+  rnd(x: number, y: number, salt?: number): number;
+}
+
+function makeCtx(buf: Uint8Array | Uint8ClampedArray, seed: number): PainterCtx {
+  const ctx: PainterCtx = {
+    buf,
+    set(x, y, c, alpha = 255) {
+      if (x < 0 || y < 0 || x >= N || y >= N) return;
+      if (alpha <= 0) return;
+      const i = (y * N + x) * 4;
+      buf[i] = c[0]; buf[i + 1] = c[1]; buf[i + 2] = c[2]; buf[i + 3] = alpha;
+    },
+    get(x, y) {
+      x = ((x % N) + N) % N; y = ((y % N) + N) % N;
+      const i = (y * N + x) * 4;
+      return buf[i + 3] ? [buf[i], buf[i + 1], buf[i + 2]] : null;
+    },
+    tone(x, y) {
+      const c = ctx.get(x, y);
+      return c ? (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255 : 0;
+    },
+    rnd: (x, y, salt = 0) => hash01(x, y, seed * 31 + salt),
+  };
+  return ctx;
+}
+
+// ============================================================================ surfaces
+
+/** flat mottled surface: the base for anything that is "a material" rather than "a shape" */
+function mottle(c: PainterCtx, ramp: RGB[], opts: {
+  seed?: number; scale?: number; grain?: number; grainP?: number; lumps?: number;
+  tinted?: boolean; alpha?: number;
+} = {}): void {
+  const { seed = 1, scale = 2.6, grain = 0.11, grainP = 0.55, lumps = 3, tinted = false, alpha } = opts;
+  const sc = scale * K, gsc = 1.15 * K, rad = 2.2 * K;
+  const a = alpha ?? (tinted ? TINT : 255);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      // low-frequency lumps give the material a sense of body
+      const lo = valueNoise(x / sc, y / sc, Math.max(1, Math.round(N / sc)), seed);
+      // high-frequency grain breaks up banding without becoming per-pixel static
+      const hi = valueNoise(x / gsc, y / gsc, N, seed + 7);
+      let t = 0.30 + lo * 0.62 + (hi - 0.5) * grain;
+      if (c.rnd(x, y, 3) < grainP) t += (c.rnd(x, y, 4) - 0.5) * grain * 1.7;
+      // top-left light
+      t += (1 - (x + y) / (2 * (N - 1))) * 0.10;
+      if (lumps > 0) {
+        for (let i = 0; i < lumps; i++) {
+          const cx = c.rnd(i, 0, 11) * N, cy = c.rnd(0, i, 12) * N;
+          const dx = Math.min(Math.abs(x - cx), N - Math.abs(x - cx));
+          const dy = Math.min(Math.abs(y - cy), N - Math.abs(y - cy));
+          const d = Math.hypot(dx, dy);
+          if (d < rad) t += (1 - d / rad) * 0.18;
+        }
+      }
+      c.set(x, y, toneAt(ramp, t), a);
+    }
+  }
+}
+
+/** pebbled / grainy material: gravel, clay, coarse dirt */
+function grained(c: PainterCtx, ramp: RGB[], opts: { seed?: number; cell?: number; contrast?: number } = {}): void {
+  const { seed = 5, cell: cell0 = 2, contrast = 1 } = opts;
+  const cell = Math.max(1, Math.round(cell0 * K));
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const cx = Math.floor(x / cell), cy = Math.floor(y / cell);
+      const h = c.rnd(cx, cy, seed);
+      let t = 0.28 + h * 0.55;
+      // each grain gets a lit top edge and a dark bottom edge, which is what makes a surface look
+      // crushed rather than sprayed
+      if ((cy > 0 && c.rnd(cx, cy - 1, seed) < h) || y === Math.floor(y / cell) * cell) t += 0.14 * contrast;
+      if ((cy < N / cell - 1 && c.rnd(cx, cy + 1, seed) < h) || y === Math.floor(y / cell) * cell + cell - 1) t -= 0.12 * contrast;
+      t += (c.rnd(x, y, seed + 3) - 0.5) * 0.10;
+      c.set(x, y, toneAt(ramp, t));
+    }
+  }
+}
+
+/** stone: hard angular cells with real crevices, lit faces and dark undersides */
+function stony(c: PainterCtx, ramp: RGB[], opts: { seed?: number; cells?: number; crevice?: number } = {}): void {
+  const { seed = 2, cells = 5, crevice = 0.85 } = opts;
+  const ncells = Math.round(cells * K);
+  const ncrev = crevice * K * 0.72;
+  // Voronoi-ish cells give the chunky plate look; per-cell tone shift stops it reading as one rock.
+  const pts: { x: number; y: number; t: number }[] = [];
+  for (let i = 0; i < ncells; i++) pts.push({ x: c.rnd(i, 0, seed) * N, y: c.rnd(0, i, seed) * N, t: 0.34 + c.rnd(i, i, seed + 1) * 0.44 });
+  const dist = (x: number, y: number): [number, number] => {
+    let best = 1e9, second = 1e9, who = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const dx = Math.min(Math.abs(x - pts[i].x), N - Math.abs(x - pts[i].x));
+      const dy = Math.min(Math.abs(y - pts[i].y), N - Math.abs(y - pts[i].y));
+      const d = Math.hypot(dx, dy);
+      if (d < best) { second = best; best = d; who = i; } else if (d < second) second = d;
+    }
+    return [best, second - best];
+  };
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const [, edge] = dist(x, y);
+      let own = 0, bd = 1e9;
+      for (let i = 0; i < pts.length; i++) {
+        const dx = Math.min(Math.abs(x - pts[i].x), N - Math.abs(x - pts[i].x));
+        const dy = Math.min(Math.abs(y - pts[i].y), N - Math.abs(y - pts[i].y));
+        const d = Math.hypot(dx, dy);
+        if (d < bd) { bd = d; own = i; }
+      }
+      let t = pts[own].t;
+      t += valueNoise(x / (2.2 * K), y / (2.2 * K), Math.round(N / (2.2 * K)), seed + 5) * 0.20 - 0.10;
+      t += (c.rnd(x, y, seed + 9) - 0.5) * 0.07;
+      if (edge < ncrev) t -= (1 - edge / ncrev) * 0.50; // the crevice itself
+      else if (edge < ncrev + 1.1 * K) t += 0.05;       // catch-light just inside the edge
+      t += (1 - (x + y) / (2 * (N - 1))) * 0.09;
+      c.set(x, y, toneAt(ramp, t));
+    }
+  }
+}
+
+/** planks: the thing the old tiles got wrong - per-plank tone, thin dark seam, real grain */
+function planky(c: PainterCtx, ramp: RGB[], opts: { seed?: number; rows?: number; tinted?: boolean } = {}): void {
+  const { seed = 3, rows = 4, tinted = false } = opts;
+  const a = tinted ? TINT : 255;
+  const rowH = N / rows;
+  // each plank gets its own base tone and its own grain phase; seams stagger so the tile does not
+  // read as a grid
+  const plankTone: number[] = [], plankSeed: number[] = [], seam: number[] = [];
+  for (let r = 0; r < rows; r++) {
+    plankTone.push(0.42 + c.rnd(r, 0, seed) * 0.32);
+    plankSeed.push(Math.floor(c.rnd(0, r, seed + 1) * 1000));
+    seam.push(Math.floor(c.rnd(r, 7, seed + 2) * N));
+  }
+  for (let y = 0; y < N; y++) {
+    const r = Math.floor(y / rowH), ly = y % rowH;
+    for (let x = 0; x < N; x++) {
+      let t = plankTone[r];
+      // long grain: stretched noise along the plank direction
+      const grain = valueNoise(x / (0.62 * K), y / (5.5 * K), N, plankSeed[r]);
+      t += (grain - 0.5) * 0.30;
+      t += (c.rnd(x, y, plankSeed[r]) - 0.5) * 0.07;
+      // thin dark seam at the bottom of each plank, bright lip just above it
+      if (ly >= rowH - 1) t -= 0.52;
+      else if (ly === rowH - 2) t += 0.10;
+      // top edge of the plank catches light
+      if (ly === 0) t += 0.13;
+      // vertical butt joint, one per plank, staggered
+      const dx = Math.abs(x - seam[r]) % N;
+      if (dx === 0 || dx === 1) t -= 0.40;
+      else if (dx === 2) t += 0.07;
+      c.set(x, y, toneAt(ramp, t), a);
+    }
+  }
+}
+
+/** log bark: deep vertical grooves, per-column tone, high contrast */
+function barky(c: PainterCtx, ramp: RGB[], opts: { seed?: number; tinted?: boolean } = {}): void {
+  const { seed = 4, tinted = false } = opts;
+  const a = tinted ? TINT : 255;
+  const col: number[] = [];
+  for (let x = 0; x < N; x++) col.push(0.34 + c.rnd(x, 0, seed) * 0.44);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      let t = col[x];
+      t += (valueNoise(x / (1.7 * K), y / (4.2 * K), N, seed + 3) - 0.5) * 0.28;
+      // groove: a near-black channel one pixel wide, with a lit lip beside it
+      if (c.rnd(x, 0, seed + 5) > (N > 16 ? 0.80 : 0.76)) t -= 0.44;
+      else if (c.rnd(x - 1, 0, seed + 5) > 0.80) t += 0.10;
+      t += (c.rnd(x, y, seed + 8) - 0.5) * 0.10;
+      c.set(x, y, toneAt(ramp, t), a);
+    }
+  }
+}
+
+/** log end: concentric rings, off-centre, with a dark heartwood core */
+function rings(c: PainterCtx, ramp: RGB[], opts: { seed?: number } = {}): void {
+  const { seed = 6 } = opts;
+  const cx = (7 + c.rnd(1, 1, seed) * 2) * K, cy = (7 + c.rnd(2, 2, seed) * 2) * K;
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const dx = x - cx, dy = (y - cy) * 0.92;
+      const d = Math.hypot(dx, dy);
+      const ring = Math.sin(d * (1.85 / K) * (N / 16) * 1 + c.rnd(Math.floor(d), 0, seed) * 0.4) * 0.5 + 0.5;
+      let t = 0.30 + ring * 0.52;
+      if (d < 1.6 * K) t -= 0.28;                       // heartwood
+      t += (c.rnd(x, y, seed + 2) - 0.5) * 0.08;
+      // bark ring around the outside
+      if (Math.max(Math.abs(dx), Math.abs(dy)) > 6.6 * K) t -= 0.30;
+      c.set(x, y, toneAt(ramp, t));
+    }
+  }
+}
+
+/** leaves: a lattice of distinct clumps with shadow gaps, not a mass.
+ *  The trick that made this read was not tone range but *borders*: every clump gets a dark 1px
+ *  edge on its bottom-right and a lit 1px edge on its top-left, so the eye separates them even
+ *  when the whole tile is nearly one value. */
+function leafy(c: PainterCtx, ramp: RGB[], opts: { seed?: number; tinted?: boolean; cut?: number } = {}): void {
+  const { seed = 7, tinted = true, cut = 0.16 } = opts;
+  const a = tinted ? TINT : 255;
+  // The clump grid MUST divide the tile exactly. Rounding a pitch instead of dividing gave a
+  // fractional cell count, so the index lookup returned undefined for most of the tile and the
+  // leaves came out as three clumps in one corner.
+  const cells = 8;
+  const CL = N / cells;
+  const on: boolean[] = [];
+  for (let cy = 0; cy < cells; cy++) for (let cx = 0; cx < cells; cx++) {
+    on.push(c.rnd(cx, cy, seed) > cut);
+  }
+  const isOn = (cx: number, cy: number) => on[(((cy % cells) + cells) % cells) * cells + (((cx % cells) + cells) % cells)];
+
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const cx = Math.floor(x / CL), cy = Math.floor(y / CL);
+      if (!isOn(cx, cy)) { c.set(x, y, [0, 0, 0], 0); continue; }
+      const lx = x % CL, ly = y % CL;
+      let t = 0.46 + c.rnd(cx, cy, seed + 1) * 0.34;
+      // lit top-left edge of the clump
+      if (lx === 0 && ly === 0) t += 0.30;
+      else if (lx === 0 || ly === 0) t += 0.14;
+      // dark bottom-right border, where a clump overlaps the one behind it
+      if (lx === CL - 1 || ly === CL - 1) t -= 0.34;
+      // a clump that has an empty neighbour below is self-shadowed
+      if (!isOn(cx, cy + 1) && ly === CL - 1) t -= 0.18;
+      t += (c.rnd(x, y, seed + 2) - 0.5) * 0.12;
+      c.set(x, y, toneAt(ramp, t), a);
+    }
+  }
+}
+
+/** brick / stone-brick courses: mortar lines, per-brick tone, running bond */
+function courses(c: PainterCtx, ramp: RGB[], opts: { seed?: number; bh?: number; bw?: number; mortar?: number } = {}): void {
+  const { seed = 8, bh: bh0 = 4, bw: bw0 = 8, mortar = 0.40 } = opts;
+  const bh = Math.round(bh0 * K), bw = Math.round(bw0 * K);
+  for (let y = 0; y < N; y++) {
+    const row = Math.floor(y / bh), ly = y % bh;
+    const off = (row % 2) * (bw / 2);
+    for (let x = 0; x < N; x++) {
+      const bx = Math.floor(((x + off) % N) / bw);
+      let t = 0.46 + c.rnd(bx, row, seed) * 0.30;
+      t += (valueNoise(x / 1.9, y / 1.9, N, seed + 3) - 0.5) * 0.20;
+      if (ly === bh - 1 || ((x + off) % bw) === bw - 1) t -= mortar;
+      else if (ly === 0) t += 0.10;
+      t += (c.rnd(x, y, seed + 4) - 0.5) * 0.07;
+      c.set(x, y, toneAt(ramp, t));
+    }
+  }
+}
+
+/** ore: stone body plus a mineral blob with a bright core and dark outline */
+function ore(c: PainterCtx, stoneRamp: RGB[], oreRamp: RGB[], opts: { seed?: number; blobs?: number; size?: number } = {}): void {
+  const { seed = 9, blobs = 4, size: size0 = 1.9 } = opts;
+  const size = size0 * K;
+  stony(c, stoneRamp, { seed: seed + 11, cells: 4 });
+  const pts: { x: number; y: number }[] = [];
+  for (let i = 0; i < blobs; i++) pts.push({ x: (2 + c.rnd(i, 1, seed) * 12) * K, y: (2 + c.rnd(1, i, seed) * 12) * K });
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      let best = 1e9;
+      for (const p of pts) best = Math.min(best, Math.hypot(x - p.x, y - p.y));
+      if (best < size) {
+        // a lit top-left facet and a hot specular pixel give the blob volume; a flat fill made
+        // ores look like stickers
+        const core = best < size * 0.34;
+        const lit = (x - y) < 0;
+        let t = core ? 1.0 : (lit ? 0.72 : 0.40) + c.rnd(x, y, seed) * 0.12;
+        if (core && c.rnd(x, y, seed + 4) > 0.6) t = 1.0;
+        c.set(x, y, toneAt(oreRamp, t));
+      } else if (best < size + 0.9) {
+        // dark rim so the mineral separates from the rock rather than floating on it
+        const prev = c.get(x, y);
+        if (prev) c.set(x, y, shade(prev, 0.62));
+      }
+    }
+  }
+}
+
+// ============================================================================ the table
+
+interface Def { paint: (c: PainterCtx) => void }
+
+const base = (hex: number): RGB => [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255];
+
+/** every material shares one spread; individual materials only differ in base colour and hue drift.
+ *  LOW darkens the shadow end, HIGH mixes the highlight toward white. */
+const LOW = 0.44, HIGH = 0.34;
+
+const RAMPS = {
+  stone: buildRamp(base(0x7d7d84), 6, LOW, HIGH, 3),
+  deepStone: buildRamp(base(0x4a4a52), 6, LOW, HIGH, 3),
+  dirt: buildRamp(base(0x795334), 6, LOW, HIGH, 9),
+  grass: buildRamp(base(0x8f8f8f), 6, LOW, HIGH, 0),
+  sand: buildRamp(base(0xc4b189), 5, LOW, HIGH, 7),
+  redSand: buildRamp(base(0xb26a3c), 5, LOW, HIGH, 8),
+  gravel: buildRamp(base(0x8a8580), 6, LOW, HIGH, 4),
+  clay: buildRamp(base(0xa0a49a), 5, LOW, HIGH, 3),
+  mud: buildRamp(base(0x4d5355), 6, LOW, HIGH, 4),
+  snow: buildRamp(base(0xeef4fb), 4, LOW, HIGH, 2),
+  ice: buildRamp(base(0x9fc4e4), 5, LOW, HIGH, 2),
+  packedIce: buildRamp(base(0x86b0d6), 5, LOW, HIGH, 2),
+  terracotta: buildRamp(base(0xb86d4f), 6, LOW, HIGH, 10),
+  bedrock: buildRamp(base(0x53534f), 6, LOW, HIGH, 3),
+  sandstone: buildRamp(base(0xd4c894), 5, LOW, HIGH, 6),
+  bricks: buildRamp(base(0x9a5040), 5, LOW, HIGH, 10),
+  stoneBricks: buildRamp(base(0x8c8c8c), 5, LOW, HIGH, 3),
+  oak: buildRamp(base(0xa8804c), 6, LOW, HIGH, 10),
+  oakBark: buildRamp(base(0x8a6a3c), 6, LOW, HIGH, 9),
+  birch: buildRamp(base(0xd8d2c0), 5, LOW, HIGH, 4),
+  birchBark: buildRamp(base(0xd6d3c8), 5, LOW, HIGH, 4),
+  spruce: buildRamp(base(0x7c5a34), 6, LOW, HIGH, 9),
+  spruceBark: buildRamp(base(0x5c4220), 6, LOW, HIGH, 8),
+  dark: buildRamp(base(0x54371c), 6, LOW, HIGH, 9),
+  darkBark: buildRamp(base(0x3e2a16), 6, LOW, HIGH, 8),
+  leaves: buildRamp(base(0x8f8f8f), 6, LOW, HIGH, 0),
+  cobble: buildRamp(base(0x8e8b84), 6, LOW, HIGH, 4),
+  mossy: buildRamp(base(0x7f8a6a), 6, LOW, HIGH, 5),
+  wool: buildRamp(base(0xe9ecec), 5, LOW, HIGH, 3),
+  copper: buildRamp(base(0x3fae74), 5, LOW, HIGH, 12),
+  ember: buildRamp(base(0xe07a2a), 6, LOW, HIGH, 14),
+  crystal: buildRamp(base(0x53c6f0), 6, LOW, HIGH, 8),
+  gold: buildRamp(base(0xf2c53d), 6, LOW, HIGH, 6),
+  iron: buildRamp(base(0xd8c3a5), 5, LOW, HIGH, 6),
+  coal: buildRamp(base(0x2b2b2b), 5, LOW, HIGH, 3),
+};
+
+const mk = (p: (c: PainterCtx) => void): Def => ({ paint: p });
+
+export const PAINTERS: Record<string, Def> = {
+  // ---------------------------------------------------------------- rock
+  stone: mk((c) => stony(c, RAMPS.stone, { cells: 5 })),
+  deep_stone: mk((c) => stony(c, RAMPS.deepStone, { cells: 6, seed: 12 })),
+  cobblestone: mk((c) => {
+    stony(c, RAMPS.cobble, { cells: 8, seed: 21, crevice: 1.15 });
+    // moss creeping out of the mortar
+    for (let i = 0; i < 26; i++) {
+      const x = Math.floor(c.rnd(i, 0, 31) * N), y = Math.floor(c.rnd(0, i, 32) * N);
+      if (c.tone(x, y) < 0.30) c.set(x, y, toneAt(RAMPS.mossy, 0.55 + c.rnd(x, y, 3) * 0.3));
+    }
+  }),
+  mossy_cobblestone: mk((c) => {
+    stony(c, RAMPS.cobble, { cells: 8, seed: 22, crevice: 1.1 });
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      if (valueNoise(x / 3.2, y / 3.2, 5, 44) > 0.52 && c.rnd(x, y, 5) > 0.30) {
+        c.set(x, y, toneAt(RAMPS.mossy, 0.34 + c.rnd(x, y, 6) * 0.5));
+      }
+    }
+  }),
+  stone_bricks: mk((c) => courses(c, RAMPS.stoneBricks, { bh: 8, bw: 8, mortar: 0.44 })),
+  bricks: mk((c) => courses(c, RAMPS.bricks, { bh: 4, bw: 8, mortar: 0.46, seed: 15 })),
+  bedrock: mk((c) => stony(c, RAMPS.bedrock, { cells: 9, seed: 17, crevice: 1.3 })),
+  voidstone: mk((c) => stony(c, RAMPS.deepStone, { cells: 7, seed: 19, crevice: 1.0 })),
+  hellstone: mk((c) => { stony(c, RAMPS.bricks, { cells: 5, seed: 23 }); }),
+  terracotta: mk((c) => {
+    courses(c, buildRamp(base(0xa2543a), 6, 0.34, 0.50, 10), { bh: 8, bw: 16, mortar: 0.42, seed: 25 });
+    // fired-clay streaking
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const n = valueNoise(x / 1.3, y / 4.5, N, 26);
+      if (n > 0.72) c.set(x, y, shade(c.get(x, y) ?? [0, 0, 0], 0.88));
+      else if (n < 0.24) c.set(x, y, shade(c.get(x, y) ?? [0, 0, 0], 1.10));
+    }
+  }),
+
+  // ---------------------------------------------------------------- soil
+  dirt: mk((c) => mottle(c, RAMPS.dirt, { seed: 31, scale: 2.4, lumps: 5, grain: 0.14 })),
+  grass_top: mk((c) => {
+    // Grass top is the tile the player looks at most, and a mottle alone never read as grass -
+    // it scored 0.14 contrast and looked like green felt. Draw actual blades: each one is a 2-3 px
+    // stroke with a dark root and a lit tip, packed densely enough to read as a lawn.
+    mottle(c, RAMPS.grass, { seed: 32, scale: 2.6, lumps: 4, grain: 0.13, tinted: true });
+    const blade = (x: number, y: number, len: number, lean: number) => {
+      for (let k = 0; k < len; k++) {
+        const t = 0.30 + (k / Math.max(1, len - 1)) * 0.62; // dark root -> lit tip
+        c.set(x + Math.round(lean * k), y - k, toneAt(RAMPS.grass, t), TINT);
+      }
+    };
+    for (let i = 0; i < 70; i++) {
+      const x = Math.floor(c.rnd(i, 2, 121) * N);
+      const y = Math.floor(c.rnd(2, i, 122) * N);
+      const len = 2 + Math.floor(c.rnd(i, 5, 125) * 3);
+      const lean = (c.rnd(i, 6, 126) - 0.5) * 0.9;
+      blade(x, y, len, lean);
+      // shadow pooled at the base of each blade separates it from the lawn behind
+      c.set(x, y + 1, toneAt(RAMPS.grass, 0.12), TINT);
+    }
+  }),
+  grass_side: mk((c) => {
+    c.buf.fill(0);
+    const ctx = c;
+    // dirt body first
+    mottle(ctx, RAMPS.dirt, { seed: 33, scale: 2.4, lumps: 4, grain: 0.14 });
+    // then the grass skirt, with a ragged lower edge rather than a straight line
+    for (let x = 0; x < N; x++) {
+      const drop = 3 + Math.floor(hash01(x, 0, 77) * 2.6);
+      for (let y = 0; y < drop; y++) {
+        const t = 0.34 + valueNoise(x / 1.8, y / 1.8, N, 78) * 0.46 + (y < 1 ? 0.14 : 0);
+        ctx.set(x, y, toneAt(RAMPS.grass, t), TINT);
+      }
+    }
+  }),
+  snow_grass_side: mk((c) => {
+    mottle(c, RAMPS.dirt, { seed: 34, scale: 2.4, lumps: 4 });
+    for (let x = 0; x < N; x++) {
+      const drop = 3 + Math.floor(hash01(x, 1, 79) * 2.6);
+      for (let y = 0; y < drop; y++) c.set(x, y, toneAt(RAMPS.snow, 0.52 + valueNoise(x / 1.6, y / 1.6, N, 80) * 0.34));
+    }
+  }),
+  snow: mk((c) => mottle(c, RAMPS.snow, { seed: 35, scale: 3.0, lumps: 2, grain: 0.08 })),
+  sand: mk((c) => {
+    mottle(c, RAMPS.sand, { seed: 36, scale: 2.8, lumps: 2, grain: 0.10 });
+    // wind ripples: staggered light/dark bands, the thing that makes sand read as sand
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        const phase = (y + Math.round(Math.sin((x / N) * Math.PI * 2) * 1.1)) % 5;
+        if (phase === 0) c.set(x, y, shade(c.get(x, y) ?? [0, 0, 0], 0.86));
+        else if (phase === 2) c.set(x, y, shade(c.get(x, y) ?? [0, 0, 0], 1.10));
+      }
+    }
+  }),
+  red_sand: mk((c) => {
+    mottle(c, RAMPS.redSand, { seed: 37, scale: 2.8, lumps: 2, grain: 0.10 });
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const phase = (y + Math.round(Math.sin((x / N) * Math.PI * 2) * 1.1)) % 5;
+      if (phase === 0) c.set(x, y, shade(c.get(x, y) ?? [0, 0, 0], 0.86));
+      else if (phase === 2) c.set(x, y, shade(c.get(x, y) ?? [0, 0, 0], 1.10));
+    }
+  }),
+  gravel: mk((c) => grained(c, RAMPS.gravel, { cell: 2, seed: 38, contrast: 1.2 })),
+  clay: mk((c) => mottle(c, RAMPS.clay, { seed: 39, scale: 3.0, lumps: 3, grain: 0.12 })),
+  mud: mk((c) => grained(c, RAMPS.mud, { cell: 2, seed: 40, contrast: 0.9 })),
+  sandstone_top: mk((c) => mottle(c, RAMPS.sandstone, { seed: 41, scale: 3.2, lumps: 2, grain: 0.08 })),
+  sandstone_side: mk((c) => courses(c, RAMPS.sandstone, { bh: 5, bw: 16, mortar: 0.34, seed: 42 })),
+  farmland: mk((c) => {
+    mottle(c, RAMPS.dirt, { seed: 43, scale: 2.4, lumps: 3 });
+    for (let y = 3; y < N; y += 5) for (let x = 0; x < N; x++) c.set(x, y, shade(c.get(x, y) ?? [0, 0, 0], 0.66));
+  }),
+
+  // ---------------------------------------------------------------- liquids
+  water: mk((c) => {
+    const r = buildRamp(base(0x3a6ea8), 6, 0.34, 0.42, 4);
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        // two crossing wave trains plus a long swell: gives the surface a roll instead of a wash
+        const w1 = Math.sin((x * 0.9 + y * 0.55) / 1.9);
+        const w2 = Math.sin((x * -0.35 + y * 1.15) / 2.4);
+        const swell = valueNoise(x / 5.5, y / 5.5, 3, 51);
+        let t = 0.34 + swell * 0.30 + w1 * 0.13 + w2 * 0.11;
+        if (w1 > 0.86 && w2 > 0.2) t += 0.26; // specular crests
+        c.set(x, y, toneAt(r, t), 178);
+      }
+    }
+  }),
+  lava: mk((c) => {
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const n = valueNoise(x / 2.6, y / 2.6, 6, 52) * 0.6 + valueNoise(x / 1.2, y / 1.2, N, 53) * 0.4;
+      c.set(x, y, toneAt(buildRamp(base(0xe2561a), 6, LOW, HIGH, 16), n));
+    }
+  }),
+  ice: mk((c) => {
+    mottle(c, RAMPS.ice, { seed: 54, scale: 3.6, lumps: 2, grain: 0.07 });
+    for (let i = 0; i < 5; i++) {
+      const x0 = Math.floor(c.rnd(i, 3, 55) * N);
+      for (let y = 0; y < N; y++) {
+        const x = (x0 + Math.floor(y * 0.5)) % N;
+        c.set(x, y, shade(c.get(x, y) ?? [0, 0, 0], 1.14));
+      }
+    }
+  }),
+  packed_ice: mk((c) => grained(c, RAMPS.packedIce, { cell: 2, seed: 56, contrast: 0.7 })),
+
+  // ---------------------------------------------------------------- wood
+  oak_planks: mk((c) => planky(c, RAMPS.oak)),
+  birch_planks: mk((c) => planky(c, RAMPS.birch, { seed: 61 })),
+  spruce_planks: mk((c) => planky(c, RAMPS.spruce, { seed: 62 })),
+  dark_planks: mk((c) => planky(c, RAMPS.dark, { seed: 63 })),
+  oak_log: mk((c) => barky(c, RAMPS.oakBark)),
+  birch_log: mk((c) => {
+    barky(c, RAMPS.birchBark, { seed: 64 });
+    // birch's dark lenticels
+    for (let i = 0; i < 9; i++) {
+      const x = Math.floor(c.rnd(i, 5, 65) * N), y = Math.floor(c.rnd(5, i, 66) * N);
+      const w = 1 + Math.floor(c.rnd(i, i, 67) * 2);
+      for (let k = 0; k < w; k++) c.set(x + k, y, shade(c.get(x + k, y) ?? [0, 0, 0], 0.34));
+    }
+  }),
+  spruce_log: mk((c) => barky(c, RAMPS.spruceBark, { seed: 68 })),
+  dark_log: mk((c) => barky(c, RAMPS.darkBark, { seed: 69 })),
+  stripped_log: mk((c) => {
+    const r = RAMPS.oak;
+    for (let x = 0; x < N; x++) {
+      const colTone = 0.42 + c.rnd(x, 0, 70) * 0.34;
+      for (let y = 0; y < N; y++) {
+        let t = colTone + (valueNoise(x / 1.1, y / 6, N, 71) - 0.5) * 0.22;
+        if (c.rnd(x, 0, 72) > 0.86) t -= 0.28;
+        c.set(x, y, toneAt(r, t));
+      }
+    }
+  }),
+  stripped_log_top: mk((c) => rings(c, RAMPS.oak, { seed: 73 })),
+  oak_log_top: mk((c) => rings(c, RAMPS.oakBark, { seed: 74 })),
+  birch_log_top: mk((c) => rings(c, RAMPS.birch, { seed: 75 })),
+  spruce_log_top: mk((c) => rings(c, RAMPS.spruce, { seed: 76 })),
+  dark_log_top: mk((c) => rings(c, RAMPS.dark, { seed: 77 })),
+  oak_leaves: mk((c) => leafy(c, RAMPS.leaves, { seed: 81, cut: 0.06 })),
+  birch_leaves: mk((c) => leafy(c, buildRamp(base(0xa4a4a4), 6, LOW, HIGH, 0), { seed: 82, cut: 0.16 })),
+  spruce_leaves: mk((c) => leafy(c, buildRamp(base(0x8a8a8a), 6, LOW, HIGH, 0), { seed: 83, cut: 0.04 })),
+  dark_leaves: mk((c) => leafy(c, buildRamp(base(0x7e7e7e), 6, LOW, HIGH, 0), { seed: 84, cut: 0.03 })),
+
+  // ---------------------------------------------------------------- ores
+  coal_ore: mk((c) => ore(c, RAMPS.stone, RAMPS.coal, { seed: 90, blobs: 4, size: 2.0 })),
+  iron_ore: mk((c) => ore(c, RAMPS.stone, RAMPS.iron, { seed: 91, blobs: 4, size: 1.9 })),
+  gold_ore: mk((c) => ore(c, RAMPS.stone, RAMPS.gold, { seed: 92, blobs: 4, size: 1.9 })),
+  copper_ore: mk((c) => ore(c, RAMPS.stone, buildRamp(base(0xc0743c), 5, LOW, HIGH, 10), { seed: 93, blobs: 4, size: 1.9 })),
+  ember_ore: mk((c) => ore(c, RAMPS.deepStone, RAMPS.ember, { seed: 94, blobs: 5, size: 1.8 })),
+  crystal_ore: mk((c) => ore(c, RAMPS.deepStone, RAMPS.crystal, { seed: 95, blobs: 5, size: 1.8 })),
+};
+
+export const PAINTER_COUNT = Object.keys(PAINTERS).length;
+export { RAMPS };
+
+/** paint one tile by name into `buf`; returns false if no painter exists for it */
+export function paintTile(name: string, buf: Uint8Array | Uint8ClampedArray, seed = 1): boolean {
+  const p = PAINTERS[name];
+  if (!p) return false;
+  buf.fill(0);
+  const c = makeCtx(buf, seed);
+  p.paint(c);
+  return true;
+}

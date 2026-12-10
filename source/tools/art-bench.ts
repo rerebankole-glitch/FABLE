@@ -4,7 +4,9 @@
 // known, so a walk over it can be judged and measured. It replaces the flaky world-raycast preview.
 //
 //   node tools/art-bench.mjs [out.png]
+import { TILE_PX } from '../src/game/blocks/Tiles';
 import { writeFileSync, mkdirSync } from 'node:fs';
+const N = TILE_PX;
 import { deflateSync } from 'node:zlib';
 import { TextureAtlas } from '../src/game/blocks/TextureAtlas';
 import { BLOCKS } from '../src/game/blocks/Blocks';
@@ -43,9 +45,9 @@ const SHADE = { top: 1.0, bottom: 0.5, north: 0.8, south: 0.8, east: 0.6, west: 
  */
 function px(tname, u, v, tintRGB, shade, light) {
   const t = tile(tname);
-  const x = Math.min(15, Math.max(0, Math.floor(u * 16)));
-  const y = Math.min(15, Math.max(0, Math.floor(v * 16)));
-  const i = (y * 16 + x) * 4;
+  const x = Math.min(N - 1, Math.max(0, Math.floor(u * N)));
+  const y = Math.min(N - 1, Math.max(0, Math.floor(v * N)));
+  const i = (y * N + x) * 4;
   const a = t[i + 3];
   if (a < 128) return null; // cut-out: sky shows through
   const tr = t[i] / 255, tg = t[i + 1] / 255, tb = t[i + 2] / 255;
@@ -126,8 +128,8 @@ console.log('\ntile'.padEnd(16), 'meanLum', 'contrast', 'sat');
 for (const name of ['grass_top', 'grass_side', 'dirt', 'stone', 'cobblestone', 'oak_planks', 'oak_leaves', 'sand']) {
   const tint = TINT_OF[name] ?? [1, 1, 1];
   const vals = []; const sats = [];
-  for (let v = 0; v < 16; v++) for (let u = 0; u < 16; u++) {
-    const c = px(name === 'grass_top' ? 'grass_top' : name, (u + 0.5) / 16, (v + 0.5) / 16, tint, 1, 1);
+  for (let v = 0; v < N; v++) for (let u = 0; u < N; u++) {
+    const c = px(name === 'grass_top' ? 'grass_top' : name, (u + 0.5) / N, (v + 0.5) / N, tint, 1, 1);
     if (!c) continue;
     vals.push(lum(c));
     const mx = Math.max(...c), mn = Math.min(...c);
@@ -142,15 +144,15 @@ for (const name of ['grass_top', 'grass_side', 'dirt', 'stone', 'cobblestone', '
 
 // ---- magnified strip: each core tile at 8x so pixel structure is visible
 {
-  const K = 8, names = ['stone', 'dirt', 'grass_top', 'grass_side', 'oak_leaves', 'sand', 'oak_planks', 'cobblestone', 'oak_log', 'gravel'];
-  const w = names.length * (16 * K + 8) + 8, h = 16 * K + 40;
+  const K = 4, names = ['stone', 'dirt', 'grass_top', 'grass_side', 'oak_leaves', 'sand', 'oak_planks', 'cobblestone', 'oak_log', 'gravel'];
+  const w = names.length * (N * K + 8) + 8, h = N * K + 40;
   const buf = new Uint8Array(w * h * 4);
   for (let i = 0; i < w * h; i++) { buf[i * 4] = 24; buf[i * 4 + 1] = 26; buf[i * 4 + 2] = 32; buf[i * 4 + 3] = 255; }
   names.forEach((name, ni) => {
     const tint = TINT_OF[name] ?? [1, 1, 1];
-    const ox2 = 8 + ni * (16 * K + 8);
-    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
-      const c0 = px(name, (x + 0.5) / 16, (y + 0.5) / 16, tint, 1, 1);
+    const ox2 = 8 + ni * (N * K + 8);
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const c0 = px(name, (x + 0.5) / N, (y + 0.5) / N, tint, 1, 1);
       for (let dy = 0; dy < K; dy++) for (let dx = 0; dx < K; dx++) {
         const o = ((y * K + dy) * w + ox2 + x * K + dx) * 4;
         if (!c0) { buf[o] = 40; buf[o + 1] = 60; buf[o + 2] = 90; continue; }

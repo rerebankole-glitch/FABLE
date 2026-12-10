@@ -32,4 +32,4 @@ export const T: Record<TileName, number> = Object.fromEntries(
 
 export const ATLAS_COLS = 16;
 export const ATLAS_ROWS = 16;
-export const TILE_PX = 16;
+export const TILE_PX = 32;
