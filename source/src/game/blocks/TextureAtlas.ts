@@ -77,6 +77,19 @@ function makeCtx(tile: Uint8ClampedArray, seed: number): PaintCtx {
 const q = (v: number, n: number): number => Math.max(0, Math.min(n - 1, Math.floor(v * n)));
 /** n shades of `base` from factor lo (darkest) to hi (brightest) */
 const ramp = (base: number[], lo: number, hi: number, n: number): number[][] => Array.from({ length: n }, (_, i) => shade(base, lo + (hi - lo) * (i / (n - 1))));
+/**
+ * The wool weave. Vanilla's 16 wool tiles are the same cloth in 16 colours, so this is one
+ * painter with a colour argument rather than 16 near-identical closures.
+ * The odd/even offset gives the plain-weave checker; `vn` adds the fibre noise.
+ */
+function woolWeave(c: PaintCtx, base: number[]): void {
+  const pal = ramp(base, 0.8, 1.04, 5);
+  c.each((x, y) => {
+    const k = ((x >> 1) + (y >> 1)) % 2;
+    const n = q(c.vn(x, y, 3), 3);
+    return pal[Math.min(4, n + k + (x % 2 === 0 && y % 2 === 0 ? 1 : 0))];
+  });
+}
 /** blobby 0..1 noise: two octaves of value noise, biased towards mid values */
 const blob = (c: PaintCtx, x: number, y: number, scale: number, seed = 0): number => Math.min(0.999, Math.max(0, c.vn(x, y, scale, seed) * 0.72 + c.vn(x + 3, y + 5, scale / 2, seed + 1) * 0.28));
 const wrap = (v: number) => ((v % N) + N) % N;
@@ -555,7 +568,25 @@ const PAINTERS: Record<TileName, Painter> = {
   stone_bricks: brickPattern(hex(0x8a8a8a), hex(0x565656), 8, 4),
   bricks: brickPattern(hex(0x9c4a3a), hex(0xb8ab9c), 8, 4, 3),
   glass: (c) => c.each((x, y) => (x === 0 || y === 0 || x === 15 || y === 15 ? hex(0xe6f3fc) : (x + y === 5 || x + y === 6 || x + y === 19 || x + y === 20) ? [255, 255, 255, 110] : [255, 255, 255, 0])),
-  wool: (c) => { const pal = ramp(hex(0xe0e6ec), 0.8, 1.04, 5); c.each((x, y) => { const k = ((x >> 1) + (y >> 1)) % 2; const n = q(c.vn(x, y, 3), 3); return pal[Math.min(4, n + k + (x % 2 === 0 && y % 2 === 0 ? 1 : 0))]; }); },
+  // Wool. One painter, parameterised by base colour, so all 16 dyed variants share exactly the
+  // same weave and only the hue differs -- which is how vanilla's 16 wool tiles read.
+  wool: (c) => woolWeave(c, hex(0xe0e6ec)),
+  wool_white: (c) => woolWeave(c, hex(0xe9ecec)),
+  wool_orange: (c) => woolWeave(c, hex(0xf07613)),
+  wool_magenta: (c) => woolWeave(c, hex(0xbd44b3)),
+  wool_light_blue: (c) => woolWeave(c, hex(0x3aafd9)),
+  wool_yellow: (c) => woolWeave(c, hex(0xf8c627)),
+  wool_lime: (c) => woolWeave(c, hex(0x70b919)),
+  wool_pink: (c) => woolWeave(c, hex(0xed8dac)),
+  wool_gray: (c) => woolWeave(c, hex(0x3e4447)),
+  wool_light_gray: (c) => woolWeave(c, hex(0x8e8e86)),
+  wool_cyan: (c) => woolWeave(c, hex(0x158991)),
+  wool_purple: (c) => woolWeave(c, hex(0x792aac)),
+  wool_blue: (c) => woolWeave(c, hex(0x35399d)),
+  wool_brown: (c) => woolWeave(c, hex(0x724728)),
+  wool_green: (c) => woolWeave(c, hex(0x546d1b)),
+  wool_red: (c) => woolWeave(c, hex(0xa12722)),
+  wool_black: (c) => woolWeave(c, hex(0x141519)),
   voidstone: (c) => { stoneLike(hex(0x2a1e3e), 20, 0.3, 3)(c); c.each((x, y) => (c.hash(x, y + 9) > 0.94 ? hex(0x6a4aa0) : null)); },
   lumen: (c) => {
     const pal = ramp(hex(0xb8862c), 0.72, 1.04, 5); blobFill(c, pal, 3);

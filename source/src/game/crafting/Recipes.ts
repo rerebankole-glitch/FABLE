@@ -1,5 +1,6 @@
 import type { ItemStack } from '../core/types';
 import { matchesTag, makeStack } from '../items/Items';
+import { B, BLOCKS } from '../blocks/Blocks';
 
 export interface Recipe {
   id: string;
@@ -54,6 +55,34 @@ shaped('bricks', 4, ['BB', 'BB'], { B: 'brick' });
 shaped('sandstone', 1, ['SS', 'SS'], { S: 'sand' });
 shaped('bed', 1, ['WWW', 'PPP'], { W: 'wool', P: 'tag:planks' });
 shaped('wool', 1, ['SS', 'SS'], { S: 'string' });
+
+// ---- dyeing -------------------------------------------------------------------------------
+// One recipe per colour: any wool plus that dye, shapeless, yielding one coloured wool. Doing it
+// this way (rather than 16 bespoke patterns) keeps the table honest and means a new colour only
+// needs one line. `wool` itself stays the undyed starting point.
+const WOOL_COLOURS = ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray',
+  'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black'];
+for (const c of WOOL_COLOURS) shapeless('wool_' + c, 1, ['wool', 'dye_' + c]);
+// Reverse direction: strip the colour back to plain wool? No -- vanilla cannot do that, and
+// inventing it would quietly change the economy. Dye is a one-way cost.
+
+// ---- dye sources --------------------------------------------------------------------------
+// Dye needs a source or the whole system is decorative. These are deliberately cheap and use
+// things the world already generates: flowers for the three primaries, and ore/plant matter for
+// the rest. Vanilla's exact sources (lapis, ink sacs, cacti) do not all exist here yet, so this
+// is honest about substituting rather than pretending to match.
+for (const [flower, dye] of [[B.FLOWER_RED, 'red'], [B.FLOWER_YELLOW, 'yellow'], [B.FLOWER_BLUE, 'blue']] as const) {
+  void flower;
+  shapeless('dye_' + dye, 2, [BLOCKS[flower].name]);
+}
+shapeless('dye_black', 2, ['coal']);
+// dead_bush, not oak_log: oak_log is already a 1-ingredient planks recipe, and a second
+// 1-ingredient recipe on the same grid cell would silently shadow whichever lost.
+shapeless('dye_brown', 2, ['dead_bush']);
+shapeless('dye_white', 2, ['flint']);
+shapeless('dye_green', 2, ['fern']);
+shapeless('dye_light_gray', 2, ['clay_ball']);
+shapeless('dye_gray', 2, ['gravel']);
 shaped('lantern', 1, ['I', 'T'], { I: 'iron_ingot', T: 'torch' });
 shaped('lumen_block', 1, ['LL', 'LL'], { L: 'lumen_shard' });
 shaped('glass', 1, ['SS', 'SS'], { S: 'glass' });

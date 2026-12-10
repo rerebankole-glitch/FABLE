@@ -40,6 +40,11 @@ export function validateRegistries(): ValidationReport {
     if (blockNames.has(b.name)) err('blocks', `duplicate block name '${b.name}' (id ${b.id})`);
     blockNames.add(b.name);
     if (!b.label) warn('blocks', `block '${b.name}' has no display label`);
+    // Chunk storage is a Uint8Array, so a block id above 255 would silently wrap to a different
+    // block when written into a chunk. This is cheap to check here and impossible to debug in-game.
+    if (!Number.isInteger(b.id) || b.id < 0 || b.id > 254) {
+      err('blocks', `block '${b.name}' has id ${b.id}, which does not fit the Uint8Array chunk store (0..254)`);
+    }
     // every block must have six real tiles pointing inside the atlas
     if (!Array.isArray(b.tiles) || b.tiles.length !== 6) {
       err('blocks', `block '${b.name}' has ${b.tiles?.length ?? 0} tiles, expected 6`);

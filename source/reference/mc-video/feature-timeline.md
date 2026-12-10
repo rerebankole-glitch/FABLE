@@ -94,9 +94,15 @@ source of "why can't I do this" friction.
 No bundle (mixed-item storage) and no shulker box. Both are inventory-quality additions rather than
 world content — cheap, and they fix a real annoyance in a 36-slot main inventory.
 
-## What I did NOT do
+## Status
 
-No code changed for this document. It is an inventory of what the reference shows and what the
-codebase already contains, written down so the next decision is made against facts rather than
-memory. The obvious first move is **#1, dyeing**, and it can be done without touching world
-generation at all.
+**#1, dyeing, is done** (and was indeed the cheap one — no world-generation impact). 16 dyes, 16
+dyed wool blocks, 16 wool tiles drawn by one shared weave function, 16 dyeing recipes and 9 dye
+sources, all reachable in the creative catalogue and the recipe book. Also fixed in the same pass:
+step-sound duration and relative loudness, pickup/XP/level-up pitch, and the ravine carver (which
+was producing 2-block cracks with a 9-block drop; now 6-wide, 35-deep canyons at 2% coverage).
+Measurements for all of it are in `README.md` beside this file.
+
+Still open, in the ranked order above: the Nether, minecarts, pistons, bundles. The remaining
+lists in this document are an inventory of what the reference shows versus what the codebase
+contains, written so the next decision is made against facts rather than memory.

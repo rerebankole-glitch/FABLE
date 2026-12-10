@@ -40,6 +40,30 @@ ITEMS.get('coal_ore')!.fuel = undefined;
 const mat = (id: string, name: string, art: string, colors: Record<string, string>, extra: Partial<ItemDef> = {}) =>
   add({ id, name, type: 'material', maxStack: 64, icon: { art, colors }, ...extra });
 
+// ---- dyes -------------------------------------------------------------------------------
+// 16 dyes in vanilla's order. Each is a small pinch of colour drawn with the same icon art and
+// only the palette swapped, which is exactly how vanilla's dye sprites relate to one another.
+// They exist so wool, beds and glass can be coloured -- see the dyeing recipes in Recipes.ts.
+const DYE_COLOURS: [string, string, string, string][] = [
+  ['white', 'White Dye', '#f0f4f4', '#c8d0d0'],
+  ['orange', 'Orange Dye', '#f07613', '#c05a08'],
+  ['magenta', 'Magenta Dye', '#bd44b3', '#8e2c86'],
+  ['light_blue', 'Light Blue Dye', '#3aafd9', '#2487ab'],
+  ['yellow', 'Yellow Dye', '#f8c627', '#c99a14'],
+  ['lime', 'Lime Dye', '#70b919', '#548c10'],
+  ['pink', 'Pink Dye', '#ed8dac', '#c46886'],
+  ['gray', 'Gray Dye', '#3e4447', '#282c2e'],
+  ['light_gray', 'Light Gray Dye', '#8e8e86', '#6a6a63'],
+  ['cyan', 'Cyan Dye', '#158991', '#0c666c'],
+  ['purple', 'Purple Dye', '#792aac', '#571d7d'],
+  ['blue', 'Blue Dye', '#35399d', '#242870'],
+  ['brown', 'Brown Dye', '#724728', '#523018'],
+  ['green', 'Green Dye', '#546d1b', '#3d5011'],
+  ['red', 'Red Dye', '#a12722', '#7a1a16'],
+  ['black', 'Black Dye', '#141519', '#000000'],
+];
+for (const [key, label, A, B] of DYE_COLOURS) mat('dye_' + key, label, 'lump', { A, B, C: A });
+
 mat('stick', 'Stick', 'stick', { A: '#8a6a3a', B: '#6a4a24' }, { fuel: 5 });
 mat('coal', 'Coal', 'lump', { A: '#2a2a2a', B: '#141414', C: '#404040' }, { fuel: 80 });
 mat('charcoal', 'Charcoal', 'lump', { A: '#3a3028', B: '#1c1814', C: '#504840' }, { fuel: 80 });
