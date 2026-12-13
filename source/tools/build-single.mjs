@@ -19,7 +19,7 @@
  *
  * The generator worker is already inlined by Vite (`?worker&inline`), so there is no fourth file.
  */
-import { readFileSync, writeFileSync, readdirSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, mkdirSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
@@ -55,6 +55,15 @@ let out = html
 // `$$typeof` in React into `$typeof` and the whole page fails to parse. It cost a build cycle to
 // find, and it is invisible in a diff because the damage is in generated output.
 if (safeCss) out = out.replace('</head>', () => `<style>${safeCss}</style>\n</head>`);
+// The baked block atlas is fetched at boot (`assets/atlas.png`). A single file has no sibling
+// assets, so embed it as a data URI; main.tsx prefers `window.__FABLE_ATLAS__` over the fetch.
+const atlasPath = join(dist, 'assets', 'atlas.png');
+let atlasTag = '';
+if (existsSync(atlasPath)) {
+  const data = `data:image/png;base64,${readFileSync(atlasPath).toString('base64')}`;
+  atlasTag = `<script>window.__FABLE_ATLAS__=${JSON.stringify(data)};</script>\n`;
+}
+out = out.replace('</head>', () => `${atlasTag}</head>`);
 // module scripts are deferred, so the tag can sit in <head> and still run after the DOM exists
 out = out.replace('</head>', () => `<script type="module">${safeJs}</script>\n</head>`);
 
@@ -69,4 +78,4 @@ const bytes = Buffer.byteLength(out);
 const gz = gzipSync(Buffer.from(out), { level: 9 }).length;
 
 console.log(`dist/fable.html  ${(bytes / 1024).toFixed(0)} KB  (${(gz / 1024).toFixed(0)} KB gzipped)`);
-console.log(`  js ${(Buffer.byteLength(js) / 1024).toFixed(0)} KB inlined, css ${(Buffer.byteLength(css) / 1024).toFixed(0)} KB inlined`);
+console.log(`  js ${(Buffer.byteLength(js) / 1024).toFixed(0)} KB inlined, css ${(Buffer.byteLength(css) / 1024).toFixed(0)} KB inlined${atlasTag ? ', atlas embedded' : ''}`);

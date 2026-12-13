@@ -1,8 +1,8 @@
 # FABLE 5.3
 
 An original voxel sandbox adventure that runs entirely in the browser. TypeScript + three.js + React, with procedural
-terrain, block textures, item icons and sound effects. The original soundtrack and font are bundled project assets;
-there is no third-party game content. (It is not affiliated with any other voxel game or its publisher.)
+terrain, item icons and sound effects. Terrain and plant tiles are baked from public-domain (CC0) pixel art;
+the original soundtrack and font are bundled project assets, and the remaining art is made for the project. (It is not affiliated with any other voxel game or its publisher.)
 
 ## Run it
 
@@ -36,7 +36,7 @@ All keys can be rebound in *Settings → Controls*.
 ```
 src/game/core        types, settings + i18n, Game (main loop, input, interaction, saving),
                      Marketplace, free resource packs (FreePacks: full-pack generator + PNG encoder)
-src/game/blocks      block registry, procedural texture atlas (the built-in art),
+src/game/blocks      block registry, baked CC0 + procedural texture atlas (the built-in art),
                      packArt (the pixel-art engine resource packs are painted with) + packArtists
                      (the three free packs as complete art directions: 83 block tiles + 24 item icons each)
 src/game/items       item registry, procedural icons
@@ -72,6 +72,7 @@ the pack supplies the structure — so the colour is applied exactly once.
 Art review tools (no browser needed):
 
 ```bash
+npm run art:atlas     # rebake the CC0 terrain/plant atlas into public/assets/atlas.png
 npm run art:packs     # one sheet per pack: every block tile and item icon, rendered to PNG
 npm run art:tiling    # each tile repeated 3x3 to check seams and pattern repetition
 ```

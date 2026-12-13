@@ -6,6 +6,8 @@
 //   npx esbuild tools/render-world.ts --bundle --platform=node --format=esm --outfile=dist/rw.mjs
 //   node dist/rw.mjs [out.png] [seed] [camera preset]
 import { writeFileSync, mkdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { deflateSync } from 'node:zlib';
 import { Generator } from '../src/game/world/Generator';
 import { TextureAtlas } from '../src/game/blocks/TextureAtlas';
@@ -58,6 +60,19 @@ function getBlock(x: number, y: number, z: number): number {
 
 // ---------------------------------------------------------------- atlas sampling
 const atlas = new TextureAtlas();
+// Use the same baked image atlas the browser loads, not the painted fallback, so this preview is
+// evidence for the shipped art. Falls back cleanly if the atlas has not been baked yet.
+try {
+  const atlasPath = fileURLToPath(new URL('../public/assets/atlas.png', import.meta.url));
+  const img = await loadImage(atlasPath);
+  const cv = createCanvas(img.width, img.height);
+  const cg = cv.getContext('2d');
+  cg.drawImage(img, 0, 0);
+  atlas.applyAtlasImageData(cg.getImageData(0, 0, img.width, img.height).data);
+  console.log('atlas: baked image atlas', `${img.width}x${img.height}`);
+} catch (error) {
+  console.warn('atlas: baked PNG unavailable, using painted fallback', error);
+}
 const tilePx = (tile: number): Uint8ClampedArray => atlas.tiles[tile];
 /**
  * Sample a tile with the same NEAREST filtering the GPU uses, wrapping per block.
@@ -209,12 +224,17 @@ function trace(ox: number, oy: number, oz: number, dx: number, dy: number, dz: n
 
 /** pick the tile for a face, the same way the mesher does */
 function tileFor(b: number, nx: number, ny: number, nz: number): number {
-  const def = BLOCKS[b] as unknown as Record<string, unknown>;
-  const pick = (k: string) => (def[k] as number[] | undefined);
-  if (ny === 1) return (pick('top') ?? pick('all') ?? [0])[0] as number;
-  if (ny === -1) return (pick('bottom') ?? pick('all') ?? [0])[0] as number;
-  if (Math.abs(nx) === 1) return (pick('side') ?? pick('all') ?? [0])[0] as number;
-  return (pick('side') ?? pick('all') ?? [0])[0] as number;
+  // BlockDef.tiles is [top, bottom, +z, -z, +x, -x]. Reading `def.top`/`def.all` (which do not
+  // exist) made every surface sample tile 0, so the preview rendered the whole world as stone and
+  // tinted it green where a block asked for a tint. It looked plausible enough to survive several
+  // art passes; the fix is to read the real array.
+  const tiles = BLOCKS[b].tiles;
+  if (ny === 1) return tiles[0];
+  if (ny === -1) return tiles[1];
+  if (nz === 1) return tiles[2];
+  if (nz === -1) return tiles[3];
+  if (nx === 1) return tiles[4];
+  return tiles[5];
 }
 
 for (let py = 0; py < H; py++) {
@@ -237,7 +257,7 @@ for (let py = 0; py < H; py++) {
     let r: number, g: number, b: number;
     if (hit) {
       const tile = tileFor(hit.hit, hit.nx, hit.ny, hit.nz);
-      const [tr, tg, tb] = sample(tile, hit.u, hit.v);
+      const [tr, tg, tb, ta] = sample(tile, hit.u, hit.v);
       // face shading: top brightest, sides mid, bottom darkest (matches the mesher's AO/shade term)
       const shade = hit.ny === 1 ? 1.0 : hit.ny === -1 ? 0.55 : Math.abs(hit.nx) === 1 ? 0.78 : 0.88;
       // crude sky occlusion: sample upward from the hit point
@@ -261,12 +281,9 @@ for (let py = 0; py < H; py++) {
       // just as one dimmer term. So the sun contributes most of the face brightness when it is
       // visible, and drops to a soft sky-only value when it is not.
       const light = (0.42 + 0.58 * (shade * (0.6 + 0.4 * sky)) + 0.18 * ndl) * (sunVis ? 1 : 0.62);
-      // Biome tint for tinted tiles. The engine decides this from `def.tint` in the block table and
-      // multiplies the material by the biome colour per vertex; an earlier version of this tool
-      // tested the atlas alpha for 128 instead, which is wrong -- alpha 128 is the mask value, and
-      // every `tint` block has it. The test nobody noticed: grass rendered grey, because the tint
-      // path never fired.
-      const tinted = !!BLOCKS[hit.hit]?.tint;
+      // Match the chunk shader: biome tint applies only to pixels whose alpha is the 128 tint flag.
+      // Opaque pixels (the dirt half of a grass block, all ordinary materials) keep their own colour.
+      const tinted = !!BLOCKS[hit.hit]?.tint && ta < 240;
       const hx2 = cam.pos[0] + dx * hit.t, hz2 = cam.pos[2] + dz * hit.t;
       const tt = tintAt(Math.floor(hx2), Math.floor(hz2));
       const isLeaf = /leaves/.test(BLOCKS[hit.hit]?.name ?? '');

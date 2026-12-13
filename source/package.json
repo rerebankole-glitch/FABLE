@@ -58,7 +58,10 @@
     "test:shadow": "esbuild tests/shadow.test.ts --bundle --platform=node --format=esm --outfile=dist/shadow.test.mjs --log-level=warning && node dist/shadow.test.mjs",
     "test:all": "node tools/run-tests.mjs",
     "test:teleport": "esbuild tests/teleport.test.ts --bundle --platform=node --format=esm --outfile=dist/teleport.test.mjs --log-level=warning && node dist/teleport.test.mjs",
-    "test:site": "esbuild tests/site.test.ts --bundle --platform=node --format=esm --outfile=dist/site.test.mjs --log-level=warning && node dist/site.test.mjs"
+    "test:site": "esbuild tests/site.test.ts --bundle --platform=node --format=esm --outfile=dist/site.test.mjs --log-level=warning && node dist/site.test.mjs",
+    "art:atlas": "esbuild tools/bake-atlas.ts --bundle --platform=node --format=esm --outfile=dist/bake-atlas.mjs --log-level=warning --external:@napi-rs/canvas && node dist/bake-atlas.mjs",
+    "test:atlas": "esbuild tests/atlas.test.ts --bundle --platform=node --format=esm --outfile=dist/atlas.test.mjs --log-level=warning --external:@napi-rs/canvas && node dist/atlas.test.mjs",
+    "render:world": "esbuild tools/render-world.ts --bundle --platform=node --format=esm --outfile=dist/rw.mjs --log-level=warning --external:@napi-rs/canvas && node dist/rw.mjs"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.1.11",
