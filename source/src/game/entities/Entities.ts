@@ -23,7 +23,7 @@ import {
   KEEPER_SLEEVE_SKIN, KEEPER_LEG_SKIN, KEEPER_COLLAR,
   BOVIN_FACE, BOVIN_HIDE, BOVIN_MUZZLE, SNOUTER_FACE, SNOUTER_SNOUT, SNOUTER_HIDE,
   CREEPER_FACE, CREEPER_HIDE, ZOMBIE_FACE, SKELETON_FACE, SKELETON_BONES, SPIDER_FACE,
-  ENDERMAN_FACE, SLIME_BODY,
+  ENDERMAN_FACE, ENDERMAN_FACE_COLORS, SLIME_BODY, SLIME_FACE,
   WOOLLY_FACE, WOOLLY_WOOL, CLUCKER_FACE, CLUCKER_WING, STALKER_FACE, ARCHER_FACE,
   GUARDIAN_FACE, GUARDIAN_HIDE, WYRM_FACE, WYRM_SCALES, WYRM_BELLY, HOOF,
 } from './MobSkins';
@@ -47,7 +47,12 @@ class ModelBuilder {
    * (eyes, a nose, robe folds, hooves) costs no extra draw calls. All art colours are derived from
    * the resolved colour, so a resource pack still recolours the whole model.
    */
-  box(w: number, h: number, d: number, color: number, x: number, y: number, z: number, pivotTop = false, emissive = 0, role: PartRole = 'body', skin?: BoxSkin): THREE.Mesh {
+  /**
+   * `opacity` below 1 makes the box translucent. The slime is the reason this exists: in the game it
+   * is a *transparent* outer cube with a darker inner one showing through, and a solid green box
+   * cannot represent that no matter how the face is painted.
+   */
+  box(w: number, h: number, d: number, color: number, x: number, y: number, z: number, pivotTop = false, emissive = 0, role: PartRole = 'body', skin?: BoxSkin, opacity = 1): THREE.Mesh {
     const c = packedColor(color, emissive ? 'accent' : role, this.palette);
     const [rw, rh] = skin?.res ?? [8, 8];
     const key = `${w},${h},${d},${pivotTop},${skin ? `${rw}x${rh}` : 'p'}`;
@@ -60,7 +65,12 @@ class ModelBuilder {
     }
     const map = emissive ? undefined : (skin ? boxTexture(skin, c) : plainTexture(c));
     // only pass `map` when there is a texture — passing `map: undefined` makes THREE warn per material
-    const m = new THREE.MeshLambertMaterial({ ...(map ? { map } : {}), color: emissive ? c : 0xffffff, emissive: emissive ? c : 0x000000, emissiveIntensity: emissive });
+    // A geometry cache key must include the skin size *and* the material's transparency, or two boxes
+    // that differ only in opacity would share one geometry (harmless) and one material (not).
+    const m = new THREE.MeshLambertMaterial({
+      ...(map ? { map } : {}), color: emissive ? c : 0xffffff, emissive: emissive ? c : 0x000000, emissiveIntensity: emissive,
+      ...(opacity < 1 ? { transparent: true, opacity, depthWrite: false } : {}),
+    });
     this.mats.push(m);
     const mesh = new THREE.Mesh(g, m);
     mesh.position.set(x / 16, y / 16, z / 16);
@@ -251,10 +261,10 @@ export const MOBS: Record<string, MobDef> = {
   zombie: { type: 'zombie', name: 'Zombie', w: 0.6, h: 1.95, speed: 1.5, health: 20, damage: 3, hostile: true, xp: 5, sound: 'zombie', burnsInSun: true,
     drops: [{ item: 'fable_flesh', min: 0, max: 2, chance: 1 }, { item: 'iron_ingot', min: 0, max: 1, chance: 0.02 }],
     // the reference zombie is a player-proportioned humanoid: 8x12x4 limbs, 8x12x4 body, 8x8x8 head
-    build: humanoid(0x3e6b3e, 0x2f4f6f, 0x2a3a5a, 0x1a1a1a, undefined, { face: ZOMBIE_FACE }) },
+    build: humanoid(0x4a7a52, 0x2fa3a0, 0x4a3f8c, 0x1a2a1a, undefined, { face: ZOMBIE_FACE }) },
   skeleton: { type: 'skeleton', name: 'Skeleton', w: 0.6, h: 1.95, speed: 1.7, health: 20, damage: 2, hostile: true, xp: 5, sound: 'skeleton', burnsInSun: true, ranged: true, attackRange: 14,
     drops: [{ item: 'bone', min: 0, max: 2, chance: 1 }, { item: 'arrow', min: 0, max: 2, chance: 1 }],
-    build: humanoid(0xc8c8c0, 0xdcdcd4, 0xc8c8c0, 0x0a0a0a, undefined, { face: SKELETON_FACE, cloth: SKELETON_BONES }) },
+    build: humanoid(0xe8e8e0, 0xf2f2ea, 0xe8e8e0, 0x141414, undefined, { face: SKELETON_FACE, cloth: SKELETON_BONES }) },
   spider: { type: 'spider', name: 'Spider', w: 1.4, h: 0.9, speed: 2.6, health: 16, damage: 2, hostile: true, xp: 5, sound: 'cave_crawler',
     drops: [{ item: 'string', min: 0, max: 2, chance: 1 }, { item: 'spider_silk', min: 0, max: 1, chance: 1 }],
     build: (m) => {
@@ -287,37 +297,50 @@ export const MOBS: Record<string, MobDef> = {
   enderman: { type: 'enderman', name: 'Enderman', w: 0.6, h: 2.9, speed: 2.2, health: 40, damage: 7, hostile: true, xp: 5, sound: 'enderman', sightRange: 32,
     drops: [{ item: 'ender_pearl', min: 0, max: 1, chance: 1 }],
     build: (m) => {
-      // The reference enderman is the humanoid skeleton stretched: long thin limbs, a small head.
-      const legs = [m.box(2, 27, 2, 0x131313, -2, 27, 0, true, 0, 'legs'), m.box(2, 27, 2, 0x131313, 2, 27, 0, true, 0, 'legs')];
-      const body = m.box(6, 12, 3, 0x161616, 0, 33, 0, false, 0, 'body');
-      const arms = [m.box(2, 28, 2, 0x131313, -5, 44, 0, true, 0, 'body'), m.box(2, 28, 2, 0x131313, 5, 44, 0, true, 0, 'body')];
-      const head = new THREE.Group(); head.position.set(0, 39 / 16, 0);
-      const hb = m.box(7, 8, 7, 0x1a1a1a, 0, 4, 0, false, 0, 'head', { res: [8, 8], front: ENDERMAN_FACE, all: ENDERMAN_FACE });
-      head.add(hb); m.group.remove(hb); m.group.add(head);
-      // The eyes are emissive in the game -- two purple bars that stay lit in total darkness.
-      for (const ex of [-1.8, 1.8]) {
-        const eye = m.box(1.6, 2.4, 1, 0xb040e0, ex, 5, -3.6, false, 1.6);
-        head.add(eye); m.group.remove(eye);
+      // Taken from the Enderman's actual geometry (geometry.enderman in Bedrock's vanilla models):
+      //   body  8x12x4   head 8x8x8   arms 2x30x2   legs 2x30x2
+      // The proportions are the whole creature. Legs are 30px of the 44px that stand on the ground,
+      // so it is roughly two-thirds leg; the torso is only 12px and the arms, at 30px, hang almost to
+      // the feet with 6px of exposed room left below them. Our previous version used 27px legs and a
+      // 3px-deep body with a 7px head, which read as a squat humanoid rather than an Enderman.
+      //
+      // In vanilla the legs are painted black at the top and light grey at the bottom: from a distance
+      // the body appears to float and only the shins catch the light. That trick is what makes its
+      // silhouette so odd, so the legs are split into two boxes rather than one.
+      // The stack, bottom to top, in the same units as vanilla's geometry file:
+      //   legs   0..30  (30px, two thirds of the standing height)
+      //   body  30..42  (12px)
+      //   head  42..50  (8px)  -> 50px total, less the 6px the legs clip into the ground = 44px tall
+      // `pivotTop` puts a box's pivot at its top edge, so a leg whose pivot is at y30 hangs from 0..30.
+      const legs: THREE.Mesh[] = [];
+      for (const sx of [-1, 1]) {
+        legs.push(m.box(2, 24, 2, 0x0b0b0d, sx * 2, 30, 0, true, 0, 'legs'));   // dark thigh, 6..30
+        legs.push(m.box(2, 6, 2, 0x1c1c20, sx * 2, 6, 0, true, 0, 'legs'));     // lit shin, 0..6
       }
+      const body = m.box(8, 12, 4, 0x121215, 0, 36, 0, false, 0, 'body');
+      // Arms pivot at the shoulder (y42) and run 30px down to y12.
+      const arms = [m.box(2, 30, 2, 0x0e0e11, -5, 42, 0, true, 0, 'body'), m.box(2, 30, 2, 0x0e0e11, 5, 42, 0, true, 0, 'body')];
+      const head = new THREE.Group(); head.position.set(0, 42 / 16, 0);
+      const hb = m.box(8, 8, 8, 0x161619, 0, 4, 0, false, 0, 'head', { res: [8, 8], front: ENDERMAN_FACE, all: ENDERMAN_FACE, colors: ENDERMAN_FACE_COLORS });
+      head.add(hb); m.group.remove(hb); m.group.add(head);
+      // The eyes are painted into the face sheet rather than floated in front of it, so they sit
+      // exactly on the face plane and cannot drift out of alignment as the head turns.
       return { head, legs, arms, wings: [], body };
     } },
   slime: { type: 'slime', name: 'Slime', w: 0.9, h: 0.9, speed: 1.2, health: 16, damage: 2, hostile: true, xp: 4, sound: 'slime',
     drops: [{ item: 'slimeball', min: 0, max: 2, chance: 1 }],
     build: (m) => {
-      // A slime is a 16-cube with a smaller inner cube visible through it, plus two dot eyes.
-      const body = m.box(16, 16, 16, 0x6ac04a, 0, 8, 0, false, 0, 'body', { res: [8, 8], all: SLIME_BODY });
-      // The face is two eyes and a blocky smile, drawn proud of the front surface. A slime has no
-      // head part to turn, so these ride on a body-height group that the animation can squash.
+      // The real slime is a translucent outer cube with a smaller, darker *inner* cube visible
+      // through it, and the face is painted on that inner cube. A solid box with a face drawn on the
+      // front cannot reproduce this -- the see-through layering is the whole look.
+      const body = m.box(16, 16, 16, 0x7ac455, 0, 8, 0, false, 0, 'body', { res: [8, 8], all: SLIME_BODY }, 0.55);
+      // Inner cube, a touch smaller than the shell so it reads as suspended inside it.
+      const inner = m.box(10, 10, 10, 0x3e8a28, 0, 8, 0, false, 0, 'body', { res: [8, 8], front: SLIME_FACE, all: SLIME_FACE }, 0.9);
+      // A slime has no head to turn; this group stands in for one so the squash animation can drive
+      // it and so the face keeps its own transform.
       const head = new THREE.Group(); head.position.set(0, 8 / 16, -8 / 16);
-      for (const ex of [-2.6, 2.6]) {
-        const eye = m.box(2, 2, 1, 0x0e2a08, ex, 1.6, -0.5, false, 0, 'head');
-        head.add(eye); m.group.remove(eye);
-      }
-      const mouth = m.box(5, 1, 1, 0x0e2a08, 0, -1.4, -0.5, false, 0, 'head');
-      head.add(mouth); m.group.remove(mouth);
       m.group.add(head);
-      // A fainter inner core, so the cube is not a flat green brick.
-      m.box(9, 9, 9, 0x4a9a30, 0, 7, 0, false, 0.18, 'body');
+      void inner;
       return { head, legs: [], arms: [], wings: [], body };
     } },
   keeper: { type: 'keeper', name: 'Keeper', w: 0.3, h: 1.9, speed: 1.4, health: 20, damage: 0, hostile: false, xp: 0, sound: 'keeper', trader: true, drops: [],
@@ -412,6 +435,55 @@ export interface EntityContext {
   discover(key: string, label: string, xp: number): void;
 }
 
+// ------------------------------------------------------------ blob shadows
+/**
+ * The soft dark ellipse under every entity.
+ *
+ * The terrain's sun shadows are baked into the mesh at build time, which is free at draw time but
+ * cannot move; an entity walks over that static geometry, so it needs a shadow of its own or it
+ * reads as floating. Vanilla draws exactly this: a small, soft, unlit ellipse projected onto the
+ * ground directly beneath the mob, shrinking and fading as the mob rises.
+ *
+ * It is one shared geometry + one shared material per opacity bucket, drawn with `depthWrite:false`
+ * and a polygon offset so it never z-fights with the block top it sits on. That keeps the whole
+ * world's entity shadows to a handful of draw calls.
+ */
+const SHADOW_GEO = new THREE.PlaneGeometry(1, 1);
+const shadowMats = new Map<string, THREE.MeshBasicMaterial>();
+function blobShadowMaterial(opacity: number, skyLit: boolean): THREE.MeshBasicMaterial {
+  // Quantise opacity so mobs share materials instead of allocating one each. The bucket must be fine
+  // enough that the fade is continuous to the eye: at 0.1 steps a mob rising from 1 to 2 blocks kept
+  // the *same* bucket and its shadow did not fade at all, which a test caught.
+  const q = Math.round(opacity * 40) / 40;
+  const key = `${q}|${skyLit ? 1 : 0}`;
+  const hit = shadowMats.get(key);
+  if (hit) return hit;
+  const m = new THREE.MeshBasicMaterial({
+    color: skyLit ? 0x000000 : 0x000000,
+    transparent: true,
+    opacity: q,
+    depthWrite: false,
+    // polygonOffset pushes the quad very slightly away from the camera so it wins the depth test
+    // against the block face it lies on without being clipped by it.
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+    fog: true,
+  });
+  shadowMats.set(key, m);
+  return m;
+}
+
+/** Find the y of the first solid surface at or below `y`, for the shadow to sit on. */
+function groundBelow(getBlock: (x: number, y: number, z: number) => number, x: number, y: number, z: number): number | null {
+  const bx = Math.floor(x), bz = Math.floor(z);
+  for (let by = Math.floor(y); by > Math.floor(y) - 24 && by > 0; by--) {
+    const id = getBlock(bx, by, bz);
+    if (id !== 0 && BLOCKS[id]?.solid) return by + 1;
+  }
+  return null;
+}
+
 // ------------------------------------------------------------ base entity
 let nextId = 1;
 export abstract class Entity {
@@ -422,8 +494,15 @@ export abstract class Entity {
   dead = false;
   removed = false;
   age = 0;
+  /** the ground-hugging ellipse under this entity; see blobShadowMaterial */
+  shadow: THREE.Mesh;
   constructor(x: number, y: number, z: number, w: number, h: number) {
     this.body = makeBody(x, y, z, w, h);
+    this.shadow = new THREE.Mesh(SHADOW_GEO, blobShadowMaterial(0.32, true));
+    this.shadow.rotation.x = -Math.PI / 2;
+    this.shadow.renderOrder = 1;
+    // Deliberately NOT added to `obj`: `obj` is yawed and squash-scaled every frame by the walk
+    // cycle, which would spin and pulse the ellipse. The owner adds it to the scene instead.
   }
   abstract update(dt: number, ctx: EntityContext, near: boolean): void;
   get x() { return this.body.x; }
@@ -431,6 +510,30 @@ export abstract class Entity {
   get z() { return this.body.z; }
   distTo(x: number, y: number, z: number): number { return Math.hypot(this.body.x - x, this.body.y - y, this.body.z - z); }
   syncObj(): void { this.obj.position.set(this.body.x, this.body.y, this.body.z); this.obj.rotation.y = this.yaw; }
+
+  /**
+   * Place and size the blob shadow. Called from syncObj so every entity gets it for free, including
+   * ones added later that know nothing about shadows.
+   *
+   * The shadow is a *sibling of the model in world space* rather than a child of the turning group,
+   * so it must undo the parent's yaw -- otherwise a mob turning on the spot spins its own shadow.
+   */
+  updateShadow(getBlock: (x: number, y: number, z: number) => number): void {
+    const gy = groundBelow(getBlock, this.body.x, this.body.y + 0.2, this.body.z);
+    if (gy === null) { this.shadow.visible = false; return; }
+    const drop = this.body.y - gy;
+    // Nothing further than a few blocks from the ground casts a legible shadow; fading it out
+    // rather than popping it at a threshold is what stops flying mobs flickering.
+    const fade = Math.max(0, 1 - drop / 6);
+    if (fade <= 0.02) { this.shadow.visible = false; return; }
+    this.shadow.visible = true;
+    const w = Math.max(0.28, this.body.w * 2.1);
+    const shrink = 1 - Math.min(0.45, drop * 0.06);
+    // World space: the ellipse lies flat on the block top directly beneath the entity.
+    this.shadow.scale.set(w * shrink, w * shrink, 1);
+    this.shadow.position.set(this.body.x, gy + 0.012, this.body.z);
+    this.shadow.material = blobShadowMaterial(0.34 * fade, true);
+  }
 }
 
 // ------------------------------------------------------------ mobs
@@ -741,6 +844,9 @@ export class Mob extends Entity {
     if (this.parts.body && this.def.type !== 'shadow_flyer') this.parts.body.rotation.x = -this.lunge * 0.35;
     if (this.parts.head && this.lunge > 0) this.parts.head.rotation.x = Math.min(this.parts.head.rotation.x, -this.lunge * 0.3);
     this.syncObj();
+    // The terrain's shadows are baked into the mesh, so an entity needs its own or it floats.
+    if (near) this.updateShadow((x, y, z) => ctx.world.getBlock(x, y, z));
+    else this.shadow.visible = false;
   }
   fallDistance = 0;
 
@@ -1524,6 +1630,9 @@ export class EntityManager {
   add(e: Entity): void {
     this.entities.push(e);
     this.group.add(e.obj);
+    // The blob shadow lives beside the model rather than inside it, because the model group is
+    // yawed and squash-scaled by the walk cycle and would drag the ellipse with it.
+    this.group.add(e.shadow);
     e.syncObj();
   }
 
@@ -1554,12 +1663,14 @@ export class EntityManager {
       const near = d < 64 && ctx.world.isLoaded(e.x, e.z);
       e.update(Math.min(dt, 0.05), ctx, near);
       e.obj.visible = dx < rd && dz < rd;
+      // Culling the model must cull its shadow too, or the ellipse is left behind on the ground.
+      if (!e.obj.visible) e.shadow.visible = false;
       if (e instanceof Mob && e.def.hostile && !e.persistent && d > 90) e.removed = true;
       if (e.y < -10) e.removed = true;
     }
     for (let i = this.entities.length - 1; i >= 0; i--) {
       const e = this.entities[i];
-      if (e.removed) { this.group.remove(e.obj); this.entities.splice(i, 1); if (e === this.boss) { this.boss = null; ctx.onBossUpdate(null); } }
+      if (e.removed) { this.group.remove(e.obj); this.group.remove(e.shadow); this.entities.splice(i, 1); if (e === this.boss) { this.boss = null; ctx.onBossUpdate(null); } }
     }
     // natural spawning (hostiles any time it is dark enough; animals restock by day)
     this.spawnTimer -= dt;
@@ -1708,7 +1819,7 @@ export class EntityManager {
   }
 
   clear(): void {
-    for (const e of this.entities) this.group.remove(e.obj);
+    for (const e of this.entities) { this.group.remove(e.obj); this.group.remove(e.shadow); }
     this.entities = [];
     this.boss = null;
   }
