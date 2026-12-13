@@ -154,8 +154,12 @@ parts.push(`
   background-size: 176px 166px;
   image-rendering: pixelated;
   border: 0;
+  border-radius: 0;
+  outline: 0;
   color: #3f3f3f;
-  box-shadow: 0 0 0 var(--px) rgba(0, 0, 0, 0.85);
+  /* The generated texture carries its own 1px outline and bevel; any CSS box-shadow or border here
+     would draw a second frame on top of it. */
+  box-shadow: none;
 }
 .mc-panel,
 .recipe-book,
