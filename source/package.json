@@ -53,7 +53,8 @@
     "test:art": "esbuild tests/art.test.ts --bundle --platform=node --format=esm --outfile=dist/art.test.mjs --log-level=warning --external:three && node dist/art.test.mjs",
     "test:painters": "esbuild tests/painters.test.ts --bundle --platform=node --format=esm --outfile=dist/painters.test.mjs --log-level=warning && node dist/painters.test.mjs",
     "test:sunshadow": "esbuild tests/sunshadow.test.ts --bundle --platform=node --format=esm --outfile=dist/sunshadow.test.mjs --log-level=warning && node dist/sunshadow.test.mjs",
-    "build:single": "npm run -s build && node tools/build-single.mjs"
+    "build:single": "npm run -s build && node tools/build-single.mjs",
+    "art:gui": "node tools/gui-build.mjs && node dist/gui.mjs"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.1.11",

@@ -25,6 +25,12 @@ export const ENTITY_MAP: Record<string, string[]> = {
   shadow_flyer: ['phantom', 'phantom/phantom', 'bat/bat', 'enderman/enderman'],
   stone_guardian: ['iron_golem/iron_golem', 'iron_golem', 'warden/warden'],
   void_wyrm: ['enderdragon/dragon', 'ender_dragon/dragon', 'wither/wither', 'enderman/enderman'],
+  // These four are real Minecraft mobs with real vanilla skins, so there is no approximation here:
+  // a loaded entity pack can drop the authentic texture straight onto the matching model.
+  creeper: ['creeper/creeper'],
+  zombie: ['zombie/zombie', 'zombie/husk', 'zombie/drowned'],
+  skeleton: ['skeleton/skeleton', 'skeleton/stray', 'skeleton/wither_skeleton'],
+  spider: ['spider/spider', 'spider/cave_spider'],
 };
 
 /** Which horizontal band of the skin each model region is sampled from (fractions of image height). */

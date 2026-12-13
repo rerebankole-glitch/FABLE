@@ -548,3 +548,122 @@ export const HOOF: FaceArt = art(`
   ....nn..
   ....nn..
 `);
+
+// ---- the four classic hostiles ---------------------------------------------------------------
+//
+// Reference Minecraft's own models, in its pixel units, so the silhouettes read correctly at a
+// distance: a creeper is an 8x12x4 body sitting on four 4x6x4 legs with an 8x8x8 head above it.
+// Those numbers are not stylistic choices -- they are why a creeper looks like a creeper.
+//
+// In these sheets '.' is the box's base tone, '1' is its darkest step and '4' its lightest, so a
+// feature is drawn by moving shade rather than by picking a new colour. That keeps every face
+// recolourable by a resource pack, which a literal RGB value would not.
+//
+// Each sheet is exactly the pixel size of the face it lands on: the box skin crops from the top
+// left, so an 8x8 head face needs an 8-wide, 8-tall sheet.
+
+/** Creeper face: two square sockets and the down-turned mouth -- the most recognisable 8x8 in gaming. */
+export const CREEPER_FACE: FaceArt = art(`
+  ........
+  ........
+  .11..11.
+  .11..11.
+  ...11...
+  ..1111..
+  ..1111..
+  ...11...
+`);
+
+/** Creeper hide: near-flat dark green with a little tonal drift, as the real skin is. */
+export const CREEPER_HIDE: FaceArt = art(`
+  .2..222.
+  2..2..2.
+  ..2..2..
+  2.2..2.2
+  .2.2.2..
+  2..22..2
+  .22..2.2
+  ..2.2..2
+  2.2..2.2
+  .2..2..2
+  22..2.2.
+  .2.2..2.
+`);
+
+/** Zombie face: heavy brow, sunken eyes, a dark open mouth. */
+export const ZOMBIE_FACE: FaceArt = art(`
+  ........
+  ........
+  .111111.
+  .1.11.1.
+  .111111.
+  ...11...
+  ..1111..
+  ........
+`);
+
+/** Skeleton face: two deep sockets and a nasal notch over a jaw of vertical gaps. */
+export const SKELETON_FACE: FaceArt = art(`
+  ........
+  .111111.
+  .11.111.
+  .11.111.
+  ..1111..
+  ..1.1...
+  ..1.1...
+  ..1.1...
+`);
+
+/** Spider face: eight eyes in two rows, the upper four larger -- the reason a spider reads as hostile. */
+export const SPIDER_FACE: FaceArt = art(`
+  ........
+  .11..11.
+  .11..11.
+  ........
+  ..1..1..
+  ........
+`);
+
+/**
+ * Skeleton ribs: horizontal bone bars with dark gaps between them, drawn on an 8x12 body face so the
+ * chest reads as a rib cage rather than a white box. The legs reuse it, which is close enough -- a
+ * real skeleton's legs are two long bones with a joint, and the bars read the same at this size.
+ */
+export const SKELETON_BONES: FaceArt = art(`
+  ........
+  .111111.
+  ........
+  .1.11.1.
+  ........
+  .111111.
+  ........
+  ..1.1...
+  ........
+  ..1.1...
+  ........
+  ..1.1...
+`);
+
+/** Enderman face: two tall glowing eyes and nothing else. The blankness is the whole design. */
+export const ENDERMAN_FACE: FaceArt = art(`
+  ........
+  ........
+  .44..44.
+  .44..44.
+  .44..44.
+  ........
+  ........
+  ........
+`);
+
+/** Slime: a darker inner core read through a flat green body, giving the cube some depth. */
+export const SLIME_BODY: FaceArt = art(`
+  ........
+  ..1111..
+  .111111.
+  .111111.
+  .111111.
+  .111111.
+  ..1111..
+  ........
+`);

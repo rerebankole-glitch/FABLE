@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./ui/assets/font.css";
+@import "./ui/gui-textures.css";
 
 /* ------------------------------------------------------------------ base
    Visual language: flat retro pixel GUI — 2px "pixels" everywhere,
