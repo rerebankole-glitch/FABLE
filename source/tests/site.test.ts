@@ -10,7 +10,7 @@
  * assets exist, the downloadable single-file build is present, and every version string agrees.
  * They run against the repository root, i.e. exactly what GitHub Pages serves.
  */
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { GAME_VERSION } from '../src/game/core/brand';
 
@@ -40,6 +40,7 @@ console.log('=== service worker precaches only files that exist');
   const gameAssets = list('GAME_ASSETS');
   ok(siteAssets.length > 0, 'site asset list is not empty');
   ok(gameAssets.length > 0, 'game asset list is not empty');
+  ok(gameAssets.some((a) => a.endsWith('game/assets/atlas.png')), 'service worker precaches the baked block atlas');
 
   for (const url of [...siteAssets, ...gameAssets]) {
     const p = url.replace(/^\.\//, '');
@@ -73,6 +74,16 @@ console.log('=== service worker precaches only files that exist');
   }
 }
 
+console.log('=== baked block atlas ships in every layout');
+{
+  ok(existsSync(at('source/public/assets/atlas.png')), 'source atlas exists');
+  ok(existsSync(at('game/assets/atlas.png')), 'site game atlas exists');
+  if (existsSync(at('game/assets/atlas.png'))) {
+    const size = statSync(at('game/assets/atlas.png')).size;
+    ok(size > 40_000 && size < 600 * 1024, `site atlas is ${(size / 1024).toFixed(0)} KB (precache-friendly)`);
+  }
+}
+
 console.log('=== downloadable single-file build');
 {
   ok(existsSync(at('game/fable.html')), 'game/fable.html exists');
@@ -81,6 +92,7 @@ console.log('=== downloadable single-file build');
     ok(html.includes('<script type="module">'), 'single-file build keeps module semantics');
     ok(html.length > 1_000_000, `single-file build is self-contained (${(html.length / 1024 / 1024).toFixed(2)} MB)`);
     ok(!/(?:src|href)="\.?\/?assets\//.test(html), 'single-file build does not reference ./assets/');
+    ok(html.includes('window.__FABLE_ATLAS__'), 'single-file build embeds the baked block atlas');
   }
   const landing = read('index.html');
   ok(/href="game\/fable\.html"/.test(landing), 'landing page links to the single-file download');

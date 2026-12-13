@@ -656,7 +656,11 @@ function drawArt(ctx: CanvasRenderingContext2D, art: string[], colors: Record<st
     M: colors.M || '#c0c0c0', m: colors.m || tone(colors.M || '#c0c0c0', 0.72), L: colors.L || tone(colors.M || '#c0c0c0', 1.35),
     N: colors.N || tone(colors.M || '#c0c0c0', 0.5), G: colors.G || tone(colors.M || '#c0c0c0', 1.8), w: colors.w || tone(colors.H || '#8a6a3a', 1.35),
     H: colors.H || '#8a6a3a', h: colors.h || '#5a4020',
-    o: colors.o || tone(colors.M || main, 0.22),
+    // A single near-black rim across the whole set is what makes the reference sheet read as one
+    // family; a per-material rim (brown on wood, cyan on crystal) made each icon look like it came
+    // from a different pack.
+    o: colors.o || '#191310',
+    S: colors.S || '#ffffff',
   };
   const off = Math.floor((16 - art.length) / 2);
   // An authored 'o' is the rim. Auto-expanding around it turned every 1px handle into a 3px
@@ -688,6 +692,23 @@ function drawArt(ctx: CanvasRenderingContext2D, art: string[], colors: Record<st
         if (snap[y + dy]?.[x + dx]) { touch = true; break; }
       }
       if (touch) g[y][x] = 'o';
+    }
+  }
+  // Tier stud: a 2x2 gem set into the middle of the metal head. `S` is only supplied by the tool
+  // tiers, so armour and food never get one. The centroid keeps the stud on the blade for every
+  // tool silhouette without per-art coordinates.
+  if (colors.S) {
+    let sx = 0, sy = 0, n = 0;
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const ch = g[y][x];
+      if (ch === 'M' || ch === 'm' || ch === 'L') { sx += x; sy += y; n++; }
+    }
+    if (n >= 6) {
+      const cx = Math.round(sx / n), cy = Math.round(sy / n);
+      for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+        const x = cx + dx, y = cy + dy;
+        if (x < 16 && y < 16 && g[y][x] && g[y][x] !== 'o') g[y][x] = 'S';
+      }
     }
   }
   // Paint each pixel, merging horizontal runs of the same colour into one fillRect.

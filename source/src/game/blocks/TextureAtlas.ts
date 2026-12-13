@@ -822,6 +822,82 @@ export class TextureAtlas {
   }
 
   /**
+   * Replace every tile with the baked image atlas shipped at `public/assets/atlas.png`.
+   *
+   * The PNG is written in WebGL row order (bottom-up) so it can be uploaded as-is by a texture with
+   * `flipY = false`; splitting it back into the per-tile buffers therefore uses the same N-1-py flip
+   * the baker used. Once loaded, the baked pixels ARE the built-in art: `originals` is cleared so a
+   * later resource pack resets to the image atlas, not to the painted fallback.
+   */
+  async loadImageAtlas(url: string, signal?: AbortSignal): Promise<boolean> {
+    const res = await fetch(url, { signal });
+    if (!res.ok) throw new Error(`texture atlas ${res.status} ${res.statusText}`);
+    const blob = await res.blob();
+    let drawable: ImageBitmap | HTMLImageElement | null = null;
+    let isBitmap = false;
+    let objectUrl: string | null = null;
+    if (typeof createImageBitmap === 'function') {
+      try {
+        drawable = await createImageBitmap(blob);
+        isBitmap = true;
+      } catch {
+        drawable = null; // older Safari can expose createImageBitmap but fail on PNG blobs
+      }
+    }
+    if (!drawable) {
+      const img = new Image();
+      objectUrl = URL.createObjectURL(blob);
+      img.src = objectUrl;
+      await img.decode();
+      drawable = img;
+    }
+    const dw = drawable.width, dh = drawable.height;
+    if (dw !== this.width || dh !== this.height) {
+      if (isBitmap) (drawable as ImageBitmap).close();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      throw new Error(`texture atlas is ${dw}x${dh}, expected ${this.width}x${this.height}`);
+    }
+    const cv = document.createElement('canvas');
+    cv.width = this.width;
+    cv.height = this.height;
+    const ctx = cv.getContext('2d', { willReadFrequently: true })!;
+    ctx.drawImage(drawable, 0, 0);
+    if (isBitmap) (drawable as ImageBitmap).close();
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+
+    this.applyAtlasImageData(ctx.getImageData(0, 0, this.width, this.height).data);
+    return true;
+  }
+
+  /**
+   * Replace every tile from a full-atlas RGBA buffer laid out exactly like `data` (WebGL row order,
+   * bottom-up). The browser loader and the offline world renderer both go through here, so the
+   * software preview cannot drift from what the GPU samples.
+   */
+  applyAtlasImageData(src: Uint8ClampedArray): void {
+    if (src.length !== this.data.length) {
+      throw new Error(`atlas buffer is ${src.length} bytes, expected ${this.data.length}`);
+    }
+    this.data.set(src);
+    this.originals.clear();
+    TILE_NAMES.forEach((_name, t) => {
+      const tile = this.tiles[t];
+      const col = t % ATLAS_COLS, row = Math.floor(t / ATLAS_COLS);
+      let r = 0, g = 0, b = 0, n = 0;
+      for (let py = 0; py < N; py++) for (let px = 0; px < N; px++) {
+        const si = ((row * N + (N - 1 - py)) * this.width + col * N + px) * 4;
+        const di = (py * N + px) * 4;
+        tile[di] = src[si]; tile[di + 1] = src[si + 1]; tile[di + 2] = src[si + 2]; tile[di + 3] = src[si + 3];
+        if (src[si + 3]) { r += src[si]; g += src[si + 1]; b += src[si + 2]; n++; }
+      }
+      this.avg[t * 3] = n ? r / n / 255 : 0;
+      this.avg[t * 3 + 1] = n ? g / n / 255 : 0;
+      this.avg[t * 3 + 2] = n ? b / n / 255 : 0;
+    });
+    this.texture.needsUpdate = true;
+  }
+
+  /**
    * Resource-pack support: replace the painted pixels of the given tiles with pack art (already
    * downsampled to 16x16 and tinted where the source is a grayscale Minecraft texture). Icons,
    * held blocks and the world mesh all read from these arrays, so one write updates everything.

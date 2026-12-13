@@ -1,11 +1,11 @@
 # FABLE 5.3
 
 An original voxel sandbox adventure that runs entirely in the browser — procedurally generated
-world, procedurally painted block textures, procedural audio, no third-party game assets.
+world, a block atlas baked from public-domain pixel art and FABLE's own painters, procedural audio.
 
 **Play it:** https://rerebankole-glitch.github.io/FABLE/
 
-FABLE is its own game with its own art, but it is deliberately shaped like the classic voxel
+FABLE is its own game with its own world and art direction, but it is deliberately shaped like the classic voxel
 sandbox it grew out of: the same 16-block textures, the same survival loop, the same feel. Where
 this file mentions Minecraft it is as a **reference to measure against**, not a claim of
 relationship. FABLE is not affiliated with Mojang or Microsoft.
@@ -19,7 +19,7 @@ relationship. FABLE is not affiliated with Mojang or Microsoft.
 | **Engine** | TypeScript + three.js + React, bundled with Vite |
 | **World** | Infinite procedural terrain, 20 biomes, caves, ravines, rivers, structures |
 | **Content** | 187 blocks, 265 items, 168 recipes |
-| **Art** | Every block texture painted procedurally at runtime — no image files |
+| **Art** | Terrain/plant tiles baked from CC0 pixel art into one atlas; furniture, items and effects painted or drawn for the project |
 | **Audio** | Synthesised effects plus a bundled original soundtrack |
 | **Saves** | IndexedDB, with migration and recovery |
 | **Offline** | Installable PWA with a service-worker cache |
@@ -95,18 +95,21 @@ source/reference/       measurements and art references (see below)
 
 ## The art pipeline
 
-Block textures are **painted procedurally at startup**, not loaded from PNGs. Two painters exist
-and only one of them is live for terrain:
+Terrain and plant tiles are real 16×16 pixel art from two **CC0 1.0** packs by
+ARoachIFoundOnMyPillow (`source/assets/textures/cc0/`). `npm run art:atlas` bakes them into the
+single 512×512 atlas the renderer samples (`source/public/assets/atlas.png`): nearest-neighbour ×2
+upscale, neutral greyscale + alpha-128 tint flags for grass/leaves/plants, ores composed over the
+stone tile, missing tiles filled from the procedural painters.
 
-- `blocks/painters.ts` — paints 51 tiles, including every terrain material. **This is the live one.**
-- `blocks/TextureAtlas.ts` — paints the remaining 130 (furniture, plants, sprites, the 16-colour
-  families).
+The rest of the atlas — furniture, wool, mobs, sprites and the 16-colour families — is still painted
+by `blocks/painters.ts` and `blocks/TextureAtlas.ts`. At runtime the baked PNG replaces the painted
+pixels; if it cannot be fetched, the painted atlas is complete and the game falls back to it.
 
-`paintTile()` in `painters.ts` is consulted first; anything it declines falls through. If a terrain
-texture does not change when you edit it, you are editing the wrong file.
+Tiles are **32×32** (`TILE_PX`) because the atlas cells stayed 32px when the 16px art was scaled ×2.
+Anything that samples a tile must use `TILE_PX` for both the coordinate scale and the row stride —
+hardcoding 16 silently shows the top-left quarter.
 
-Tiles are **32×32** (`TILE_PX`), not 16. Anything that samples a tile must use `TILE_PX` for both
-the coordinate scale and the row stride — hardcoding 16 silently shows the top-left quarter.
+Provenance and licence details are in `THIRD_PARTY_NOTICES.md`.
 
 ## Measuring instead of guessing
 
@@ -120,6 +123,7 @@ Tools worth knowing:
 ```bash
 cd source
 npx esbuild tools/tile-sheet.ts --bundle --platform=node --format=esm --outfile=dist/t.mjs --external:three
+npm run art:atlas                    # rebake the CC0 image atlas after changing the tile map
 node dist/t.mjs                      # magnified contact sheet of the real generated tiles
 npx esbuild tools/render-world.ts --bundle --platform=node --format=esm --outfile=dist/rw.mjs
 node dist/rw.mjs out.png 1337 day    # software raycast of the real world, no GPU
@@ -149,5 +153,6 @@ files are removed automatically because the whole directory is replaced.
 
 ## Credits
 
-Original code, art and soundtrack. Minecraft is a trademark of Mojang Synergies AB; FABLE is an
-independent work that references it only as a measuring stick.
+Original code, remaining art and soundtrack. Terrain/plant tiles include CC0 art by
+ARoachIFoundOnMyPillow (see `THIRD_PARTY_NOTICES.md`). Minecraft is a trademark of Mojang
+Synergies AB; FABLE is an independent work that references it only as a measuring stick.

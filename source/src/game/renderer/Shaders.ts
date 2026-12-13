@@ -103,11 +103,17 @@ float blockTone() {
 
 void main() {
   // Greedy quads carry a uv that runs 0..N across N merged blocks; wrap it back into this quad's
-  // atlas cell so the texture repeats per block instead of stretching. The atlas is NearestFilter
-  // with no mipmaps, so a plain sample is correct here and needs no derivative extension.
-  // Half-texel inset keeps the wrap from bleeding into the neighbouring atlas cell.
+  // atlas cell so the texture repeats per block instead of stretching.
+  //
+  // The sample coordinate uses fract(), which JUMPS at every block seam. The GPU picks a mip level
+  // from implicit derivatives, so sampling with texture2D(fract(...)) made those seams read as a
+  // huge derivative and snapped the whole surface to a tiny mip: blocks blurred, shimmered and
+  // strobed as the camera moved. Pass EXPLICIT derivatives of the continuous (un-fracted) atlas uv
+  // instead; it only jumps at real quad boundaries, where the surface is coplanar anyway.
   vec2 cell = clamp(fract(vUv), uTexelInset, 1.0 - uTexelInset);
-  vec4 tex = texture2D(uAtlas, vTile.xy + cell * vTile.zw);
+  vec2 atlasUv = vTile.xy + cell * vTile.zw;
+  vec2 contUv = vTile.xy + vUv * vTile.zw;
+  vec4 tex = textureGrad(uAtlas, atlasUv, dFdx(contUv), dFdy(contUv));
   if (uWater == 0 && tex.a < 0.5) discard;
   float sky = vLight.x * min(1.0, uDaylight + uBrightness * 0.15);
   float blockL = vLight.y;
@@ -134,7 +140,14 @@ void main() {
   // designed as perceptual (display-space) factors, so they are applied with gamma 2.2 to keep that contrast.
   // +/-5% block-to-block brightness, signed around 1 so the average stays exactly as authored
   float tone = 1.0 + (blockTone() - 0.5) * 0.10;
-  vec3 col = tex.rgb * pow(max(vColor * light * shade * tone, 0.0), vec3(2.2));
+  // The atlas alpha byte doubles as a tint flag: 128 means "multiply this pixel by the biome
+  // colour", 255 means "leave the authored colour alone", 0 is a cut-out. Without the mask the
+  // whole face is tinted, so the dirt half of a grass block's side turned green. Near-opaque pixels
+  // are excluded rather than exactly-255 ones, so mip blending along cut-out edges stays tinted
+  // instead of flickering between tinted and untinted.
+  float tintFlag = 1.0 - step(0.96, tex.a);
+  vec3 tintMul = mix(vec3(1.0), vColor, tintFlag);
+  vec3 col = tex.rgb * pow(max(tintMul * light * shade * tone, 0.0), vec3(2.2));
   float alpha = tex.a;
   if (uWater == 1) {
     float fres = 0.55 + 0.35 * sin(vWorldPos.x * 0.5 + vWorldPos.z * 0.35 + uTime * 0.7) * 0.2;

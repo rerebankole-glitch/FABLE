@@ -339,16 +339,19 @@ export function CreditsScreen() {
         <div className="credits-scroll">
           <h2>{GAME_NAME}</h2>
           <p>A voxel sandbox that runs entirely in your browser.</p>
-          <p className="muted">An original open-source voxel game. Every texture, sound, font and model is generated or drawn for this project.</p>
+          <p className="muted">An original open-source voxel game. Every texture, sound, font and model is made for this project or drawn from public-domain CC0 art (credited below).</p>
           <h3>Engine</h3>
           <p>TypeScript · three.js · React · Vite</p>
-          <p>Procedural textures, sounds, terrain, structures and items — no external assets.</p>
+          <p>Procedural sounds, terrain, structures and items, plus terrain art baked from CC0 pixel-art packs.</p>
           <h3>World</h3>
           <p>Simplex-noise continents, rivers, 20 biomes, caves, ores, villages, temples, towers, shipwrecks and dungeons.</p>
           <p>{DIMENSIONS.overworld.name} above, {DIMENSIONS.void.name} beyond the portal. Beware the Wyrm.</p>
           <h3>Controls</h3>
           <p>WASD move · Space jump · Ctrl sprint (or double-tap W) · Shift sneak · E inventory · Q drop · T chat · F3 debug · Esc pause</p>
           <p>Double-tap Space to fly in Creative.</p>
+          <h3>Art</h3>
+          <p>Terrain and plant tiles: the 16×16 Block Texture Set and 16*16 Block Textures by <b>ARoachIFoundOnMyPillow</b>, released under CC0 1.0 (public domain). Baked into FABLE's atlas with thanks.</p>
+          <p>All remaining textures, item icons, mobs, UI and models are generated or drawn for this project.</p>
           <h3>Typeface</h3>
           <p>Fable Pixel, an original 8-px pixel font made for this game (SIL Open Font License 1.1).</p>
           <h3>Thanks for playing!</h3>

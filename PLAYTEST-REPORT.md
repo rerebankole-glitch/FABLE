@@ -789,3 +789,28 @@ movement, block edit, chat, ping/pong, leave, reconnect with edit replay, `/save
 **Still open, unchanged:** fluid flow simulation, properly shaped/rotatable stairs and slabs,
 measured browser/mobile frame time, and a real-browser desktop/touch pass. Those are feature and
 device-verification work, not release defects.
+
+---
+
+## 2026-12-13 — image tile atlas and seam fix
+
+- **Shimmer/strobe root cause:** the chunk shader sampled the atlas at `fract(vUv)`. `fract()` jumps at
+  every block seam, so the implicit derivatives saw a huge jump and the GPU selected a tiny mip level;
+  the whole surface blurred and shimmered as the camera moved. The fragment stage now computes
+  `textureGrad(uAtlas, atlasUv, dFdx(contUv), dFdy(contUv))` from a continuous uv, so mip selection is
+  stable across seams. Mipmaps and 4x anisotropy stay on.
+- **Terrain art is now real pixel art:** 58 CC0 1.0 tiles by ARoachIFoundOnMyPillow are baked into the
+  512×512 atlas (`npm run art:atlas`), with nearest ×2 scaling, neutral alpha-128 tint flags for
+  grass/leaves/plants and ores composed over the stone tile. The
+  procedural painters remain the fallback and still draw furniture, wool, mobs and UI.
+- **Tint mask:** the shader now applies the biome colour only to alpha-128 pixels, so the dirt half of
+  a grass block stays brown instead of being tinted green. `drawTile` already used the same flag.
+- **Preview bug found while checking the art:** `tools/render-world.ts` read `def.top`/`def.all`, which
+  do not exist, so every surface sampled tile 0 (stone). The preview now reads `BlockDef.tiles`
+  (`[top, bottom, +z, -z, +x, -x]`) and applies the same per-pixel tint mask as the shader.
+- **Gates:** typecheck 0, lint 0, `npm test` 35 suites / 4812 passed / 0 failed, `test:site` 63/63,
+  playtest exit 0, `publish:pages` exit 0. The single-file build embeds the atlas as a data URI and
+  the service worker precaches `game/assets/atlas.png`.
+- **Still no browser here:** ShaderMaterial is emitted as GLSL 300 es, where `textureGrad`/`dFdx` are
+  core functions, and the code path is guarded by tests, but the final look still needs a real-browser
+  desktop/touch pass.

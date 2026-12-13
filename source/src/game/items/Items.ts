@@ -86,7 +86,7 @@ mat('lumen_shard', 'Lumen Shard', 'dust', { A: '#f6e27a', B: '#c0a030', C: '#fff
 mat('flint', 'Flint', 'lump', { A: '#3a3a3a', B: '#202020', C: '#5a5a5a' });
 mat('string', 'String', 'string', { A: '#e8e8e8', B: '#b0b0b0' });
 mat('feather', 'Feather', 'feather', { A: '#f4f4f4', B: '#c0c0c0', C: '#8a8a8a' });
-mat('leather', 'Leather', 'leather', { A: '#a8623a', B: '#7a4424' });
+mat('leather', 'Leather', 'leather', { A: '#a8623a', B: '#5c2e16' });
 mat('clay_ball', 'Clay Ball', 'ball', { A: '#9ea4b0', B: '#6e7480' });
 mat('brick', 'Brick', 'ingot', { A: '#9a4a3a', B: '#6a2a20', C: '#c07060' });
 mat('snowball', 'Snowball', 'ball', { A: '#f4f8ff', B: '#c0d0e0' }, { maxStack: 16 });
@@ -147,10 +147,10 @@ interface Tier { name: string; label: string; tier: number; speed: number; dmg: 
 const TIERS: Tier[] = [
   { name: 'wood', label: 'Wooden', tier: 1, speed: 2, dmg: 0, dur: 59, colors: { M: '#b08a50', m: '#7a5a30' } },
   { name: 'stone', label: 'Stone', tier: 2, speed: 4, dmg: 1, dur: 131, colors: { M: '#8a8a8a', m: '#5a5a5a' } },
-  { name: 'copper', label: 'Copper', tier: 2, speed: 5, dmg: 1, dur: 190, colors: { M: '#d88a55', m: '#a0603a' } },
-  { name: 'iron', label: 'Iron', tier: 3, speed: 6, dmg: 2, dur: 250, colors: { M: '#d8d8d8', m: '#8a8a8a' } },
-  { name: 'gold', label: 'Golden', tier: 2, speed: 12, dmg: 0, dur: 32, colors: { M: '#f6d64a', m: '#b89a20' } },
-  { name: 'crystal', label: 'Crystal', tier: 4, speed: 8, dmg: 3, dur: 950, colors: { M: '#5fe8e0', m: '#2aa8a0' } },
+  { name: 'copper', label: 'Copper', tier: 2, speed: 5, dmg: 1, dur: 190, colors: { M: '#d88a55', m: '#a0603a', S: '#ffe2b8' } },
+  { name: 'iron', label: 'Iron', tier: 3, speed: 6, dmg: 2, dur: 250, colors: { M: '#d8d8d8', m: '#8a8a8a', S: '#cfefff' } },
+  { name: 'gold', label: 'Golden', tier: 2, speed: 12, dmg: 0, dur: 32, colors: { M: '#f6d64a', m: '#b89a20', S: '#ff6a4a' } },
+  { name: 'crystal', label: 'Crystal', tier: 4, speed: 8, dmg: 3, dur: 950, colors: { M: '#5fe8e0', m: '#2aa8a0', S: '#ffffff' } },
 ];
 const TOOL_BASE: Record<string, number> = { sword: 4, axe: 3, pickaxe: 2, shovel: 1.5, hoe: 1 };
 for (const t of TIERS) {
@@ -194,10 +194,10 @@ add({ id: 'shield', name: 'Shield', type: 'shield', maxStack: 1, icon: { art: 's
 
 interface ArmorTier { name: string; label: string; def: number[]; dur: number; colors: Record<string, string> }
 const ARMOR_TIERS: ArmorTier[] = [
-  { name: 'leather', label: 'Leather', def: [1, 3, 2, 1], dur: 80, colors: { A: '#a8623a', B: '#7a4424' } },
-  { name: 'iron', label: 'Iron', def: [2, 6, 5, 2], dur: 240, colors: { A: '#d8d8d8', B: '#8a8a8a' } },
-  { name: 'gold', label: 'Golden', def: [2, 5, 3, 1], dur: 110, colors: { A: '#f6d64a', B: '#b89a20' } },
-  { name: 'crystal', label: 'Crystal', def: [3, 8, 6, 3], dur: 520, colors: { A: '#5fe8e0', B: '#2aa8a0' } },
+  { name: 'leather', label: 'Leather', def: [1, 3, 2, 1], dur: 80, colors: { A: '#a8623a', B: '#5c2e16' } },
+  { name: 'iron', label: 'Iron', def: [2, 6, 5, 2], dur: 240, colors: { A: '#d8d8d8', B: '#6a6a6a' } },
+  { name: 'gold', label: 'Golden', def: [2, 5, 3, 1], dur: 110, colors: { A: '#f6d64a', B: '#8a6a10' } },
+  { name: 'crystal', label: 'Crystal', def: [3, 8, 6, 3], dur: 520, colors: { A: '#5fe8e0', B: '#167a7a' } },
 ];
 const ARMOR_SLOTS = ['helmet', 'chestplate', 'leggings', 'boots'];
 for (const a of ARMOR_TIERS) {
