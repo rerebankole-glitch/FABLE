@@ -1198,7 +1198,7 @@ export class Game {
       // per-tool swing character: the held item's tool kind picks the swing shape (vanilla for
       // everything that is not one of the five tools); mining re-chops use a shorter amplitude
       const heldKind = held && itemDef(held.id)?.tool?.kind || '';
-      const style = TOOL_SWING[heldKind] ?? VANILLA_SWING;
+      const style = (held?.id === 'mace' ? TOOL_SWING.mace : TOOL_SWING[heldKind]) ?? VANILLA_SWING;
       // --- 1. pose the arm with the vanilla chain
       this.buildHandChain(sp, side, this.handEquip);
       const amv = this.mvChain;
@@ -1753,6 +1753,12 @@ export class Game {
       if (p.hasEffect('strength')) dmg += 3;
       const crit = !p.body.onGround && p.body.vy < 0 && !p.body.inWater && !p.flying;
       if (crit) dmg *= 1.5;
+      // The mace's whole identity: a blow landed out of a fall carries the fall with it. Vanilla
+      // grants up to eight points for a long drop and cancels the landing damage, which is what
+      // makes a tower dive a real tactic rather than a trade. `fallDistance` is the same counter
+      // Player.update uses for fall damage, so the two always agree.
+      const smash = held?.id === 'mace' && p.fallDistance > 1.2 && !p.body.onGround;
+      if (smash) dmg += Math.min(9, (p.fallDistance - 1.2) * 2.25);
       if (p.mode === 'creative' && !tool) dmg = 4;
       if (m.def.trader && this.player.mode === 'survival') { /* keepers can be hurt too */ }
       // the entity must still be in reach and in line of sight at the moment of the swing
@@ -1763,10 +1769,13 @@ export class Game {
       const sprintHit = p.sprinting && p.body.onGround && !crit;
       const knock = (held?.ench?.knockback ? 1.6 : 1) + (sprintHit ? 0.55 : 0);
       m.damage(dmg, p.body.x, p.body.z, true, this.entityCtx, knock);
+      // Only a CONNECTED smash spends the fall. Resetting before the reach check let a whiffed
+      // swing at the edge of range eat both the bonus and the player's landing damage.
+      if (smash) p.fallDistance = 0;
       if (sprintHit) this.sprintLatched = false;
       this.handKick = 1; // viewmodel digs into the connected hit
       audio.play(crit ? 'crit' : 'hit', { pos: [m.x, m.y + 1, m.z] });
-      if (crit) this.particles.hit(m.x, m.y + 1, m.z, true);
+      if (crit || smash) this.particles.hit(m.x, m.y + 1, m.z, true);
       // The swing arc and the shove puff fire on every hit, not just crits: a hit with no direction
       // reads as subtracting a number, which is the single biggest way combat feels weightless.
       const toTarget = Math.atan2(m.x - p.body.x, m.z - p.body.z);
@@ -1774,8 +1783,8 @@ export class Game {
       this.particles.knockbackDust(m.x, m.y, m.z, m.x - p.body.x, m.z - p.body.z);
       this.damagePopups.push({ x: m.x, y: m.y + m.body.h + 0.3, z: m.z, text: (crit ? '*' : '') + (Math.round(dmg * 10) / 10), t: 0 });
       if (held && tool) this.damageItem(held, tool.kind === 'sword' ? 1 : 2);
-      this.attackCooldown = tool?.kind === 'sword' ? 0.55 : tool?.kind === 'axe' ? 0.9 : 0.45;
-      if (settings.value.cameraShake) this.camShake = Math.max(this.camShake, crit ? 0.12 : 0.05);
+      this.attackCooldown = held?.id === 'mace' ? 1.0 : tool?.kind === 'sword' ? 0.55 : tool?.kind === 'axe' ? 0.9 : 0.45;
+      if (settings.value.cameraShake) this.camShake = Math.max(this.camShake, smash ? 0.2 : crit ? 0.12 : 0.05);
       p.exhaustion += 0.1;
     } else {
       audio.play('swing', { volume: 0.3 });
@@ -3067,6 +3076,8 @@ function pixelSkin(color: number): THREE.CanvasTexture {
  */
 const TOOL_SWING: Record<string, { ry: number; rz: number; rx: number; px: number; py: number; pz: number }> = {
   sword: { ry: -8, rz: -36, rx: -64, px: 0, py: 0, pz: -0.22 },
+  // Mace: an overhead drop rather than a slash. The long, straight arc is what sells the weight.
+  mace: { ry: -6, rz: -16, rx: -96, px: 0, py: -0.16, pz: -0.12 },
   pickaxe: { ry: -10, rz: -12, rx: -106, px: 0, py: -0.2, pz: 0 },
   axe: { ry: -12, rz: -30, rx: -98, px: 0, py: -0.12, pz: -0.1 },
   shovel: { ry: 12, rz: -8, rx: -96, px: 0, py: -0.14, pz: 0 },
@@ -3163,6 +3174,9 @@ const HELD_POSES: Record<string, HeldPose> = {
   hoe:      { t: { x: 0,     y: 0.22,  z: 0.13  }, r: { x: 6 * D2R,   y: -142 * D2R, z: 14 * D2R }, s: 1.44 },
   // Sword: blade up and rolled toward vertical, the classic ready stance.
   sword:    { t: { x: -0.02, y: 0.30,  z: 0.11  }, r: { x: 0,   y: -128 * D2R, z: 42 * D2R }, s: 1.40 },
+  // Mace: the heavy head is carried a little lower and further out, so the mass reads before
+  // the swing starts. The extra roll turns the side studs toward the camera.
+  mace:     { t: { x: -0.01, y: 0.26,  z: 0.11  }, r: { x: -3 * D2R, y: -132 * D2R, z: 34 * D2R }, s: 1.38 },
   // Bow: angled across the view so the stave reads, not the string edge.
   bow:      { t: { x: 0,     y: 0.24,  z: 0.12  }, r: { x: 0,   y: -118 * D2R, z: 10 * D2R }, s: 1.42 },
   // Torch and other upright held things: gripped near-vertical so the flame sits above the fist.
@@ -3198,6 +3212,7 @@ export function heldPoseFor(id: string | null, isBlock: boolean): HeldPose {
   if (!def) return HELD_POSES.default;
   if (def.food) return HELD_POSES.food;
   if (def.type === 'bow') return HELD_POSES.bow;
+  if (id === 'mace') return HELD_POSES.mace;
   const kind = def.tool?.kind;
   if (kind && HELD_POSES[kind]) return HELD_POSES[kind];
   return HELD_POSES.default;

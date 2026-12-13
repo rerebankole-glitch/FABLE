@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { itemPixels, ICON_PX, itemArtSize } from './Icons';
+import { maceGeometry, invalidateMaceModel } from './MaceModel';
 
 /**
  * Shared voxel-extruded item model.
@@ -21,11 +22,18 @@ const geoCache = new Map<string, THREE.BufferGeometry>();
 export function invalidateItemModels(): void {
   for (const g of geoCache.values()) g.dispose();
   geoCache.clear();
+  invalidateMaceModel();
 }
 
 export function itemModelGeometry(id: string): THREE.BufferGeometry {
   const cached = geoCache.get(id);
   if (cached) return cached;
+  // The mace is the one item whose head cannot survive being extruded edge-on; see MaceModel.
+  if (id === 'mace') {
+    const geo = maceGeometry();
+    geoCache.set(id, geo);
+    return geo;
+  }
   const img = itemPixels(id);
   // Extrude at the art's NATIVE resolution, not the (2x upscaled) icon canvas: sampling the icon
   // at every 2nd pixel keeps one voxel per painted pixel, so edges stay crisp and the mesh is a
@@ -37,7 +45,9 @@ export function itemModelGeometry(id: string): THREE.BufferGeometry {
   // yaw), so the SIDE faces are a large part of what the player actually sees. A flat 1/16 plate
   // reads as a paper cut-out at that angle, so the plate is a little chunkier here -- enough to
   // read as a forged object, not so much that it stops looking like pixel art.
-  const depth = 2 / 16;
+  // The mace is the one weapon whose head has to read as a solid lump rather than a plate; the
+  // extra half-voxel of depth is what gives the held model a silhouette from the side.
+  const depth = id === 'mace' ? 3 / 16 : 2 / 16;
   const d = img.data;
   // Only fully-there pixels become voxels: icon anti-aliasing must not grow a fringe of half
   // transparent cubes around the model (that fringe is what made held tools look furry).

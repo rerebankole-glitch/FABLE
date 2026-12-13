@@ -130,6 +130,11 @@ shaped('mending_stone', 1, ['III', 'SSS', 'SSS'], { I: 'iron_ingot', S: 'stone_b
 // core, a lumen shard in the pommel.
 shaped('ancient_blade', 1, [' C ', 'CLC', ' V '], { C: 'sky_crystal', L: 'lumen_shard', V: 'voidstone' });
 
+// The Mace: an iron head around a voidstone core, on a plain wooden haft. It is deliberately
+// cheaper than the Ancient Blade and more expensive than a sword -- the entry fee is the weight,
+// not the rarity.
+shaped('mace', 1, ['III', 'IVI', ' S '], { I: 'iron_ingot', V: 'voidstone', S: 'stick' });
+
 shapeless('wheat_seeds', 1, ['wheat']);
 shapeless('melon_slice', 4, ['melon']);
 shaped('melon', 1, ['MMM', 'MMM', 'MMM'], { M: 'melon_slice' });

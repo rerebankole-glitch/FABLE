@@ -4,8 +4,11 @@
 // burying, wrong scale, a runaway triangle count, a tilt that lies flat -- are all measurable, so
 // they are pinned here.
 import { bladeGeometry, bladeMesh, BLADE_HEIGHT, BLADE_GRIP_HEIGHT, BLADE_SINK } from '../src/game/items/BladeModel';
+import { maceGeometry } from '../src/game/items/MaceModel';
+import { itemModelGeometry } from '../src/game/items/ItemModel';
 import { ITEMS } from '../src/game/items/Items';
 import { RECIPES } from '../src/game/crafting/Recipes';
+import { LOOT_TABLES, enchantsFor } from '../src/game/structures/Loot';
 
 let pass = 0, fail = 0;
 const ok = (c: boolean, m: string): void => { if (c) pass++; else { fail++; console.error('FAIL: ' + m); } };
@@ -132,6 +135,52 @@ const ok = (c: boolean, m: string): void => { if (c) pass++; else { fail++; cons
   ok(!Array.isArray(a.material) && a.material.type === 'MeshLambertMaterial', 'the world blade takes scene lighting');
   ok(!Array.isArray(b.material) && b.material.type === 'MeshBasicMaterial', 'the held blade uses the unlit hand material');
   ok((a.material as { vertexColors: boolean }).vertexColors === true, 'materials use the baked vertex colours');
+}
+
+// ---- the Mace: a real 3D head, not an extruded plate ------------------------------------------
+{
+  const g = maceGeometry();
+  g.computeBoundingBox();
+  const bb = g.boundingBox!;
+  const w = bb.max.x - bb.min.x, h = bb.max.y - bb.min.y, d = bb.max.z - bb.min.z;
+  ok(g.getAttribute('position').count > 0, 'the mace has geometry');
+  ok(g.getAttribute('color').count === g.getAttribute('position').count, 'every mace vertex has a colour');
+  ok(g.getIndex() !== null, 'mace geometry is indexed');
+  ok(w > 0.6 && w < 0.9, `mace head is broad, ${(w * 16).toFixed(1)} voxels`);
+  ok(h > 0.85 && h <= 1.001, `mace fills the item frame vertically, ${(h * 16).toFixed(1)} voxels`);
+  ok(d > 0.3, `mace has real depth, ${(d * 16).toFixed(1)} voxels`);
+  ok(g.getIndex()!.count / 3 < 400, 'mace mesh stays cheap to draw');
+  ok(maceGeometry() === g, 'mace geometry is cached');
+  ok(itemModelGeometry('mace') === g, 'the held/dropped item path uses the mace model');
+}
+
+// ---- the Mace: a real heavy weapon, obtainable, and enchantable ------------------------------
+{
+  const def = ITEMS.get('mace');
+  ok(!!def, 'mace is a real item');
+  ok(def!.type === 'tool' && def!.tool?.kind === 'sword', 'mace uses the melee tool path');
+  ok((def!.tool?.damage ?? 0) > 6, `mace hits harder than an iron sword, ${def!.tool?.damage} damage`);
+  ok((def!.tool?.durability ?? 0) > 500, 'mace is durable');
+  ok(def!.maxStack === 1, 'mace does not stack');
+  ok(!!def!.desc && /fall/i.test(def!.desc), 'mace describes its fall smash');
+
+  const recipe = RECIPES.find((r) => r.result.id === 'mace');
+  ok(!!recipe, 'there is a recipe for the mace');
+  for (const ing of Object.values(recipe!.key ?? {})) {
+    ok(ing.startsWith('tag:') || ITEMS.has(ing), `mace recipe ingredient '${ing}' is a real item`);
+  }
+
+  const ench = enchantsFor('mace');
+  ok(ench.includes('sharpness'), 'mace can take Sharpness');
+  ok(ench.includes('knockback'), 'mace can take Knockback');
+  ok(!ench.includes('fortune'), 'mace cannot take Fortune');
+
+  const tables = Object.entries(LOOT_TABLES).filter(([, rows]) => rows.some((r) => r.id === 'mace'));
+  ok(tables.length > 0, 'mace appears in at least one loot table');
+  for (const [name, rows] of tables) {
+    const row = rows.find((r) => r.id === 'mace')!;
+    ok(row.min === 1 && row.max === 1, `${name}: mace rolls one at a time`);
+  }
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

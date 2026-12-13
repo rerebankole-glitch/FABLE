@@ -6,8 +6,8 @@ interface LootEntry { id: string; min: number; max: number; weight: number; ench
 
 /** Enchantments known to the game, with the item kinds they apply to and their max level. */
 export const ENCHANTMENTS: Record<string, { name: string; max: number; applies: (id: string) => boolean; desc: string }> = {
-  sharpness: { name: 'Sharpness', max: 3, applies: (id) => id.endsWith('_sword') || id.endsWith('_axe'), desc: '+1.25 damage per level' },
-  knockback: { name: 'Knockback', max: 1, applies: (id) => id.endsWith('_sword'), desc: 'Hits push enemies further' },
+  sharpness: { name: 'Sharpness', max: 3, applies: (id) => id.endsWith('_sword') || id.endsWith('_axe') || id === 'mace', desc: '+1.25 damage per level' },
+  knockback: { name: 'Knockback', max: 1, applies: (id) => id.endsWith('_sword') || id === 'mace', desc: 'Hits push enemies further' },
   swiftness: { name: 'Swiftness', max: 3, applies: (id) => /_(pickaxe|axe|shovel|hoe)$/.test(id), desc: 'Mine much faster' },
   fortune: { name: 'Fortune', max: 3, applies: (id) => id.endsWith('_pickaxe'), desc: 'More drops from ores' },
   endurance: { name: 'Endurance', max: 3, applies: () => true, desc: 'Chance to not use durability' },
@@ -28,7 +28,7 @@ export const LOOT_TABLES: Record<string, LootEntry[]> = {
     { id: 'ember_dust', min: 1, max: 3, weight: 6 }, { id: 'iron_sword', min: 1, max: 1, weight: 4, ench: true }, { id: 'iron_pickaxe', min: 1, max: 1, weight: 3, ench: true },
     { id: 'honey_apple', min: 1, max: 1, weight: 2 }, { id: 'sky_crystal', min: 1, max: 2, weight: 2 }, { id: 'arrow', min: 4, max: 12, weight: 6 },
     { id: 'torch', min: 3, max: 8, weight: 8 }, { id: 'lumen_shard', min: 1, max: 3, weight: 4 }, { id: 'spider_silk', min: 1, max: 3, weight: 5 },
-    { id: 'ancient_blade', min: 1, max: 1, weight: 1, ench: true },
+    { id: 'ancient_blade', min: 1, max: 1, weight: 1, ench: true }, { id: 'mace', min: 1, max: 1, weight: 1, ench: true },
   ],
   village: [
     { id: 'bread', min: 1, max: 4, weight: 15 }, { id: 'apple', min: 1, max: 3, weight: 10 }, { id: 'wheat', min: 2, max: 6, weight: 10 }, { id: 'carrot', min: 2, max: 5, weight: 8 },
@@ -54,7 +54,7 @@ export const LOOT_TABLES: Record<string, LootEntry[]> = {
   tower: [
     { id: 'arrow', min: 8, max: 24, weight: 12 }, { id: 'bow', min: 1, max: 1, weight: 6, ench: true }, { id: 'iron_ingot', min: 2, max: 5, weight: 10 }, { id: 'ember_dust', min: 2, max: 5, weight: 8 },
     { id: 'iron_chestplate', min: 1, max: 1, weight: 3, ench: true }, { id: 'iron_leggings', min: 1, max: 1, weight: 3 }, { id: 'sky_crystal', min: 1, max: 2, weight: 3 }, { id: 'cooked_beef', min: 2, max: 5, weight: 8 },
-    { id: 'lantern', min: 1, max: 2, weight: 5 }, { id: 'gold_ingot', min: 1, max: 4, weight: 6 },
+    { id: 'lantern', min: 1, max: 2, weight: 5 }, { id: 'gold_ingot', min: 1, max: 4, weight: 6 }, { id: 'mace', min: 1, max: 1, weight: 1, ench: true },
   ],
   void: [
     { id: 'void_essence', min: 2, max: 6, weight: 15 }, { id: 'sky_crystal', min: 1, max: 4, weight: 6 }, { id: 'shadow_wing', min: 1, max: 3, weight: 8 }, { id: 'honey_apple', min: 1, max: 2, weight: 4 },

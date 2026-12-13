@@ -168,6 +168,38 @@ Sources: [Title Screen (wiki)](https://minecraft.wiki/w/Title_Screen),
 - The animated logo (bloom, sweep, motes) was deliberately kept: it is FABLE's own mark, not a copy
   of the static vanilla logo, and removing it would be a regression rather than a closer match.
 
+## 6. Weapons and the mace
+
+![FABLE weapon icons](art/weapons.png)
+
+**What the reference does**
+
+- Tools and weapons are 16x16 sprites with a one-pixel dark rim, a flat palette of two or three
+  tones per material, and a silhouette that is instantly readable at inventory size: the sword is a
+  diagonal blade with a prominent crossguard and pommel, the axe is a haft with an asymmetric head
+  and a beard, the pickaxe is a wide arched head, the bow is a wooden arc with a taut string, and
+  the shield is a wooden kite with a metal rim and boss.
+- The mace (1.21) is the exception: it is a **3D item model** rather than a flat sprite, because a
+  heavy head does not survive being extruded edge-on.
+
+Sources: [Axe (wiki)](https://minecraft.wiki/w/Axe), [Sword (wiki)](https://minecraft.wiki/w/Sword),
+[Mace (wiki)](https://minecraft.wiki/w/Mace).
+
+**What changed**
+
+- Sword, axe, pickaxe, shovel, hoe, bow and shield sprites were re-authored at 16x16 with the same
+  palette keys and a one-pixel rim. The old sword was a one-pixel diagonal line; it now has a
+  three-pixel blade, a stepped crossguard and a pommel. The axe is a flat-topped asymmetric head
+  with a beard instead of a round blob. The bow's string now meets both tips. The shield gained a
+  metal rim around the wood face.
+- The Mace is a new item: seven damage, one-second swing, 600 durability, crafted from five iron
+  ingots around a voidstone core and a stick, and found rarely in dungeon and tower loot. It uses a
+  dedicated `MaceModel.ts` — a real box-built head with a gold band and four studs — instead of the
+  icon extruder, and has its own held pose and overhead swing. Landing a hit while falling adds up
+  to nine damage and cancels the landing damage, so a tower dive is a real tactic.
+- All of the above are original pixels/boxes. Nothing is sampled from Minecraft's item textures;
+  the wiki links are references for proportions and part order only.
+
 ## Deliberately not done
 
 - No Minecraft-derived textures, audio, logo, panorama images or splash lines were imported. The CC0

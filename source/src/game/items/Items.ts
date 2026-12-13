@@ -180,9 +180,20 @@ mat('skiff', 'Skiff', 'skiff', { A: '#a8763f', B: '#7a5228', C: '#5a4630' }, { m
 // slow and heavy, so it is a trophy rather than a strict upgrade.
 add({
   id: 'ancient_blade', name: 'Ancient Blade', type: 'tool', maxStack: 1,
-  icon: { art: 'sword', colors: { M: '#6e6e78', m: '#2a2a30', L: '#9a9aa6', G: '#1c1c1f', H: '#6e5230', h: '#453320', w: '#1c1c1f' } },
+  icon: { art: 'sword', colors: { M: '#6e6e78', m: '#2a2a30', L: '#9a9aa6', G: '#9a9aa6', H: '#6e5230', h: '#453320', w: '#1c1c1f' } },
   tool: { kind: 'sword', tier: 4, speed: 4, damage: 9, durability: 1200 },
   desc: 'Use it on the ground to drive it in.',
+});
+
+// ---- The Mace -------------------------------------------------------------------------------
+// A slow, heavy head rather than a blade. Vanilla's mace is defined by its weight: a long wind-up
+// and a smash that scales with the height you fall from. The stats here keep that shape -- more
+// damage than an iron sword, a much slower swing, and durability in greatsword territory.
+add({
+  id: 'mace', name: 'Mace', type: 'tool', maxStack: 1,
+  icon: { art: 'mace', colors: { M: '#4c4c57', m: '#26262d', G: '#7e7e8c', C: '#c9963a', H: '#6e5230', h: '#453320' } },
+  tool: { kind: 'sword', tier: 3, speed: 3, damage: 7, durability: 600 },
+  desc: 'A heavy head. Falling onto a target adds to the blow.',
 });
 
 add({ id: 'bow', name: 'Bow', type: 'bow', maxStack: 1, icon: { art: 'bow', colors: { A: '#8a6a3a', B: '#e8e8e8' } }, tool: { kind: 'none', tier: 0, speed: 1, damage: 1, durability: 384 } });

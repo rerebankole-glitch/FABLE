@@ -47,7 +47,7 @@ const proj = (v: THREE.Vector3): [number, number] => {
 // ---- every category resolves to a pose
 const CASES: [string, string | null, boolean][] = [
   ['pickaxe', 'iron_pickaxe', false], ['axe', 'iron_axe', false], ['shovel', 'iron_shovel', false],
-  ['hoe', 'iron_hoe', false], ['sword', 'iron_sword', false], ['bow', 'bow', false],
+  ['hoe', 'iron_hoe', false], ['sword', 'iron_sword', false], ['mace', 'mace', false], ['bow', 'bow', false],
   ['food', 'apple', false], ['block', 'cobblestone', true], ['torch', 'torch', true],
   ['default', 'stick', false],
 ];
@@ -60,9 +60,9 @@ for (const [label, id, isBlock] of CASES) {
 
 // ---- the tool poses must actually DIFFER from one another (the brief's explicit requirement)
 const sig = (p: HeldPose) => [p.t.x, p.t.y, p.t.z, p.r.x, p.r.y, p.r.z, p.s].map((n) => n.toFixed(4)).join('|');
-const tools = ['pickaxe', 'axe', 'shovel', 'hoe', 'sword'];
+const tools = ['pickaxe', 'axe', 'shovel', 'hoe', 'sword', 'mace'];
 const toolSigs = new Set(tools.map((t) => sig(seen.get(t)!)));
-ok('the five tool poses are all distinct', toolSigs.size === tools.length, `${toolSigs.size}/${tools.length} unique`);
+ok('the six tool/weapon poses are all distinct', toolSigs.size === tools.length, `${toolSigs.size}/${tools.length} unique`);
 ok('food differs from tools', sig(seen.get('food')!) !== sig(seen.get('sword')!));
 ok('torch differs from the generic block pose', sig(seen.get('torch')!) !== sig(seen.get('block')!));
 ok('blocks differ from flat items', sig(seen.get('block')!) !== sig(seen.get('default')!));
