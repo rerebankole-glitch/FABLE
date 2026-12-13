@@ -61,9 +61,10 @@ export function MainMenu() {
         </div>
         <div className="menu-footer">
           <span>{VERSION}</span>
-          {/* The one-file download lives in Options -> Interface now; the title footer keeps the
-              version on the left and the build note on the right, as vanilla does. */}
-          <span>{fullscreenSupported() ? 'F11 fullscreen. Runs entirely in your browser.' : 'Runs entirely in your browser.'}</span>
+          {/* Vanilla puts the version bottom-left and the copyright bottom-right. The one-file
+              download lives in Options -> Interface; the F11 hint moved to the fullscreen button's
+              title so the footer can keep that shape. */}
+          <span>© 2026 FABLE · Not an official Minecraft product.</span>
         </div>
       </div>
     </div>

@@ -74,6 +74,28 @@ console.log('=== service worker precaches only files that exist');
   }
 }
 
+console.log('=== soundtrack manifest matches the shipped files');
+{
+  const manifestPath = 'game/music/manifest.json';
+  ok(existsSync(at(manifestPath)), `${manifestPath} exists`);
+  ok(existsSync(at('source/public/music/manifest.json')), 'source manifest exists');
+  let tracks: string[] = [];
+  if (existsSync(at(manifestPath))) {
+    try {
+      const list: unknown = JSON.parse(read(manifestPath));
+      ok(Array.isArray(list), 'manifest is a JSON array');
+      if (Array.isArray(list)) tracks = list.filter((n): n is string => typeof n === 'string');
+    } catch { ok(false, 'manifest is valid JSON'); }
+  }
+  ok(tracks.length > 0, `manifest lists the installed tracks (${tracks.length})`);
+  for (const name of tracks) {
+    ok(existsSync(at(`game/music/${name}.mp3`)), `manifest track is deployed: ${name}.mp3`);
+  }
+  if (existsSync(at('source/public/music/manifest.json')) && existsSync(at(manifestPath))) {
+    ok(read('source/public/music/manifest.json').trim() === read(manifestPath).trim(), 'source and deployed manifests agree');
+  }
+}
+
 console.log('=== baked block atlas ships in every layout');
 {
   ok(existsSync(at('source/public/assets/atlas.png')), 'source atlas exists');

@@ -171,6 +171,13 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
 
 /* main menu */
 .main-menu { position: relative; justify-content: flex-start; padding-top: min(6vh, 40px); }
+/* A faint vignette, like the darkened panorama behind vanilla's menu. It never touches the world
+   render itself - the backdrop still pans at full brightness under the logo. */
+.main-menu::before {
+  content: ""; position: absolute; inset: -12% -8%; pointer-events: none; z-index: 0;
+  background: radial-gradient(ellipse at 50% 44%, rgba(0, 0, 0, 0) 34%, rgba(0, 0, 0, 0.16) 68%, rgba(0, 0, 0, 0.34) 100%);
+}
+.main-menu > * { z-index: 1; } /* flex items: keeps the footer absolute and above the vignette */
 .logo-wrap { position: relative; margin: min(2vh, 14px) 0 min(3vh, 24px); text-align: center; display: flex; flex-direction: column; align-items: center; }
 .logo { display: block; width: min(440px, 80vw, 60vh); height: auto; image-rendering: pixelated; }
 /* living logo: layered shadow / bloom / light sweep / motes around the static mark */
@@ -196,11 +203,14 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
 @media (prefers-reduced-motion: reduce) { .logo-live *, .logo-live .logo { animation: none !important; } }
 .reduced-flashing .logo-live .logo-sweep, .reduced-flashing .logo-live .logo-mote { animation: none !important; opacity: 0; }
 .logo-sub { margin-top: 2px; font-size: clamp(14px, 2.2vw, 20px); letter-spacing: 1px; color: #dcdcdc; text-shadow: var(--text-shadow-dark); }
+/* Vanilla splash: 30px yellow text rotated 0.4 rad (~23 deg), black drop shadow, pulsing at 2 Hz. */
 .splash {
-  position: absolute; right: -8%; bottom: 34%; transform: rotate(-20deg); transform-origin: center; color: #ffff00; font-size: clamp(14px, 2.4vw, 24px);
-  animation: splash 0.5s ease-in-out infinite alternate; text-shadow: var(--px) var(--px) 0 #3f3f00; white-space: nowrap; pointer-events: none; z-index: 6;
+  position: absolute; right: -8%; bottom: 34%; transform: rotate(-23deg); transform-origin: center; color: #fefe3f; font-size: clamp(14px, 2.4vw, 24px);
+  animation: splash 0.25s ease-in-out infinite alternate; text-shadow: 2px 2px 0 #000, 4px 4px 0 rgba(0, 0, 0, 0.35); white-space: nowrap; pointer-events: none; z-index: 6;
 }
-@keyframes splash { from { transform: rotate(-20deg) scale(1); } to { transform: rotate(-20deg) scale(1.1); } }
+@keyframes splash { from { transform: rotate(-23deg) scale(1); } to { transform: rotate(-23deg) scale(1.1); } }
+@media (prefers-reduced-motion: reduce) { .splash { animation: none; } }
+.reduced-flashing .splash { animation: none !important; }
 /* narrow portrait screens: keep the splash inside the logo instead of clipping off-screen */
 @media (max-width: 700px) {
   .splash { right: 0; font-size: clamp(12px, 3vw, 16px); max-width: 82vw; overflow: hidden; }

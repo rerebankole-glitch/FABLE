@@ -267,6 +267,7 @@ export class Game {
     await new Promise((r) => setTimeout(r, 0));
     setStage('Starting audio', 0.03);
     audio.init();
+    audio.stopMenuMusic(); // the title theme ends at the loading screen, like vanilla
     if (save) {
       this.dayTime = save.time; this.day = save.day; this.weather = save.weather; this.playTime = save.playTime ?? 0;
       const ed = save.edits;
@@ -502,7 +503,8 @@ export class Game {
   stop(): void {
     this.running = false;
     this.unsubMods();
-    audio.stopMusic(); // repository tracks are per-session: silence them when leaving a world
+    audio.stopMenuMusic(); // the title-screen scheduler must not resume behind a live world
+    audio.stopMusic(); // tracks are per-session: silence them when leaving a world
     cancelAnimationFrame(this.raf);
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('pagehide', this.onPageHide);
@@ -789,6 +791,9 @@ export class Game {
     const sunUp = !dimDef.sky ? 0 : Math.max(0, Math.min(1, (this.env.sunDir.y + 0.05) / 0.25)) * (1 - this.env.weatherIntensity * 0.85);
     const wind = this.env.weatherIntensity * (this.weather.type === 'storm' ? 1 : 0.5);
     this.world.setLighting(dimDef.ambient ?? this.env.daylight, this.env.fogColor, settings.value.fog ? near : far * 4, settings.value.fog ? far : far * 5, this.env.sunTint, this.env.sunDir, sunUp, wind);
+    // Cloud shadows: a permanent light layer even on a clear day, heavier as weather rolls in.
+    // Dimensions without a sky (the cave/void) get none, so their baked darkness stays intact.
+    this.world.setCloudShade(dimDef.sky ? 0.35 + this.env.weatherIntensity * 0.65 : 0);
     this.scene.background = null;
     // entities
     this.entityCtx.daylight = dimDef.ambient ?? this.env.daylight;
@@ -866,7 +871,7 @@ export class Game {
     // "Motion Effects" (accessibility) disables the sprint FOV zoom, bow zoom and portal/water distortions
     const motion = settings.value.motionEffects;
     // "Optics Zoom" client mod: hold C to zoom in (smoothed by the fovCurrent lerp below)
-    const targetFov = settings.value.fov * (settings.value.sprintFov && !motion && p.sprinting ? 1.12 : 1) * (motion && this.bowCharge > 0.3 ? 0.85 : 1) * (this.zoomHeld && modOn('optics_zoom') ? 0.6 : 1);
+    const targetFov = settings.value.fov * (settings.value.sprintFov && !motion && p.sprinting ? 1.15 : 1) * (motion && this.bowCharge > 0.3 ? 0.85 : 1) * (this.zoomHeld && modOn('optics_zoom') ? 0.6 : 1);
     this.fovCurrent += (targetFov - this.fovCurrent) * Math.min(1, dt * 10);
     if (Math.abs(this.camera.fov - this.fovCurrent) > 0.01) { this.camera.fov = this.fovCurrent; this.camera.updateProjectionMatrix(); }
     this.updateHand(dt);
@@ -1752,7 +1757,13 @@ export class Game {
       if (m.def.trader && this.player.mode === 'survival') { /* keepers can be hurt too */ }
       // the entity must still be in reach and in line of sight at the moment of the swing
       if (m.dead || m.distTo(p.body.x, p.eyeY, p.body.z) > this.entityReach() + m.body.w + 0.5) { audio.play('swing', { volume: 0.3 }); this.attackCooldown = 0.25; return; }
-      m.damage(dmg, p.body.x, p.body.z, true, this.entityCtx, held?.ench?.knockback ? 1.6 : 1);
+      // Sprint attacks shove harder, like vanilla's sprint-knockback. The bonus is a knockback
+      // multiplier, not extra damage; sprinting also cancels the double-tap latch so the next hit
+      // needs a fresh sprint (holding Ctrl still re-arms it, as in Java).
+      const sprintHit = p.sprinting && p.body.onGround && !crit;
+      const knock = (held?.ench?.knockback ? 1.6 : 1) + (sprintHit ? 0.55 : 0);
+      m.damage(dmg, p.body.x, p.body.z, true, this.entityCtx, knock);
+      if (sprintHit) this.sprintLatched = false;
       this.handKick = 1; // viewmodel digs into the connected hit
       audio.play(crit ? 'crit' : 'hit', { pos: [m.x, m.y + 1, m.z] });
       if (crit) this.particles.hit(m.x, m.y + 1, m.z, true);
@@ -2469,6 +2480,10 @@ export class Game {
     if (id === B.AIR) return;
     if (p.body.inWater) { audio.play('swim', { volume: 0.4 }); return; }
     audio.play('step.' + blockDef(id).sound, { volume: p.sneaking ? 0.15 : 0.45 });
+    if (p.sprinting && p.body.onGround) {
+      const [dx, , dz] = p.lookDir();
+      this.particles.sprintDust(p.body.x - dx * 0.28, p.body.y, p.body.z - dz * 0.28, id);
+    }
   }
 
   // ------------------------------------------------------------------ containers / crafting UI hooks

@@ -22,16 +22,24 @@ export class AudioEngine {
   private musicPlaying = false;
   private musicEndsAt = 0;
   private nextMusic = 420 + Math.random() * 480; // first track lands 7-15 min in, like the reference
-  // File-backed soundtrack: the deployed game ships music/*.mp3 next to index.html.
-  // Tracks play back-to-back (with a gap, like Minecraft) and the generative pieces
-  // in playMusicPiece() remain as the fallback whenever files are unavailable.
-  private static TRACKS = ['FABLE', 'FABLE (1)', 'FABLE (2)', 'Driftwood Valleys', 'Driftwood Valleys (1)'];
+  // File-backed soundtrack: `music/manifest.json` lists the mp3s shipped next to the page (the
+  // deployed game has five in game/music). The old hard-coded list lived in code, so a build without
+  // the folder spent eight seconds requesting five 404s before falling back; a manifest makes
+  // "soundtrack installed / not installed" a readable state instead of a guess.
   private static FILE_VOLUME = 0.5; // mastered tracks are louder than the generative pads
+  private tracks: string[] = [];
   private fileEl: HTMLAudioElement | null = null;
   private fileReady = false;
   private fileFailAt = 0;
   private fileDead = false; // a file attempt failed: use generative pieces for the rest of this session
   private trackI = -1;
+  // Title-screen music. Vanilla starts a random menu track 1-30 s after the menu appears, keeps it
+  // playing across the other menu screens, and stops it when a world starts loading.
+  private menuMode = false;
+  // Every oscillator belonging to the current generative piece. Without this, stopping the music
+  // only flipped a flag: the already-scheduled notes kept sounding for another minute, so a menu
+  // theme bled into the world or a cave drone followed you back to the title screen.
+  private pieceNodes: OscillatorNode[] = [];
   private caveTimer = 10;
   private windPhase = 0;
   private duckLevel = 1;
@@ -75,6 +83,25 @@ export class AudioEngine {
     this.reverb.connect(rg); rg.connect(this.buses.music);
     this.applyVolumes();
     this.enabled = true;
+    void this.loadTrackManifest();
+    // The first gesture may be the very click that starts the menu timer: reset the wait so the
+    // piece lands a second or two later instead of after the pre-gesture countdown.
+    if (this.menuMode && !this.musicPlaying) {
+      this.musicTimer = 0;
+      this.nextMusic = 0.8 + Math.random() * 2.2;
+    }
+  }
+
+  /** Read `music/manifest.json`; missing/empty is a valid answer, not an error. */
+  private async loadTrackManifest(): Promise<void> {
+    try {
+      const url = new URL('music/manifest.json', document.baseURI).href;
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) return;
+      const list: unknown = await res.json();
+      if (!Array.isArray(list)) return;
+      this.tracks = list.filter((n): n is string => typeof n === 'string' && !!n.trim());
+    } catch { /* no soundtrack installed */ }
   }
 
   applyVolumes(): void {
@@ -457,11 +484,75 @@ export class AudioEngine {
   /** Stop whatever is playing (called when leaving a world / quitting to the title). */
   stopMusic(): void {
     if (this.fileEl) { try { this.fileEl.pause(); } catch { /* ignore */ } this.fileEl = null; }
+    this.stopPieceNodes();
     this.fileReady = false;
     this.musicPlaying = false;
     this.musicTimer = 0;
     this.nextMusic = 420 + Math.random() * 480;
     this.trackI = -1;
+  }
+
+  // ------------------------------------------------------------------ title-screen music
+
+  /**
+   * Enter menu mode and schedule the first menu piece 1-3 s from now (vanilla waits 1-30 s).
+   * Safe to call on every menu transition: it never restarts a piece that is already playing.
+   */
+  startMenuMusic(): void {
+    this.menuMode = true;
+    if (this.musicPlaying) return;
+    if (!this.ctx) {
+      // No gesture yet: the App-level unlock listener creates the context, and init() resets the wait.
+      this.musicTimer = 0;
+      this.nextMusic = 1 + Math.random() * 3;
+      return;
+    }
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+    this.musicTimer = 0;
+    this.nextMusic = 1 + Math.random() * 3;
+  }
+
+  /** Leave menu mode (a world is starting). Never touches an in-game track if no menu was active. */
+  stopMenuMusic(): void {
+    if (!this.menuMode) return;
+    this.menuMode = false;
+    if (this.fileEl) { try { this.fileEl.pause(); } catch { /* ignore */ } this.fileEl = null; }
+    this.stopPieceNodes();
+    this.fileReady = false;
+    this.musicPlaying = false;
+    this.musicTimer = 0;
+    // Hand the scheduler back to the in-game cadence: a world must never start its first track on
+    // the menu's 1-3 s timer.
+    this.nextMusic = 420 + Math.random() * 480;
+  }
+
+  /**
+   * Menu clock. The menu has no Game.update() loop, so App drives this on a coarse interval.
+   * Only the generative soundtrack runs here: menu pieces are long and unhurried, and a gap of
+   * 35-85 s keeps the title screen quiet enough that the panorama still feels like a place.
+   */
+  menuTick(dt: number): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.enabled || !this.menuMode || ctx.state === 'suspended') return;
+    if (this.musicPlaying) {
+      if (!this.fileEl && ctx.currentTime >= this.musicEndsAt) {
+        this.musicPlaying = false;
+        this.musicTimer = 0;
+        this.nextMusic = 35 + Math.random() * 50;
+      }
+      return;
+    }
+    this.musicTimer += dt;
+    if (this.musicTimer > this.nextMusic) {
+      this.musicTimer = 0;
+      this.playMusicPiece(true);
+    }
+  }
+
+  /** Silence and release every oscillator scheduled by the current generative piece. */
+  private stopPieceNodes(): void {
+    for (const o of this.pieceNodes) { try { o.stop(); } catch { /* already stopped */ } }
+    this.pieceNodes.length = 0;
   }
 
   /** Start the next piece: repository track when files work, otherwise a generative piece. */
@@ -473,11 +564,12 @@ export class AudioEngine {
   /** Create an <audio> element for the next repository track (returns false when unsupported). */
   private prepareFileTrack(): boolean {
     const ctx = this.ctx!;
+    if (!this.tracks.length) return false;
     let url: string;
     try {
-      this.trackI = (this.trackI + 1) % AudioEngine.TRACKS.length;
+      this.trackI = (this.trackI + 1) % this.tracks.length;
       // Relative to the page, so it works wherever the game is deployed next to its music/ folder.
-      url = new URL('music/' + encodeURIComponent(AudioEngine.TRACKS[this.trackI]) + '.mp3', document.baseURI).href;
+      url = new URL('music/' + encodeURIComponent(this.tracks[this.trackI]) + '.mp3', document.baseURI).href;
     } catch { this.fileDead = true; return false; }
     let el: HTMLAudioElement;
     try { el = new Audio(url); } catch { this.fileDead = true; return false; }
@@ -511,51 +603,115 @@ export class AudioEngine {
     return true;
   }
 
-  private playMusicPiece(): void {
+  /**
+   * A piano-ish voice: a fast-struck fundamental with a few quiet harmonics and a long exponential
+   * tail, sent mostly to the reverb. C418's pieces are built from exactly this kind of soft, roomy
+   * key sound rather than from sustained sines, which is why the old "melody" read as a pad with a
+   * tune hummed over it.
+   */
+  private piano(t: number, f: number, dur: number, gain: number): void {
     const ctx = this.ctx!;
+    const out = ctx.createGain();
+    const dry = ctx.createGain(); dry.gain.value = 0.45;
+    const wet = ctx.createGain(); wet.gain.value = 1.1;
+    out.connect(dry); dry.connect(this.buses.music);
+    out.connect(wet); wet.connect(this.reverb);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3200; lp.Q.value = 0.4;
+    lp.connect(out);
+    for (const [mult, amp] of [[1, 1], [2, 0.34], [3, 0.13], [4, 0.055]] as const) {
+      const o = ctx.createOscillator();
+      o.type = 'sine';
+      o.frequency.value = f * mult;
+      o.detune.value = (Math.random() - 0.5) * 5;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(gain * amp, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0004, t + dur);
+      o.connect(g); g.connect(lp);
+      o.start(t); o.stop(t + dur + 0.05);
+      this.pieceNodes.push(o);
+    }
+  }
+
+  /** Soft sub-octave root under a chord; felt more than heard. */
+  private bass(t: number, f: number, dur: number, gain: number): void {
+    const ctx = this.ctx!;
+    const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.35);
+    g.gain.exponentialRampToValueAtTime(0.0005, t + dur);
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 240;
+    o.connect(g); g.connect(lp); lp.connect(this.buses.music);
+    o.start(t); o.stop(t + dur + 0.1);
+    this.pieceNodes.push(o);
+  }
+
+  /**
+   * Generative piece. `menu` selects the title-screen variant: slower, longer, major-key and with
+   * more air between notes. Vanilla menu writing (Beginning 2, Moog City 2) is unhurried piano over
+   * a warm pad, so the menu variant leans on those two voices and keeps percussion out entirely.
+   */
+  private playMusicPiece(menu = false): void {
+    const ctx = this.ctx!;
+    this.stopPieceNodes();
     this.musicPlaying = true;
-    const mood = this.mood;
+    const mood = menu ? 'menu' : this.mood;
     const scales: Record<string, number[]> = {
-      day: [0, 2, 4, 7, 9, 12, 14, 16], night: [0, 3, 5, 7, 10, 12, 15, 17], cave: [0, 2, 3, 7, 8, 12, 14, 15], void: [0, 1, 5, 6, 10, 12, 13, 17],
+      menu: [0, 2, 4, 7, 9, 11, 14, 16],
+      day: [0, 2, 4, 7, 9, 12, 14, 16],
+      night: [0, 3, 5, 7, 10, 12, 15, 17],
+      cave: [0, 2, 3, 7, 8, 12, 14, 15],
+      void: [0, 1, 5, 6, 10, 12, 13, 17],
     };
     const scale = scales[mood];
-    const root = mood === 'cave' || mood === 'void' ? 110 : mood === 'night' ? 146.83 : 196;
-    const length = 55 + Math.random() * 40;
+    const root = menu ? 174.61 : mood === 'cave' || mood === 'void' ? 110 : mood === 'night' ? 146.83 : 196;
+    const length = menu ? 100 + Math.random() * 45 : 55 + Math.random() * 40;
     const start = ctx.currentTime + 0.5;
     const bus = this.buses.music;
     const freq = (deg: number, oct = 0) => root * Math.pow(2, (scale[((deg % scale.length) + scale.length) % scale.length] + 12 * (oct + Math.floor(deg / scale.length))) / 12);
-    // pads: chords every ~8s
+    const prog = menu ? [0, 3, 4, 2, 3, 0] : mood === 'night' ? [0, 2, 3, 2] : mood === 'cave' || mood === 'void' ? [0, 0, 2, 0] : [0, 3, 4, 2];
+    // ---- pads: one slow chord per bar, deliberately quieter than the piano
     let tt = start;
+    let bar = 0;
     while (tt < start + length) {
-      const dur = 7 + Math.random() * 4;
-      const deg = Math.floor(Math.random() * 4);
-      [0, 2, 4].forEach((iv, i) => {
+      const dur = menu ? 9 + Math.random() * 4 : 7 + Math.random() * 4;
+      const deg = prog[bar % prog.length];
+      const gain = menu ? 0.030 : mood === 'cave' || mood === 'void' ? 0.040 : 0.034;
+      [0, 2, 4, menu ? 6 : 7].forEach((iv, i) => {
         const o = ctx.createOscillator(); o.type = i === 0 ? 'triangle' : 'sine';
         o.frequency.value = freq(deg + iv, -1) * (1 + (Math.random() - 0.5) * 0.004);
-        const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900;
+        const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = menu ? 760 : 900;
         const g = ctx.createGain();
-        g.gain.setValueAtTime(0, tt); g.gain.linearRampToValueAtTime(0.045, tt + dur * 0.4); g.gain.linearRampToValueAtTime(0, tt + dur);
+        g.gain.setValueAtTime(0, tt);
+        g.gain.linearRampToValueAtTime(gain, tt + dur * 0.42);
+        g.gain.linearRampToValueAtTime(0, tt + dur);
         o.connect(f); f.connect(g); g.connect(bus); g.connect(this.reverb);
         o.start(tt); o.stop(tt + dur + 0.1);
+        this.pieceNodes.push(o);
       });
-      tt += dur * 0.85;
+      // root under the chord, two octaves down
+      if (bar % 2 === 0) this.bass(tt, freq(deg, -2), dur * 0.9, menu ? 0.030 : 0.026);
+      tt += dur * 0.88;
+      bar++;
     }
-    // melody
-    tt = start + 4;
-    let deg = 4;
+    // ---- melody: a walk, never a run. Rests are part of the phrase, not accidents.
+    tt = start + (menu ? 6 : 4);
+    let deg = menu ? 4 : 5;
     while (tt < start + length - 6) {
       const step = Math.floor(Math.random() * 5) - 2;
-      deg = Math.max(0, Math.min(10, deg + step));
-      const dur = [0.8, 1.2, 1.6, 2.4][Math.floor(Math.random() * 4)];
-      if (Math.random() < 0.78) {
-        const o = ctx.createOscillator(); o.type = mood === 'day' ? 'sine' : 'triangle';
-        o.frequency.value = freq(deg, mood === 'cave' ? 0 : 1);
-        const g = ctx.createGain();
-        g.gain.setValueAtTime(0, tt); g.gain.linearRampToValueAtTime(0.08, tt + 0.08); g.gain.exponentialRampToValueAtTime(0.001, tt + dur * 1.4);
-        o.connect(g); g.connect(bus); g.connect(this.reverb);
-        o.start(tt); o.stop(tt + dur * 1.5);
+      deg = Math.max(2, Math.min(10, deg + step));
+      const gap = menu ? [2.6, 3.4, 4.2, 5.2] : [1.3, 1.8, 2.4, 3.1];
+      const dur = gap[Math.floor(Math.random() * gap.length)];
+      if (Math.random() < (menu ? 0.72 : 0.78)) {
+        const oct = mood === 'cave' || mood === 'void' ? 0 : 1;
+        this.piano(tt, freq(deg, oct), dur * (menu ? 1.8 : 1.4), menu ? 0.062 : 0.055);
       }
       tt += dur;
+    }
+    // ---- an occasional high bell, far back in the reverb, to open up the top end
+    for (let b = start + 14; b < start + length - 10; b += 22 + Math.random() * 20) {
+      this.piano(b, freq(deg + 4, 2), 4.5, 0.014);
     }
     this.musicEndsAt = start + length + 2; // checked against ctx.currentTime in update()
   }

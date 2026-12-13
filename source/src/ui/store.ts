@@ -78,6 +78,8 @@ const SPLASHES = [
   'Single-file build!', 'Made with three.js!', 'Punch a tree!', 'Keep digging!', 'Watch out for lava!', 'Runs at night too!',
   'Now with more cubes!', 'Web workers ahoy!', 'Don\'t look down!', 'Textures drawn in code!', 'Free as in freedom!',
   'Worlds saved in IndexedDB!', 'Multiplayer over WebSockets!', 'Twenty biomes deep!', 'Mind the cave crawlers!', 'The keepers remember.',
+  'Also try real life!', 'Now with 100% more voxels!', 'Punch trees, not people!', 'Diamonds are forever!',
+  'Creepers need hugs!', 'As seen in your browser!', 'No install, no launcher!', 'Sleep is optional!',
 ];
 
 const initialHud: HudState = {

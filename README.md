@@ -111,6 +111,10 @@ hardcoding 16 silently shows the top-left quarter.
 
 Provenance and licence details are in `THIRD_PARTY_NOTICES.md`.
 
+`docs/minecraft-feel.md` collects the design research behind the look: 16×16 palette and tiling
+rules, shader-pack lighting order, sprint/attack feel, menu-music timing, and the title-screen
+panorama/splash conventions — with the source for each and the FABLE change it informed.
+
 ## Measuring instead of guessing
 
 `source/reference/mc-video/` records every comparison made against real Minecraft — audio spectral

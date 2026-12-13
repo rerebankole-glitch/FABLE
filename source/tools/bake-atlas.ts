@@ -101,14 +101,20 @@ const MAP: Record<string, Source> = {
   carrot_2: { file: 'blocks-a/plants/crops/carrots_stage4.png' },
 };
 
-/** Ores are composed over the stone tile so their background matches the stone they sit in. */
-const ORES: Record<string, { mask: string; rgb: [number, number, number] }> = {
-  coal_ore: { mask: 'blocks-a/stone_generic_ore_nuggets.png', rgb: [42, 42, 48] },
-  copper_ore: { mask: 'blocks-a/stone_generic_ore_nuggets.png', rgb: [198, 112, 60] },
-  iron_ore: { mask: 'blocks-a/stone_generic_ore_nuggets.png', rgb: [198, 170, 145] },
-  gold_ore: { mask: 'blocks-a/stone_generic_ore_nuggets.png', rgb: [244, 205, 70] },
-  ember_ore: { mask: 'blocks-a/stone_generic_ore_nuggets.png', rgb: [235, 90, 40] },
-  crystal_ore: { mask: 'blocks-a/stone_generic_ore_crystalline.png', rgb: [90, 220, 220] },
+/**
+ * Ores are composed over the stone tile so their background matches the stone they sit in.
+ *
+ * `shift`/`flip` give each ore its own arrangement of the shared CC0 nugget mask. Vanilla gives every
+ * ore a distinct vein pattern; reusing one mask verbatim for six ores made a mixed cave wall read as
+ * coloured copies of the same stamp. The shift wraps, so the tile stays seamless.
+ */
+const ORES: Record<string, { mask: string; rgb: [number, number, number]; shift?: [number, number]; flip?: boolean; glow?: boolean }> = {
+  coal_ore: { mask: 'blocks-a/stone_generic_ore_nuggets.png', rgb: [42, 42, 48], shift: [0, 0] },
+  copper_ore: { mask: 'blocks-a/stone_generic_ore_nuggets.png', rgb: [198, 112, 60], shift: [5, 7], flip: true },
+  iron_ore: { mask: 'blocks-a/stone_generic_ore_nuggets.png', rgb: [198, 170, 145], shift: [11, 3] },
+  gold_ore: { mask: 'blocks-a/stone_generic_ore_nuggets.png', rgb: [244, 205, 70], shift: [3, 12], flip: true },
+  ember_ore: { mask: 'blocks-a/stone_generic_ore_nuggets.png', rgb: [235, 90, 40], shift: [8, 9], glow: true },
+  crystal_ore: { mask: 'blocks-a/stone_generic_ore_crystalline.png', rgb: [90, 220, 220], glow: true },
 };
 
 const N = TILE_PX;
@@ -336,19 +342,51 @@ async function bakeTile(name: string): Promise<Uint8ClampedArray | null> {
   if (ore) {
     const base = await pixels('blocks-b/stone.png');
     const mask = await pixels(ore.mask);
-    for (let i = 0; i < base.length; i += 4) {
+    const [ox, oy] = ore.shift ?? [0, 0];
+    const orePx: boolean[] = new Array(N * N).fill(false);
+    const lumPx: number[] = new Array(N * N).fill(0);
+    // Sample the shared mask through this ore's own wrapping shift/mirror.
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      const sx = ore.flip ? N - 1 - ((x + ox) % N) : (x + ox) % N;
+      const sy = (y + oy) % N;
+      const i = (sy * N + sx) * 4;
       const r = mask[i], g = mask[i + 1], b = mask[i + 2];
       const mx = Math.max(r, g, b);
       const mn = Math.min(r, g, b);
       const sat = mx ? (mx - mn) / mx : 0;
       if (mask[i + 3] && sat > 0.22 && mx > 34) {
-        const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-        const f = 0.58 + lum * 0.72;
-        base[i] = clamp(ore.rgb[0] * f, 0, 255);
-        base[i + 1] = clamp(ore.rgb[1] * f, 0, 255);
-        base[i + 2] = clamp(ore.rgb[2] * f, 0, 255);
-        base[i + 3] = 255;
+        orePx[y * N + x] = true;
+        lumPx[y * N + x] = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
       }
+    }
+    // A one-pixel dark rim on the stone around each vein, like the baked-in outline vanilla ores
+    // carry. Without it a bright nugget on mid-grey stone has no edge at 16 px.
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      if (orePx[y * N + x]) continue;
+      const near = (x > 0 && orePx[y * N + x - 1]) || (x < N - 1 && orePx[y * N + x + 1])
+        || (y > 0 && orePx[(y - 1) * N + x]) || (y < N - 1 && orePx[(y + 1) * N + x]);
+      if (!near) continue;
+      const i = (y * N + x) * 4;
+      base[i] = clamp(base[i] * 0.78, 0, 255);
+      base[i + 1] = clamp(base[i + 1] * 0.78, 0, 255);
+      base[i + 2] = clamp(base[i + 2] * 0.78, 0, 255);
+    }
+    // Bevel the vein from the same top-left light direction as every other tile.
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      if (!orePx[y * N + x]) continue;
+      const i = (y * N + x) * 4;
+      const up = y > 0 && orePx[(y - 1) * N + x];
+      const left = x > 0 && orePx[y * N + x - 1];
+      const down = y < N - 1 && orePx[(y + 1) * N + x];
+      const right = x < N - 1 && orePx[y * N + x + 1];
+      let f = 0.58 + lumPx[y * N + x] * 0.72;
+      if (!up && !left) f *= 1.24;
+      else if (!down && !right) f *= 0.78;
+      if (ore.glow) f *= 1.08;
+      base[i] = clamp(ore.rgb[0] * f, 0, 255);
+      base[i + 1] = clamp(ore.rgb[1] * f, 0, 255);
+      base[i + 2] = clamp(ore.rgb[2] * f, 0, 255);
+      base[i + 3] = 255;
     }
     return base;
   }

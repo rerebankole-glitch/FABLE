@@ -39,15 +39,20 @@ function boot(canvas: HTMLCanvasElement): () => void {
     const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 600);
     camera.rotation.order = 'YXZ';
     getAtlas();
-    const seed = (Math.random() * 1e9) | 0;
+    // A curated panorama, not a random spawn: vanilla's title background is one hand-picked
+    // location, and a random seed too often landed on open ocean or a flat desert. Seed 777 is a
+    // snowy village valley with a mountain behind it - a readable silhouette at every camera angle.
+    const seed = 777;
     const world = new World({ seed, worldType: 'default', structures: true, dimension: 'overworld' }, settings.value.smoothLighting);
     world.renderDistance = 5;
     world.chunkSpeed = 2;
     scene.add(world.group);
     const env = new Environment();
     scene.add(env.group);
-    let dayTime = 1500;
-    let angle = Math.random() * Math.PI * 2;
+    let dayTime = 2000;
+    // Start framing the village, then drift at ~0.35 deg/s: slow enough to read as a panorama
+    // rather than a camera orbit (vanilla's pans about this slowly).
+    let angle = 2.2;
     let raf = 0;
     let alive = true;
     const cx = 0.5, cz = 0.5;
@@ -68,17 +73,18 @@ function boot(canvas: HTMLCanvasElement): () => void {
       const now = performance.now();
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
-      angle += dt * 0.035;
-      dayTime = (dayTime + dt * 60) % 24000;
+      angle += dt * 0.006;
+      dayTime = (dayTime + dt * 1.5) % 24000; // a full day every ~4.4 h: light drifts, never races
       world.update(cx, cz);
       const groundY = world.isLoaded(cx, cz) ? world.surfaceY(Math.floor(cx), Math.floor(cz)) : 70;
-      camY += (Math.max(groundY + 14, 70) - camY) * Math.min(1, dt * 2);
+      camY += (Math.max(groundY + 20, 78) - camY) * Math.min(1, dt * 2);
       camera.position.set(cx, camY, cz);
       camera.rotation.set(-0.22, angle, 0);
       env.update(dt, dayTime, camera.position, (x, z) => world.getTop(x, z), true);
       const [near, far] = env.fogRange(world.renderDistance);
       world.setTime(now / 1000);
       world.setLighting(env.daylight, env.fogColor, near, far, tint);
+      world.setCloudShade(0.45); // a gentle drifting layer over the panorama
       renderer.render(scene, camera);
     };
     loop();

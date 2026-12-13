@@ -9,6 +9,7 @@ Working renders kept out of the deployable site but useful when judging a change
 | `block-faces.png` | Face audit: top / side / bottom / front tiles for the blocks that differ per face. Regenerate with `npm run art:faces`. |
 | `postfx-preview.png` | Post-processing comparison render. |
 | `render-day.png` | Software raycast of the real generator/atlas/lighting (`tools/render-world.ts`). |
+| `title-panorama.png` | The fixed seed-777 menu backdrop as the title screen sees it (camera at origin, 70° FOV, pitch -0.22). |
 | `favicon.svg` | Original standalone favicon (the site uses `assets/icon.svg`). |
 | `6CX…png`, `QjBo…png`, `cin…png`, `xkek…png` | Image-search/reference strips used while matching materials. |
 

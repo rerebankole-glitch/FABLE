@@ -71,6 +71,7 @@ uniform float uSunStrength;
 uniform float uBrightness; // settings brightness 0..1: lifts the darkest light levels (like a gamma slider)
 uniform int uWater;
 uniform float uTime;
+uniform float uCloudShade; // 0 = clear sky, 1 = full cloud cover
 varying vec2 vUv;
 varying vec4 vTile;
 uniform vec2 uTexelInset;
@@ -99,6 +100,21 @@ float blockTone() {
   vec3 p = fract(mod(cell, 64.0) * 0.1031);
   p += dot(p, p.zyx + 31.32);
   return fract((p.x + p.y) * p.z);
+}
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+/** Cheap smooth value noise for the drifting cloud-shadow field. */
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i), b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0)), d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
 void main() {
@@ -133,6 +149,16 @@ void main() {
     float lit = vLight.x * uSunStrength;
     shade *= 1.0 + nd * 0.16 * lit;
     light += vec3(0.10, 0.07, 0.03) * max(nd, 0.0) * lit;
+    // Drifting cloud shadows, the cheap half of what a shader pack's cloud layer does: a slow
+    // two-octave field projected on world XZ, masked to sky-lit outdoor faces so caves and torchlight
+    // are untouched. Cloud cover comes from the weather system, so a storm visibly darkens the ground.
+    if (uCloudShade > 0.01 && sky > 0.02) {
+      vec2 cp = vWorldPos.xz * 0.012 + vec2(uTime * 0.0045, uTime * 0.0018);
+      float cn = vnoise(cp) * 0.65 + vnoise(cp * 2.1 + 13.7) * 0.35;
+      float cshadow = smoothstep(0.42, 0.74, cn);
+      float open = clamp(sky * 1.4, 0.0, 1.0);
+      light *= 1.0 - cshadow * uCloudShade * open * 0.30;
+    }
   }
 #endif
   // Colour pipeline: the atlas is decoded to linear by the GPU and the output is sRGB-encoded below, so the
@@ -308,6 +334,7 @@ export function createChunkMaterial(atlas: THREE.Texture, water: boolean, featur
       uWater: { value: water ? 1 : 0 },
       uTime: { value: 0 },
       uWind: { value: 0 },
+      uCloudShade: { value: 0 },
     },
     transparent: water,
     depthWrite: !water,

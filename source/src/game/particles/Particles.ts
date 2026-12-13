@@ -373,6 +373,23 @@ export class ParticleSystem {
     }
   }
 
+  /**
+   * The little block-textured chips a sprinting player kicks up behind their feet. Vanilla spawns a
+   * handful per stride and they are the main read that someone is sprinting, especially in third
+   * person. Two per footstep is enough at 20 ticks/s and stays cheap.
+   */
+  sprintDust(x: number, y: number, z: number, blockId: number): void {
+    const def = BLOCKS[blockId];
+    if (!def || def.shape === 'cross') return;
+    const tile = ParticleSystem.randomTile(def, true);
+    for (let i = 0; i < 2; i++) {
+      this.emitChip(blockId, tile,
+        x + (Math.random() - 0.5) * 0.34, y + 0.04 + Math.random() * 0.06, z + (Math.random() - 0.5) * 0.34,
+        (Math.random() - 0.5) * 0.7, 0.35 + Math.random() * 0.35, (Math.random() - 0.5) * 0.7,
+        { size: 0.045 + Math.random() * 0.035, life: 0.28 + Math.random() * 0.22, gravity: 7, drag: 2.6, shade: 0.92 + Math.random() * 0.12 });
+    }
+  }
+
   explosion(x: number, y: number, z: number, radius = 3): void {
     for (let i = 0; i < 60; i++) {
       const dx = Math.random() - 0.5, dy = Math.random() - 0.5, dz = Math.random() - 0.5;

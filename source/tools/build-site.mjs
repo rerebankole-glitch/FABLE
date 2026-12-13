@@ -32,6 +32,14 @@ if (musicDir) {
   mkdirSync(join(out, 'game', 'music'), { recursive: true });
   for (const f of readdirSync(musicDir).filter((f) => f.toLowerCase().endsWith('.mp3'))) cpSync(join(musicDir, f), join(out, 'game', 'music', f));
 }
+// The manifest is what tells the game whether a soundtrack exists at all. An empty `[]` is the
+// normal case and must ship: without it the audio engine probes for it on every load, and a
+// future drop-in soundtrack is ignored until the manifest is next to the page.
+const manifest = join(root, 'dist', 'music', 'manifest.json');
+if (existsSync(manifest)) {
+  mkdirSync(join(out, 'game', 'music'), { recursive: true });
+  cpSync(manifest, join(out, 'game', 'music', 'manifest.json'));
+}
 
 // Precache the actual hashed app assets for offline/PWA use. Keep oversized unused artwork out of the
 // install-time cache; the page can still fetch it on demand. Hash every precached file so each release

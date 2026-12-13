@@ -398,6 +398,12 @@ export class World {
     }
   }
 
+  /** Cloud-shadow strength (0 clear .. 1 overcast); the shader projects a drifting field from it. */
+  setCloudShade(v: number): void {
+    this.opaqueMat.uniforms.uCloudShade.value = v;
+    this.waterMat.uniforms.uCloudShade.value = v;
+  }
+
   /** Brightness / gamma setting (0 = authored look, 1 = lifted shadows). */
   setBrightness(v: number): void {
     this.opaqueMat.uniforms.uBrightness.value = v;

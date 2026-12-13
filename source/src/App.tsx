@@ -70,6 +70,16 @@ export default function App() {
       window.removeEventListener('keydown', unlock, { capture: true });
     };
   }, []);
+  // Title-screen music: starts 1-3 s after the menu appears, survives menu-to-menu navigation
+  // (Singleplayer, Options, ...), and stops on the loading screen. This mirrors vanilla, where the
+  // menu track is part of the title screen rather than a property of the Main Menu component.
+  useEffect(() => {
+    if (showMenuBg) audio.startMenuMusic(); else audio.stopMenuMusic();
+    if (!showMenuBg) return;
+    const id = window.setInterval(() => audio.menuTick(0.25), 250);
+    return () => window.clearInterval(id);
+  }, [showMenuBg]);
+
   useEffect(() => {
     document.documentElement.style.setProperty('--ui-scale', String(settings.value.uiScale));
     document.documentElement.style.setProperty('--text-scale', String(settings.value.textScale));
