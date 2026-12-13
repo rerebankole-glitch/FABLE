@@ -348,6 +348,7 @@ export class Game {
       spawnMob: (t, x, y, z) => this.entities.spawnMob(t, x, y, z),
       spawnProjectile: (p) => this.entities.add(p),
       damagePlayer: (amt, src, fx, fz) => { if (this.player.damage(amt, src as DamageSource)) this.player.knockback(this.player.body.x - fx, this.player.body.z - fz, 5); },
+      teleportPlayer: (x, y, z) => this.teleportPlayer(x, y, z),
       explode: (x, y, z, r, brk) => this.explode(x, y, z, r, brk),
       message: (t) => this.message(t),
       onBossUpdate: (boss) => store.setHud({ bossName: boss ? boss.def.name : null, bossHp: boss ? boss.health / boss.maxHealth : 0 }),
@@ -1702,6 +1703,38 @@ export class Game {
     }
   }
 
+  /**
+   * Move the player to where an Ender Pearl landed.
+   *
+   * The pearl stops on a block face, so the landing point is at most half a block inside the space
+   * beyond it; the player is nudged out to the centre of that cell and dropped onto the first solid
+   * floor. If the cell is enclosed the teleport is refused and the pearl is simply wasted, which is
+   * how vanilla behaves -- you do not get to phase into a wall.
+   */
+  teleportPlayer(x: number, y: number, z: number): boolean {
+    const p = this.player;
+    const bx = Math.floor(x), bz = Math.floor(z);
+    let by = Math.floor(y);
+    // Refuse if the arrival cell is solid; step up to two blocks looking for headroom.
+    for (let lift = 0; lift <= 2; lift++) {
+      const yy = by + lift;
+      const feet = this.world.getBlock(bx, yy, bz);
+      const head = this.world.getBlock(bx, yy + 1, bz);
+      if (feet === B.AIR && head === B.AIR) { by = yy; break; }
+      if (lift === 2) return false;
+    }
+    this.particles.magic(p.body.x, p.body.y + 0.9, p.body.z, 18, [0.55, 0.2, 0.85]);
+    p.body.x = bx + 0.5;
+    p.body.y = by;
+    p.body.z = bz + 0.5;
+    p.body.vx = 0; p.body.vy = 0; p.body.vz = 0;
+    this.particles.magic(p.body.x, p.body.y + 0.9, p.body.z, 18, [0.55, 0.2, 0.85]);
+    audio.play('portal', { pos: [p.body.x, p.body.y + 1, p.body.z], volume: 0.6 });
+    // Vanilla's cost: 5 fall damage, not reduced by armour in the usual way.
+    p.damage(5, 'fall' as DamageSource);
+    return true;
+  }
+
   attack(): void {
     const p = this.player;
     if (p.mode === 'spectator' || this.attackCooldown > 0) return;
@@ -1837,6 +1870,17 @@ export class Game {
     }
     if (hdef.type === 'bow' && initial) {
       if (p.mode === 'creative' || p.inventory.main.count('arrow') > 0) this.bowCharge = 0;
+      return;
+    }
+    // Ender Pearl: throw it, and teleport to wherever it lands. This is the item that makes the
+    // Enderman's ability something the player shares rather than only a mob behaviour.
+    if (held?.id === 'ender_pearl' && initial) {
+      const power = 18;
+      const [dx, dy, dz] = p.lookDir();
+      this.entities.add(new Projectile('pearl', p.body.x + dx * 0.5, p.eyeY - 0.1, p.body.z + dz * 0.5,
+        dx * power, dy * power + 2, dz * power, true, 0));
+      audio.play('bow', { volume: 0.4 });
+      if (p.mode !== 'creative') { p.inventory.main.remove('ender_pearl', 1); store.bump(); p.exhaustion += 0.1; }
       return;
     }
     if (!this.target) return;
