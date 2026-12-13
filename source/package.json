@@ -56,7 +56,8 @@
     "build:single": "npm run -s build && node tools/build-single.mjs",
     "art:gui": "node tools/gui-build.mjs && node dist/gui.mjs",
     "test:shadow": "esbuild tests/shadow.test.ts --bundle --platform=node --format=esm --outfile=dist/shadow.test.mjs --log-level=warning && node dist/shadow.test.mjs",
-    "test:all": "node tools/run-tests.mjs"
+    "test:all": "node tools/run-tests.mjs",
+    "test:teleport": "esbuild tests/teleport.test.ts --bundle --platform=node --format=esm --outfile=dist/teleport.test.mjs --log-level=warning && node dist/teleport.test.mjs"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.1.11",

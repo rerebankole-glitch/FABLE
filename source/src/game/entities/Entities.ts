@@ -428,6 +428,8 @@ export interface EntityContext {
   spawnMob(type: string, x: number, y: number, z: number): Mob | null;
   spawnProjectile(p: Projectile): void;
   damagePlayer(amount: number, source: 'mob' | 'arrow' | 'explosion', fromX: number, fromZ: number): void;
+  /** Move the player to a landing point (Ender Pearl). Returns false if the spot is unsafe. */
+  teleportPlayer(x: number, y: number, z: number): boolean;
   explode(x: number, y: number, z: number, radius: number, breakBlocks: boolean): void;
   message(text: string): void;
   onBossUpdate(boss: Mob | null): void;
@@ -565,6 +567,9 @@ export class Mob extends Entity {
   attackCooldown = 0;
   /** Creeper fuse in seconds; negative means not lit. */
   fuse = -1;
+
+  /** Enderman teleport cooldown, seconds. */
+  warpCooldown = 2.5;
   soundTimer = 5 + Math.random() * 10;
   fireTicks = 0;
   fireTimer = 0;
@@ -662,7 +667,16 @@ export class Mob extends Entity {
     audio.play(`mob.${this.def.sound}_hurt`, { pos: [this.body.x, this.body.y + 1, this.body.z], volume: 0.8 });
     ctx.particles.hit(this.body.x, this.body.y, this.body.z);
     if (byPlayer) this.lastAttacker = 'player';
-    if (this.health <= 0) this.die(ctx, byPlayer);
+    // A hurt Enderman blinks away; that is its defining defensive behaviour, and it is why chasing
+    // one in vanilla is different from chasing anything else.
+    // Order matters: the death check must come first, or a killing blow could be "escaped" by a
+    // teleport and the mob would survive at negative health.
+    if (this.health <= 0) { this.die(ctx, byPlayer); return; }
+    if (this.def.type === 'enderman' && Math.random() < 0.65) {
+      const ang = Math.random() * Math.PI * 2;
+      const ring = 10 + Math.random() * 8;
+      if (this.teleportTo(this.body.x + Math.cos(ang) * ring, this.body.y, this.body.z + Math.sin(ang) * ring, ctx)) return;
+    }
     else if (!this.def.hostile) { this.state = 'flee'; this.stateTimer = 4; this.moveDirX = dx / l; this.moveDirZ = dz / l; }
     else if (byPlayer) { this.state = 'chase'; this.stateTimer = 20; }
   }
@@ -893,6 +907,47 @@ export class Mob extends Entity {
     }
   }
 
+  /**
+   * Move instantly to (tx, ty, tz) if a safe footing can be found nearby, with a puff at both ends.
+   *
+   * Returns false and does nothing when there is nowhere valid to land. Vanilla refuses to teleport
+   * into blocks or off the bottom of the world; doing the same keeps the mob from ending up inside a
+   * wall, which is both a physics bug and an obvious one.
+   */
+  teleportTo(tx: number, ty: number, tz: number, ctx: EntityContext): boolean {
+    const w = ctx.world;
+    // Search outward for a column with solid ground and two blocks of headroom.
+    let landed: [number, number, number] | null = null;
+    for (let ring = 0; ring <= 4 && !landed; ring++) {
+      for (let attempt = 0; attempt < (ring === 0 ? 1 : ring * 6); attempt++) {
+        const a = (attempt / Math.max(1, ring * 6)) * Math.PI * 2;
+        const x = Math.floor(tx + Math.cos(a) * ring);
+        const z = Math.floor(tz + Math.sin(a) * ring);
+        for (let dy = 3; dy >= -3; dy--) {
+          const y = Math.floor(ty) + dy;
+          const floor = w.getBlock(x, y - 1, z);
+          if (!BLOCKS[floor]?.solid || floor === B.LAVA) continue;
+          if (w.getBlock(x, y, z) !== B.AIR || w.getBlock(x, y + 1, z) !== B.AIR) continue;
+          if (w.getBlock(x, y + 2, z) !== B.AIR && this.body.h > 2) continue;
+          landed = [x + 0.5, y, z + 0.5];
+          break;
+        }
+        if (landed) break;
+      }
+    }
+    if (!landed) return false;
+    // Leave a puff where it was, and another where it arrives -- the two puffs are what make the
+    // move read as a teleport rather than as a dropped frame.
+    ctx.particles.magic(this.body.x, this.body.y + this.body.h * 0.5, this.body.z, 14, [0.55, 0.2, 0.85]);
+    audio.play('mob.enderman', { pos: [this.body.x, this.body.y + 1, this.body.z], volume: 0.7, pitch: 1.3 });
+    this.body.x = landed[0];
+    this.body.y = landed[1];
+    this.body.z = landed[2];
+    this.body.vx = 0; this.body.vy = 0; this.body.vz = 0;
+    ctx.particles.magic(this.body.x, this.body.y + this.body.h * 0.5, this.body.z, 14, [0.55, 0.2, 0.85]);
+    return true;
+  }
+
   private hostileAI(dt: number, ctx: EntityContext, dist: number, dx: number, dz: number, dy: number): void {
     const sight = this.def.sightRange ?? 18;
     const p = ctx.player;
@@ -905,6 +960,25 @@ export class Mob extends Entity {
       ctx.particles.smoke(this.body.x, this.body.y + this.body.h + 0.2, this.body.z, 3, true);
       if (this.body.onGround && !this.def.flying) this.body.vy = Math.max(this.body.vy, 3.5);
       this.soundTimer = 4 + Math.random() * 4;
+    }
+    // ---- Enderman teleport ----------------------------------------------------------------
+    // Vanilla's Enderman does not walk to you when it is far away; it blinks. It teleports when it
+    // wants to close a gap, and again when it is hurt. That is the behaviour that makes it read as
+    // uncanny, and without it the mob is just a tall zombie that moves at 2.2.
+    if (this.def.type === 'enderman') {
+      this.warpCooldown -= dt;
+      const wantClose = this.state === 'chase' && canSee && dist > 10;
+      if (this.warpCooldown <= 0 && wantClose) {
+        this.warpCooldown = 3.5 + Math.random() * 2;
+        // Land somewhere on a ring around the player, at a random bearing, so it does not always
+        // arrive at the same side. 4..7 blocks out is close enough to be alarming, far enough that
+        // it is not inside the player's hitbox.
+        const ang = Math.random() * Math.PI * 2;
+        const ring = 4 + Math.random() * 3;
+        const tx = p.body.x + Math.cos(ang) * ring;
+        const tz = p.body.z + Math.sin(ang) * ring;
+        this.teleportTo(tx, p.body.y, tz, ctx);
+      }
     }
     if (this.state === 'chase') {
       if (!canSee && dist > sight * 1.5) {
@@ -1141,7 +1215,7 @@ export class XpOrb extends Entity {
 // ------------------------------------------------------------ projectiles
 export class Projectile extends Entity {
   stuck = false;
-  constructor(public kind: 'arrow' | 'fireball', x: number, y: number, z: number, vx: number, vy: number, vz: number, public fromPlayer: boolean, public damage: number) {
+  constructor(public kind: 'arrow' | 'fireball' | 'pearl', x: number, y: number, z: number, vx: number, vy: number, vz: number, public fromPlayer: boolean, public damage: number) {
     super(x, y, z, 0.1, 0.1);
     this.body.vx = vx; this.body.vy = vy; this.body.vz = vz;
     if (kind === 'arrow') {
@@ -1149,6 +1223,13 @@ export class Projectile extends Entity {
       const tip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.12), new THREE.MeshLambertMaterial({ color: 0xd0d0d0 })); tip.position.z = -0.3;
       const fl = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.02, 0.15), new THREE.MeshLambertMaterial({ color: 0xf0f0f0 })); fl.position.z = 0.25;
       this.obj.add(shaft, tip, fl);
+    } else if (kind === 'pearl') {
+      // A thrown Ender Pearl: a small teal orb, emissive so it stays readable in the dark.
+      const m = new THREE.Mesh(
+        new THREE.BoxGeometry(0.22, 0.22, 0.22),
+        new THREE.MeshLambertMaterial({ color: 0x2a7a68, emissive: 0x5ac8a8, emissiveIntensity: 0.8 }),
+      );
+      this.obj.add(m);
     } else {
       const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.MeshBasicMaterial({ color: 0x60ffe0 }));
       this.obj.add(m);
@@ -1174,6 +1255,16 @@ export class Projectile extends Entity {
       const id = ctx.world.getBlock(Math.floor(nx), Math.floor(ny), Math.floor(nz));
       if (id !== B.AIR && BLOCKS[id].solid) {
         if (this.kind === 'fireball') { ctx.explode(b.x, b.y, b.z, 2, ctx.dimension === 'void'); this.removed = true; return; }
+        if (this.kind === 'pearl') {
+          // Land on the face we hit, nudged back out of the block. Vanilla then applies 5 fall
+          // damage to the thrower, which is the cost that stops a pearl being a free escape.
+          const back = 0.05;
+          const lx = b.x - b.vx * back, ly = b.y - b.vy * back, lz = b.z - b.vz * back;
+          ctx.particles.magic(b.x, b.y, b.z, 16, [0.35, 0.78, 0.66]);
+          audio.play('splash', { pos: [b.x, b.y, b.z], volume: 0.5 });
+          if (this.fromPlayer) ctx.teleportPlayer(lx, ly, lz);
+          this.removed = true; return;
+        }
         this.stuck = true; audio.play('arrowhit', { pos: [b.x, b.y, b.z], volume: 0.6 });
         b.vx = b.vy = b.vz = 0;
         return;
