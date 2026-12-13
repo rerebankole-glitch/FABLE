@@ -22,7 +22,7 @@ import {
   KEEPER_PROFESSIONS, keeperSkins, KEEPER_HEAD_SKIN, KEEPER_NOSE_SKIN, KEEPER_ARMS_SKIN,
   KEEPER_SLEEVE_SKIN, KEEPER_LEG_SKIN, KEEPER_COLLAR,
   BOVIN_FACE, BOVIN_HIDE, BOVIN_MUZZLE, SNOUTER_FACE, SNOUTER_SNOUT, SNOUTER_HIDE,
-  CREEPER_FACE, CREEPER_HIDE, ZOMBIE_FACE, SKELETON_FACE, SKELETON_BONES, SPIDER_FACE,
+  CREEPER_FACE, CREEPER_HIDE, ZOMBIE_FACE, SKELETON_FACE, SKELETON_BONES, SKELETON_LEGS, SPIDER_FACE,
   ENDERMAN_FACE, ENDERMAN_FACE_COLORS, SLIME_BODY, SLIME_FACE,
   WOOLLY_FACE, WOOLLY_WOOL, CLUCKER_FACE, CLUCKER_WING, STALKER_FACE, ARCHER_FACE,
   GUARDIAN_FACE, GUARDIAN_HIDE, WYRM_FACE, WYRM_SCALES, WYRM_BELLY, HOOF,
@@ -88,10 +88,22 @@ export interface Parts { head?: THREE.Object3D; legs: THREE.Object3D[]; arms: TH
 export interface BuildContext { variant: number }
 type Builder = (m: ModelBuilder, ctx: BuildContext) => Parts;
 
-const humanoid = (skin: number, shirt: number, pants: number, eye: number, extra?: (m: ModelBuilder, parts: Parts) => void, opts?: { face?: FaceArt; hair?: FaceArt; cloth?: FaceArt }): Builder => (m) => {
-  const legSkin: BoxSkin | undefined = opts?.cloth ? { res: [8, 12], all: opts.cloth } : undefined;
+const humanoid = (skin: number, shirt: number, pants: number, eye: number, extra?: (m: ModelBuilder, parts: Parts) => void, opts?: { face?: FaceArt; hair?: FaceArt; cloth?: FaceArt; legCloth?: FaceArt }): Builder => (m) => {
+  // `res` must match the box it is painted onto or the sheet is sampled off-grid.
+  //
+  // Legs are 4x12x4, so their side faces are 4 wide and 12 tall -- but the ribs sheet is authored
+  // 8x12 for the torso. Declaring the legs 8x12 made the sampler read half a pixel per texel and
+  // smear the ribs into grey noise, which is why the skeleton's legs looked like stone. The legs get
+  // their own small sheet: still rib bars, cropped to what a 4-wide leg can actually show.
+  const legSkin: BoxSkin | undefined = opts?.cloth ? { res: [4, 12], all: opts.legCloth ?? opts.cloth } : undefined;
   const bodySkin: BoxSkin | undefined = opts?.cloth ? { res: [8, 12], all: opts.cloth } : undefined;
-  const headSkin: BoxSkin | undefined = opts?.face ? { res: [8, 8], front: opts.face, all: opts.hair ?? opts.face } : undefined;
+  // The head's side and back faces must NOT fall back to the face art.
+  //
+  // They used to (`all: opts.hair ?? opts.face`), which wrapped the eyes and mouth around every
+  // skull -- a second pair of eyes on the back of the zombie, a mouth on each cheek. Vanilla faces
+  // exist on the front face only; sides and back are plain hide. Falling back to `hair` when a mob
+  // explicitly supplies a hair sheet is still correct, but the default is now "no art".
+  const headSkin: BoxSkin | undefined = opts?.face ? { res: [8, 8], front: opts.face, ...(opts.hair ? { all: opts.hair } : {}) } : undefined;
   const legs = [m.box(4, 12, 4, pants, -2, 12, 0, true, 0, 'legs', legSkin), m.box(4, 12, 4, pants, 2, 12, 0, true, 0, 'legs', legSkin)];
   const body = m.box(8, 12, 4, shirt, 0, 18, 0, false, 0, 'body', bodySkin);
   const arms = [m.box(4, 12, 4, shirt, -6, 24, 0, true, 0, 'body', bodySkin), m.box(4, 12, 4, shirt, 6, 24, 0, true, 0, 'body', bodySkin)];
@@ -264,7 +276,7 @@ export const MOBS: Record<string, MobDef> = {
     build: humanoid(0x4a7a52, 0x2fa3a0, 0x4a3f8c, 0x1a2a1a, undefined, { face: ZOMBIE_FACE }) },
   skeleton: { type: 'skeleton', name: 'Skeleton', w: 0.6, h: 1.95, speed: 1.7, health: 20, damage: 2, hostile: true, xp: 5, sound: 'skeleton', burnsInSun: true, ranged: true, attackRange: 14,
     drops: [{ item: 'bone', min: 0, max: 2, chance: 1 }, { item: 'arrow', min: 0, max: 2, chance: 1 }],
-    build: humanoid(0xe8e8e0, 0xf2f2ea, 0xe8e8e0, 0x141414, undefined, { face: SKELETON_FACE, cloth: SKELETON_BONES }) },
+    build: humanoid(0xe8e8e0, 0xf2f2ea, 0xe8e8e0, 0x141414, undefined, { face: SKELETON_FACE, cloth: SKELETON_BONES, legCloth: SKELETON_LEGS }) },
   spider: { type: 'spider', name: 'Spider', w: 1.4, h: 0.9, speed: 2.6, health: 16, damage: 2, hostile: true, xp: 5, sound: 'cave_crawler',
     drops: [{ item: 'string', min: 0, max: 2, chance: 1 }, { item: 'spider_silk', min: 0, max: 1, chance: 1 }],
     build: (m) => {

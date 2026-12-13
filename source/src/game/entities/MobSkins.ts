@@ -649,6 +649,29 @@ export const SKELETON_BONES: FaceArt = art(`
 `);
 
 /**
+ * Skeleton legs, authored at the 4x12 the legs actually are.
+ *
+ * A vanilla skeleton's legs are two long bones with a knee, not a rib cage -- but at 4 pixels wide
+ * the knee is the only readable feature, so this draws the long shaft with a joint band across it
+ * and a darker foot. It exists separately from SKELETON_BONES because a 8x12 sheet stretched onto a
+ * 4-wide box samples off-grid and turns the ribs into noise (see the legSkin comment in Entities).
+ */
+export const SKELETON_LEGS: FaceArt = art(`
+  ..22
+  ..22
+  ..22
+  ..22
+  .222
+  .222
+  2222
+  2222
+  ..22
+  ..22
+  .333
+  .333
+`);
+
+/**
  * Enderman face. The eyes are the only thing on it, and they are *wide bars*, not squares: on
  * vanilla's 8x8 head grid they occupy columns 2-3 and 5-6 on row 4, one pixel tall. The face sheet
  * is painted over a near-black head, so the eyes use the sheet's custom-colour slot to stay magenta
