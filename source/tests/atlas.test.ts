@@ -12,6 +12,7 @@ import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { ATLAS_COLS, TILE_NAMES, TILE_PX } from '../src/game/blocks/Tiles';
 import { TextureAtlas } from '../src/game/blocks/TextureAtlas';
 import { CHUNK_FRAG } from '../src/game/renderer/Shaders';
+import { BLOCKS } from '../src/game/blocks/Blocks';
 
 let pass = 0, fail = 0;
 const ok = (cond: boolean, message: string): void => {
@@ -98,6 +99,19 @@ console.log('=== grass sides keep a real dirt half');
   ok(tinted > 200, `grass_side has a tinted top (${tinted} pixels)`);
   ok(opaque > 200, `grass_side has an untinted dirt body (${opaque} pixels)`);
   ok(colouredTint === 0, `grass_side's tinted half is neutral (${colouredTint} coloured pixels)`);
+}
+
+console.log('=== blocks that read differently per face are wired to different tiles');
+for (const [name, minFaces] of [
+  ['grass_block', 3], ['snowy_grass', 3], ['oak_log', 2], ['sandstone', 2],
+  ['farmland', 3], ['door_lower_z', 2], ['cactus', 2], ['pumpkin', 2], ['chest', 3],
+] as const) {
+  const b = BLOCKS.find((d) => d.name === name);
+  ok(!!b, `${name} exists`);
+  if (b) {
+    const unique = new Set(b.tiles.slice(0, 6)).size;
+    ok(unique >= minFaces, `${name} uses ${unique} distinct face tiles (wanted at least ${minFaces})`);
+  }
 }
 
 console.log('=== glass is cut out and ores read differently from stone');

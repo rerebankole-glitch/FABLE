@@ -246,10 +246,10 @@ def(B.BARREL, 'barrel', 'Barrel', { tiles: tbs(T.barrel_top, T.barrel_top, T.bar
 def(B.TORCH, 'torch', 'Torch', { tiles: all(T.torch), shape: 'box', box: [0.4375, 0, 0.4375, 0.5625, 0.625, 0.5625], solid: false, opaque: false, hardness: 0, light: 14, sound: 'wood', needsSupport: true });
 def(B.LANTERN, 'lantern', 'Lantern', { tiles: all(T.lantern), shape: 'box', box: [0.3125, 0, 0.3125, 0.6875, 0.5625, 0.6875], solid: false, opaque: false, hardness: 0.5, light: 15, sound: 'metal' });
 def(B.LADDER, 'ladder', 'Ladder', { tiles: all(T.ladder), shape: 'box', box: [0, 0, 0, 1, 1, 0.125], solid: false, opaque: false, hardness: 0.4, tool: 'axe', sound: 'wood', climbable: true, flammable: true });
-def(B.DOOR_LOWER_Z, 'door_lower_z', 'Door', { tiles: all(T.door_bottom), shape: 'box', box: [0, 0, 0, 1, 1, 0.1875], opaque: false, hardness: 3, tool: 'axe', sound: 'wood', hasItem: false, drops: [drop('oak_door')], flammable: true });
-def(B.DOOR_UPPER_Z, 'door_upper_z', 'Door', { tiles: all(T.door_top), shape: 'box', box: [0, 0, 0, 1, 1, 0.1875], opaque: false, hardness: 3, tool: 'axe', sound: 'wood', hasItem: false, drops: [], flammable: true });
-def(B.DOOR_LOWER_X, 'door_lower_x', 'Door', { tiles: all(T.door_bottom), shape: 'box', box: [0, 0, 0, 0.1875, 1, 1], opaque: false, hardness: 3, tool: 'axe', sound: 'wood', hasItem: false, drops: [drop('oak_door')], flammable: true });
-def(B.DOOR_UPPER_X, 'door_upper_x', 'Door', { tiles: all(T.door_top), shape: 'box', box: [0, 0, 0, 0.1875, 1, 1], opaque: false, hardness: 3, tool: 'axe', sound: 'wood', hasItem: false, drops: [], flammable: true });
+def(B.DOOR_LOWER_Z, 'door_lower_z', 'Door', { tiles: [T.oak_planks, T.oak_planks, T.door_bottom, T.door_bottom, T.oak_planks, T.oak_planks], shape: 'box', box: [0, 0, 0, 1, 1, 0.1875], opaque: false, hardness: 3, tool: 'axe', sound: 'wood', hasItem: false, drops: [drop('oak_door')], flammable: true });
+def(B.DOOR_UPPER_Z, 'door_upper_z', 'Door', { tiles: [T.oak_planks, T.oak_planks, T.door_top, T.door_top, T.oak_planks, T.oak_planks], shape: 'box', box: [0, 0, 0, 1, 1, 0.1875], opaque: false, hardness: 3, tool: 'axe', sound: 'wood', hasItem: false, drops: [], flammable: true });
+def(B.DOOR_LOWER_X, 'door_lower_x', 'Door', { tiles: [T.oak_planks, T.oak_planks, T.oak_planks, T.oak_planks, T.door_bottom, T.door_bottom], shape: 'box', box: [0, 0, 0, 0.1875, 1, 1], opaque: false, hardness: 3, tool: 'axe', sound: 'wood', hasItem: false, drops: [drop('oak_door')], flammable: true });
+def(B.DOOR_UPPER_X, 'door_upper_x', 'Door', { tiles: [T.oak_planks, T.oak_planks, T.oak_planks, T.oak_planks, T.door_top, T.door_top], shape: 'box', box: [0, 0, 0, 0.1875, 1, 1], opaque: false, hardness: 3, tool: 'axe', sound: 'wood', hasItem: false, drops: [], flammable: true });
 def(B.BED, 'bed', 'Bed', { tiles: tbs(T.bed_top, T.oak_planks, T.bed_side), shape: 'box', box: [0, 0, 0, 1, 0.5625, 1], opaque: false, hardness: 0.3, sound: 'cloth', flammable: true });
 def(B.RUNE_ALTAR, 'rune_altar', 'Rune Altar', { tiles: tbs(T.altar_top, T.voidstone, T.altar_side), shape: 'box', box: [0, 0, 0, 1, 0.75, 1], opaque: false, hardness: 5, tool: 'pickaxe', tier: 1, light: 7 });
 
@@ -265,7 +265,7 @@ plant(B.MUSHROOM_RED, 'mushroom_red', 'Red Mushroom', T.mushroom_red);
 plant(B.DEAD_BUSH, 'dead_bush', 'Dead Bush', T.dead_bush, { drops: [drop('stick', 0, 2)] });
 def(B.CACTUS, 'cactus', 'Cactus', { tiles: tbs(T.cactus_top, T.cactus_top, T.cactus_side), shape: 'box', box: [0.0625, 0, 0.0625, 0.9375, 1, 0.9375], opaque: false, hardness: 0.4, sound: 'cloth', needsSupport: true });
 plant(B.REEDS, 'reeds', 'Reeds', T.reeds, { tint: false });
-def(B.FARMLAND, 'farmland', 'Farmland', { tiles: tbs(T.farmland, T.dirt, T.dirt), shape: 'box', box: [0, 0, 0, 1, 0.9375, 1], opaque: false, hardness: 0.6, tool: 'shovel', sound: 'grass', hasItem: false, drops: [drop('dirt')] });
+def(B.FARMLAND, 'farmland', 'Farmland', { tiles: tbs(T.farmland, T.dirt, T.farmland_side), shape: 'box', box: [0, 0, 0, 1, 0.9375, 1], opaque: false, hardness: 0.6, tool: 'shovel', sound: 'grass', hasItem: false, drops: [drop('dirt')] });
 
 const crop = (id: number, name: string, t: number, drops: Drop[]) =>
   plant(id, name, 'Crop', t, { hasItem: false, drops });

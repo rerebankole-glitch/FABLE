@@ -73,6 +73,7 @@ Art review tools (no browser needed):
 
 ```bash
 npm run art:atlas     # rebake the CC0 terrain/plant atlas into public/assets/atlas.png
+npm run art:faces     # face audit sheet: top/side/bottom/front for multi-sided blocks
 npm run art:packs     # one sheet per pack: every block tile and item icon, rendered to PNG
 npm run art:tiling    # each tile repeated 3x3 to check seams and pattern repetition
 ```

@@ -12,7 +12,7 @@ export const TILE_NAMES = [
   'chest_top', 'chest_side', 'chest_front', 'torch', 'lantern', 'ladder', 'door_top', 'door_bottom', 'bed_top', 'bed_side',
   'altar_top', 'altar_side', 'barrel_side', 'barrel_top',
   'tall_grass', 'fern', 'flower_red', 'flower_yellow', 'flower_blue', 'mushroom_brown', 'mushroom_red', 'dead_bush',
-  'cactus_side', 'cactus_top', 'reeds', 'farmland',
+  'cactus_side', 'cactus_top', 'reeds', 'farmland', 'farmland_side',
   'wheat_0', 'wheat_1', 'wheat_2', 'wheat_3', 'carrot_0', 'carrot_1', 'carrot_2', 'potato_0', 'potato_1', 'potato_2',
   'pumpkin_side', 'pumpkin_top', 'melon_side', 'melon_top',
   'crack_0', 'crack_1', 'crack_2', 'crack_3', 'crack_4', 'crack_5', 'crack_6', 'crack_7', 'crack_8', 'crack_9',
