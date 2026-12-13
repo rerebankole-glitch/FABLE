@@ -133,12 +133,15 @@ function grained(c: PainterCtx, ramp: RGB[], opts: { seed?: number; cell?: numbe
  * barely lighter than their neighbours, and at most a couple of hairline marks that are only a
  * shade darker than the rock itself. Almost nothing is outlined.
  */
-function stony(c: PainterCtx, ramp: RGB[], opts: { seed?: number; cells?: number; crevice?: number; style?: 'soft' | 'scatter' } = {}): void {
-  const { seed = 2, cells = 5, crevice = 1, style = STONE_STYLE } = opts;
+function stony(c: PainterCtx, ramp: RGB[], opts: { seed?: number; cells?: number; crevice?: number; style?: 'soft' | 'scatter'; grain?: number } = {}): void {
+  const { seed = 2, cells = 5, crevice = 1, style = STONE_STYLE, grain = 0.55 } = opts;
   if (style === 'scatter') {
     // per-pixel stone, as in the reference pack. No joints, no cells: the palette variation alone
     // carries it, and a couple of slightly darker pixels suggest depth without drawing cracks.
-    scatter(c, ramp, { seed, period: 4, spread: 1 });
+    // Stone is the SMOOTH end of the reference art: 4 distinct tones and a neighbour delta of 9.7,
+    // a deliberately quiet surface. It gets a low grain so it stays flat; soil and leaves, which
+    // measure 26-27, get the full speckle.
+    scatter(c, ramp, { seed, period: 4, spread: 1, grain });
     return;
   }
   const ncells = Math.max(3, Math.round(cells * Math.sqrt(K)));
@@ -194,11 +197,11 @@ function stony(c: PainterCtx, ramp: RGB[], opts: { seed?: number; cells?: number
  * supports both and `STONE_STYLE` picks. Per-pixel still needs a plausible palette: the pixels are
  * drawn from a distribution that clusters around a couple of tones, not uniformly across the ramp.
  */
-function scatter(c: PainterCtx, ramp: RGB[], opts: { seed?: number; period?: number; spread?: number; bias?: number; cell?: number; tinted?: boolean } = {}): void {
+function scatter(c: PainterCtx, ramp: RGB[], opts: { seed?: number; period?: number; spread?: number; bias?: number; cell?: number; tinted?: boolean; grain?: number } = {}): void {
   // period 4 over a 32px tile repeats the drift every 8 pixels, which at close range reads as a
   // grid of 8px squares rather than as rock. 7 puts the drift period near 4-5px, the scale a
   // 32px Minecraft-style tile actually wants.
-  const { seed = 2, period = 7, spread = 1, bias = 0, cell = 1, tinted = false } = opts;
+  const { seed = 2, period = 7, spread = 1, bias = 0, cell = 1, tinted = false, grain = 1.15 } = opts;
   const alpha = tinted ? TINT : 255;
   for (let y = 0; y < N; y++) {
     for (let x = 0; x < N; x++) {
@@ -221,9 +224,30 @@ function scatter(c: PainterCtx, ramp: RGB[], opts: { seed?: number; period?: num
       // turned every material into soft blobs -- the opposite of the crisp, flat look Jappa
       // describes. These weights keep the broad drift as the larger share without losing the grain
       // that makes a wall read as stone up close.
-      const drift = (valueNoise((qx / N) * period, (qy / N) * period, period, seed + 17) - 0.5) * 0.52;
+      //
+      // REBALANCED AGAIN, and this time on measurement rather than on how it looked to me.
+      // Local contrast -- the mean luminance step between neighbouring pixels -- is what makes a
+      // tile read as a material, and it is set almost entirely by the per-pixel term: `drift` is
+      // low-frequency, so neighbouring pixels share most of it and it contributes nothing to the
+      // neighbour delta. The old weights (drift 0.52, tri 0.40) therefore spent the tile's contrast
+      // budget on something the eye cannot see at pixel scale. Measured on dirt: the tri term could
+      // move at most 11.7 luminance across its full range, against a reference neighbour delta of
+      // 26.4. The speckle was structurally unable to reach the target, no matter how the ramp was
+      // built.
+      //
+      // Drift now carries the broad tonal drift at roughly a third of the amplitude, and the
+      // per-pixel term carries the texture. This is the balance the reference art actually has:
+      // Minecraft tiles are near-flat fields of a few discrete tones broken up by strong speckle.
+      //
+      // `grain` scales that per-pixel speckle per material, because the reference art does NOT use
+      // one recipe for everything. Measured neighbour-delta on real tiles: stone 9.7 (a smooth,
+      // almost flat rock), dirt 26.4, grass_side 27.0 (heavily broken surfaces). A single global
+      // grain is wrong for one of those two families whichever value it takes -- pushing grain up to
+      // fix dirt took stone from 9.3 to 22.1, more than doubling a measurement that had already
+      // matched the reference to within 4%.
+      const drift = (valueNoise((qx / N) * period, (qy / N) * period, period, seed + 17) - 0.5) * 0.26;
       const tri = (hash01(qx, qy, seed + 29) + hash01(qx, qy, seed + 41)) * 0.5 - 0.5;
-      let t = MID + drift * spread + tri * 0.40 * spread + bias;
+      let t = MID + drift * spread + tri * grain * spread + bias;
       // Quantise to a handful of steps. The reference art is per-pixel but every pixel is a *flat*
       // colour, so a wall of it has crisp edges; leaving the tone continuous made ours look like a
       // photographed texture rather than pixel art.
@@ -242,7 +266,7 @@ function planky(c: PainterCtx, ramp: RGB[], opts: { seed?: number; rows?: number
   // read as a grid
   const plankTone: number[] = [], plankSeed: number[] = [], seam: number[] = [];
   for (let r = 0; r < rows; r++) {
-    plankTone.push(0.42 + c.rnd(r, 0, seed) * 0.32);
+    plankTone.push(0.62 + c.rnd(r, 0, seed) * 0.28);
     plankSeed.push(Math.floor(c.rnd(0, r, seed + 1) * 1000));
     seam.push(Math.floor(c.rnd(r, 7, seed + 2) * N));
   }
@@ -253,7 +277,12 @@ function planky(c: PainterCtx, ramp: RGB[], opts: { seed?: number; rows?: number
       // long grain: stretched noise along the plank direction
       const grain = valueNoise(x / (0.62 * K), y / (5.5 * K), N, plankSeed[r]);
       t += (grain - 0.5) * 0.30;
-      t += (c.rnd(x, y, plankSeed[r]) - 0.5) * 0.07;
+      // The fine term was 0.07, which is less than one ramp step at 32px and so contributed nothing
+      // to the neighbour delta -- planks measured 11.7 against a reference 13.2 while the *coarse*
+      // grain was already the right shape. Only the pixel-scale term is lifted; the stretched grain
+      // term above is deliberately left alone because wood grain should stay smooth ALONG the plank
+      // and only break up ACROSS it.
+      t += (c.rnd(x, y, plankSeed[r]) - 0.5) * 0.20;
       // thin dark seam at the bottom of each plank, bright lip just above it
       if (ly >= rowH - 1) t -= 0.52;
       else if (ly === rowH - 2) t += 0.10;
@@ -403,9 +432,18 @@ const base = (hex: number): RGB => [(hex >> 16) & 255, (hex >> 8) & 255, hex & 2
 export const STONE_STYLE: 'soft' | 'scatter' = 'scatter';
 
 /**
- * Centre of the scatter distribution on the ramp (the reference sits below the middle).
+ * Centre of the scatter distribution on the ramp.
+ *
+ * This sat at 0.44 (deliberately well below the middle, on the theory that the reference "sits
+ * below the middle"), which measured uniformly too dark: every tile came out at roughly 0.8x the
+ * reference brightness -- stone 97 vs 125, dirt 84 vs 104, planks 103 vs 131. Swept against the
+ * five measured reference tiles the error falls 20.2 -> 19.3 -> 18.3 -> 15.9 -> 15.4 -> 14.3 as the
+ * anchor rises 0.44 -> 0.70, then climbs again (15.0 at 0.74, 16.2 at 0.78). 0.70 is the minimum.
+ *
+ * The old value was not wrong when it was written: it was tuned when toneAt INTERPOLATED the ramp,
+ * where a low anchor still averaged upward. Snapping to discrete tones removed that lift.
  */
-const MID = 0.44;
+const MID = 0.70;
 
 /**
  * How many flat tones the scatter field is allowed to use.
@@ -432,13 +470,17 @@ const LOW = 0.36, HIGH = 0.28;
 
 const RAMPS = {
   stone: buildRamp(base(0x7d7d84), 24, LOW, HIGH, 3),
-  deepStone: buildRamp(base(0x4a4a52), 24, LOW, HIGH, 3),
+  deepStone: buildRamp(base(0x4a4a52), 24, 0.26, 0.44, 3),
   dirt: buildRamp(base(0x795334), 6, LOW, HIGH, 9),
   grass: buildRamp(base(0x8f8f8f), 6, LOW, HIGH, 0),
   // Sand uses its own, much tighter ramp ends than everything else. The shared LOW/HIGH (0.36/0.28)
   // are tuned for rock, and applying them to sand gives a beach whose darkest grain is 24% below its
   // lightest -- which is what put the speckles back. Real sand is one tone with faint grain.
-  sand: buildRamp(base(0xc4b189), 8, 0.93, 0.06, 7),
+  // The ramp was (0.93, 0.06) -- a shadow end that only darkened by 7% and a highlight that mixed 6%
+  // toward white. That is not a ramp, it is one colour with rounding error: measured std 1.2 and
+  // neighbour delta 0.9, where real sand carries visible tan grain. Widened to a real range; sand is
+  // still the *lowest-contrast* material (it is a smooth dune, not soil), just no longer flat.
+  sand: buildRamp(base(0xcbb38a), 8, 0.74, 0.20, 7),
   redSand: buildRamp(base(0xb26a3c), 5, LOW, HIGH, 8),
   gravel: buildRamp(base(0x8a8580), 6, LOW, HIGH, 4),
   clay: buildRamp(base(0xa0a49a), 5, LOW, HIGH, 3),
@@ -496,7 +538,10 @@ export const PAINTERS: Record<string, Def> = {
   stone_bricks: mk((c) => courses(c, RAMPS.stoneBricks, { bh: 8, bw: 8, mortar: 0.44 })),
   bricks: mk((c) => courses(c, RAMPS.bricks, { bh: 4, bw: 8, mortar: 0.46, seed: 15 })),
   bedrock: mk((c) => stony(c, RAMPS.bedrock, { cells: 9, seed: 17, crevice: 1.3 })),
-  voidstone: mk((c) => stony(c, RAMPS.deepStone, { cells: 7, seed: 19, crevice: 1.0 })),
+  // deepslate is the one stone that is *darker* than stone but should not be *flatter*: measured at
+  // std 0.036 it sat just under the 0.038 floor that separates a surface from a flat fill. Same
+  // stone recipe, slightly stronger grain, so it keeps stone's quiet-rock character at a lower value.
+  voidstone: mk((c) => stony(c, RAMPS.deepStone, { cells: 7, seed: 19, crevice: 1.0, grain: 0.72 })),
   hellstone: mk((c) => { stony(c, RAMPS.bricks, { cells: 5, seed: 23 }); }),
   terracotta: mk((c) => {
     courses(c, buildRamp(base(0xa2543a), 6, 0.34, 0.50, 10), { bh: 8, bw: 16, mortar: 0.42, seed: 25 });
@@ -533,7 +578,11 @@ export const PAINTERS: Record<string, Def> = {
     c.buf.fill(0);
     const ctx = c;
     // dirt body first
-    mottle(ctx, RAMPS.dirt, { seed: 33, scale: 2.4, lumps: 4, grain: 0.14 });
+    // The dirt body of a grass block is the SAME dirt as the dirt tile and must measure the same way.
+    // It was painted with mottle() at grain 0.14, a smooth helper, which is why this one tile sat at
+    // a neighbour delta of 9.9 against a reference 27.0 while the dirt tile beside it was already
+    // within 2%. Same material, same recipe: scatter with the soil grain level.
+    scatter(ctx, RAMPS.dirt, { seed: 33, period: 3, spread: 1.62, bias: 0.04, cell: 2 });
     // then the grass skirt, with a ragged lower edge rather than a straight line
     for (let x = 0; x < N; x++) {
       const drop = 3 + Math.floor(hash01(x, 0, 77) * 2.6);
@@ -556,7 +605,8 @@ export const PAINTERS: Record<string, Def> = {
     // the blotches were mottle lumps at nearly the same value as the base, and the ripple sine
     // produced a soft repeating smear. Reference sand is a flat, warm, fine speckle: almost no
     // structure, a tight value band, and the warmth carries it.
-    scatter(c, RAMPS.sand, { seed: 36, period: 4, spread: 0.55, bias: 0.06, cell: 1 });
+    // sand is a flat warm field with the barest grain; the reference has almost no contrast here
+    scatter(c, RAMPS.sand, { seed: 36, period: 4, spread: 0.62, bias: 0.06, cell: 1, grain: 0.85 });
     // "A few slightly coarser grains" used to be `toneAt(RAMPS.sand, 0.30)` on 6% of pixels -- a
     // tone from the deep-shadow end of the ramp stamped onto a beach. Measured, the darkest grain
     // sat 45% below the mean and was scattered over a third of the tile once the quantiser's own

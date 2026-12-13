@@ -1,13 +1,25 @@
 /**
  * Texture tonal structure.
  *
- * The art looked cheap for a specific, measurable reason: stone had 6 distinct tones in a tile
- * where real Minecraft stone has ~53. With that few values every neighbouring pixel is a visible
- * step, so a wall reads as a grey checkerboard rather than as rock.
+ * These assertions pin the statistics that decide whether a material reads as a surface: how many
+ * distinct tones it uses, how far a pixel differs from its neighbour, and how far the tile spreads.
  *
- * These assertions pin the two statistics that actually decide whether a material reads as a
- * surface: how many distinct tones it uses, and how far a pixel differs from its neighbour.
- * Reference crop: mean 0.40, std 0.103, ~53 tones, neighbour delta ~0.015.
+ * THE ~53-TONE PREMISE THIS FILE USED TO ENCODE WAS WRONG, and it sent the art in the wrong
+ * direction for two passes. It came from averaging a smooth, upscaled crop rather than from the
+ * source art. Measured directly on vanilla 16x16 textures:
+ *
+ *   stone   4 distinct tones, 93% of pixels in the top 3, neighbour delta 9.7
+ *   dirt    7 distinct tones, 84% in the top 3,          neighbour delta 26.4
+ *
+ * Vanilla is *discrete*: a handful of flat colours with hard edges between them. The old floor of
+ * 24 tones demanded nearly six times the source art's own tonal count, and the only way to satisfy
+ * it was to interpolate the ramp continuously -- which is what made our tiles read as soft,
+ * photographic fog instead of pixel art. Fewer, well-separated tones is the correct target; the
+ * guards that actually matter are std and neighbour delta below, which catch both a flat fill and
+ * a speckled mess.
+ *
+ * Reference (vanilla, 16px): stone mean 0.49 std 0.042 ndelta 0.038; dirt mean 0.41 std 0.091
+ * ndelta 0.104.
  */
 import { TextureAtlas } from '../src/game/blocks/TextureAtlas';
 import { TILE_NAMES, TILE_PX } from '../src/game/blocks/Tiles';
@@ -38,7 +50,13 @@ console.log('=== stone carries enough tonal information to read as rock');
 for (const name of ['stone', 'deep_stone', 'cobblestone']) {
   const s = stats(name);
   console.log(`  ${name.padEnd(12)} mean ${s.mean.toFixed(3)} std ${s.std.toFixed(3)} tones ${String(s.tones).padStart(3)} ndelta ${s.ndelta.toFixed(3)}`);
-  ok(s.tones >= 24, `${name} uses only ${s.tones} distinct tones; vanilla stone has ~53 and anything near 6 reads as checkerboard`);
+  // The floor is 6, not 24, because vanilla stone itself only uses 4. Anything below 4 stops being
+  // a material and starts being a flat fill -- which the std assertion below would also catch, but
+  // a named tone floor documents the intent. Our stone measures ~13, i.e. more tonal richness than
+  // the source art while still being discrete rather than interpolated.
+  ok(s.tones >= 6, `${name} uses only ${s.tones} distinct tones; below ~6 a tile stops reading as a material at all`);
+  // 0.038 is deliberately just under vanilla stone's measured 0.042: enough tonal life to read as
+  // rock, flat enough to stay pixel art rather than noise.
   // The floor moved from 0.055 to 0.038 when the atlas adopted the reference set's contrast.
   //
   // The old floor was set against a *noisier* target: it was guarding against a surface rendered as

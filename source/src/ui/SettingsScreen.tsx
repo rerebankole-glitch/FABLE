@@ -148,6 +148,13 @@ export function SettingsScreen() {
             <Toggle label="Weather" value={s.weather} onChange={(v) => set('weather', v)} on={t('on')} off={t('off')} />
             <Toggle label="Fog" value={s.fog} onChange={(v) => set('fog', v)} on={t('on')} off={t('off')} />
             <Toggle label="Show Coordinates" value={s.showCoordinates} onChange={(v) => set('showCoordinates', v)} on={t('on')} off={t('off')} />
+            {/* The one-file build is served beside the split build, so this is a real download rather
+                than a rebuild instruction. A plain anchor is deliberate: the browser's own download
+                UI beats anything worth writing for a 1.6 MB file. */}
+            <a className="mc-btn download-btn" href="./fable.html" download="fable.html"
+               title="Download the whole game as one self-contained HTML file">
+              Download as one file
+            </a>
             <Slider label="Brightness" value={s.brightness} min={0} max={1} step={0.05} onChange={(v) => set('brightness', v)} format={(v) => v <= 0 ? 'Moody' : v >= 1 ? 'Bright' : pct(v)} />
             <Slider label="Cloud Height" value={s.cloudHeight} min={100} max={220} step={4} onChange={(v) => set('cloudHeight', v)} format={(v) => v + ' blocks'} />
             <Toggle label="Shader Pack" value={s.shaders} onChange={(v) => set('shaders', v)} on={t('on')} off={t('off')} />

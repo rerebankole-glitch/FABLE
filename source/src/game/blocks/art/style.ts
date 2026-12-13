@@ -78,10 +78,30 @@ function rotateHue(c: RGB, deg: number): RGB {
 export function buildRamp(base: RGB, tones = 5, low = 0.44, high = 0.34, warm = 8): RGB[] {
   const shadow = shade(rotateHue(base, -warm / 2), low);
   const highlight = mix(rotateHue(base, warm / 2), [255, 255, 255], high);
+  // Step the tones EVENLY IN LUMINANCE, not evenly in the 0..1 parameter.
+  //
+  // The parameter was split evenly (half the tones below the base, half above) but the two halves
+  // have very different luminance spans: a bright material like sand (lum 180) with low=0.44 drops
+  // 100 luminance into shadow while high=0.34 only lifts 26 toward white. Spacing the entries evenly
+  // in `t` therefore packed the highlight end -- sand's ramp came out 182/190/198/206, four entries
+  // inside 24 luminance. Since toneAt snaps, those were four names for one tone, and the whole upper
+  // half of every bright ramp had no contrast to offer. That is the measured reason our tiles sat at
+  // half the reference's neighbour-delta (dirt 12.8 vs 26.4): the painter was choosing between tones
+  // that were nearly the same colour.
+  //
+  // Walking luminance instead gives every entry real separation, so a snapped tone is a *visible*
+  // step -- the discrete, hard-edged structure the reference art actually has.
+  const lumOf = (c: RGB) => c[0] * 0.299 + c[1] * 0.587 + c[2] * 0.114;
+  const Ls = lumOf(shadow), Lb = lumOf(base), Lh = lumOf(highlight);
   const out: RGB[] = [];
   for (let i = 0; i < tones; i++) {
     const t = tones === 1 ? 0.5 : i / (tones - 1);
-    out.push(t < 0.5 ? mix(shadow, base, t * 2) : mix(base, highlight, (t - 0.5) * 2));
+    const target = Ls + (Lh - Ls) * t;
+    out.push(
+      target < Lb
+        ? mix(shadow, base, (target - Ls) / Math.max(1e-6, Lb - Ls))
+        : mix(base, highlight, (target - Lb) / Math.max(1e-6, Lh - Lb)),
+    );
   }
   return out;
 }
@@ -93,22 +113,28 @@ export function mid(ramp: RGB[]): RGB {
 
 /** pick a ramp entry from a continuous 0..1 tone, so callers can work smoothly */
 export function toneAt(ramp: RGB[], t: number): RGB {
-  // INTERPOLATE the ramp, do not snap to its stops.
+  // SNAP to the nearest ramp entry -- do NOT interpolate.
   //
-  // This was the single biggest reason the tiles looked wrong. A 6-tone ramp sampled with
-  // Math.round() gives a 6-colour texture, and a 6-colour field has hard steps at every edge - that
-  // is the "shattered glass" look. Measured against real Minecraft stone (53 distinct tones,
-  // neighbour delta 0.015) our stone had 6 tones and the same average neighbour delta, so the
-  // texture read as a handful of flat plates instead of a surface.
+  // This reverses an earlier decision, and the reason is worth recording because it took two passes
+  // to get right. An intermediate version interpolated the ramp, on the theory that a 6-tone ramp
+  // sampled with Math.round() gives a "6-colour field with hard steps at every edge". The theory was
+  // half right: hard steps between tones are exactly what pixel art wants, and the interpolation
+  // that removed them is what made the tiles look soft and photographic.
   //
-  // Interpolating costs nothing, keeps the authored colour language, and restores the hundreds of
-  // near-neighbour values that make a surface look like a material.
+  // Measured against real Minecraft textures at 16x16, the reference art is *discrete*:
+  //
+  //   MC stone       4 distinct tones, 93% of pixels in the top 3, neighbour delta 9.7
+  //   MC dirt        7 distinct tones, 84% in the top 3,          neighbour delta 26.4
+  //
+  // Ours, with interpolation, carried 25-62 distinct tones at a neighbour delta of 8-13 -- half the
+  // contrast of the reference, because every edge was a fraction of a step. Fewer, wider-separated
+  // tones with hard edges between them is both closer to the source and *cheaper*: no blend maths.
+  //
+  // The ramp still needs enough entries that a material reads as a surface rather than a poster, so
+  // buildRamp is asked for more tones; it is the *snapping* that makes them discrete.
   const n = ramp.length - 1;
   const x = Math.max(0, Math.min(1, t)) * n;
-  const i = Math.floor(x), f = x - i;
-  if (i >= n) return ramp[n];
-  const a = ramp[i], b = ramp[i + 1];
-  return [clamp255(a[0] + (b[0] - a[0]) * f), clamp255(a[1] + (b[1] - a[1]) * f), clamp255(a[2] + (b[2] - a[2]) * f)];
+  return ramp[Math.round(x)];
 }
 
 /** multiply a colour by a factor (used for AO, seams and shadow bands) */
