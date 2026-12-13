@@ -157,6 +157,15 @@ function sunlit(x: number, y: number, z: number): boolean {
 const SKY_TOP: [number, number, number] = [0x4a / 255, 0x7d / 255, 0xd8 / 255];
 const SKY_HORIZON: [number, number, number] = [0x9d / 255, 0xc4 / 255, 0xf0 / 255];
 const FOG: [number, number, number] = [0xb8 / 255, 0xd2 / 255, 0xf0 / 255];
+/** cloud layer height, matching Environment.cloudHeight */
+const CLOUD_Y = 150;
+const CLOUD: [number, number, number] = [0xf2 / 255, 0xf5 / 255, 0xfa / 255];
+/** small deterministic 0..1 hash for the cloud mask */
+const chash = (x: number, z: number, seed: number): number => {
+  let h = (x * 374761393 + z * 668265263 + seed * 1442695040) | 0;
+  h = (h ^ (h >>> 13)) * 1274126177 | 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
 
 // ---------------------------------------------------------------- raycast a column
 const t0 = Date.now();
@@ -267,7 +276,16 @@ for (let py = 0; py < H; py++) {
       g = (tg / 255) * light * cg;
       b = (tb / 255) * light * cb;
       // fog
-      const f = Math.min(1, Math.max(0, (hit.t - 40) / 90));
+      //
+      // This started at 40 blocks and saturated by 130, which in practice meant anything past the
+      // first couple of trees was pure white: on a forest seed the whole frame past ~30 blocks was
+      // unreadable, and the landscapes that make the game look like Minecraft were being erased by
+      // the very term meant to add depth. Minecraft's own fog is subtle well beyond its render
+      // distance -- terrain stays legible up to the horizon and only the far edge softens.
+      //
+      // Start pushed out to 96 blocks and the ramp stretched to 160, so the near field is untouched
+      // and the effect reads as atmospheric depth rather than as milk.
+      const f = Math.min(1, Math.max(0, (hit.t - 96) / 160));
       r = r * (1 - f) + FOG[0] * f; g = g * (1 - f) + FOG[1] * f; b = b * (1 - f) + FOG[2] * f;
     } else {
       // sky gradient
@@ -281,6 +299,35 @@ for (let py = 0; py < H; py++) {
       r += Math.pow(sd, 900) * 2.2 + Math.pow(sd, 18) * 0.35;
       g += Math.pow(sd, 900) * 2.0 + Math.pow(sd, 18) * 0.30;
       b += Math.pow(sd, 900) * 1.5 + Math.pow(sd, 18) * 0.18;
+    }
+    // CLOUDS, composited over BOTH branches.
+    //
+    // The real game draws a big blocky cloud layer (Environment.clouds, a voxel sheet at y=150);
+    // this offline renderer drew none, so every screenshot had an empty gradient sky while the game
+    // and Minecraft both carry cloud cover across the top of the frame. A screenshot that omits what
+    // the game draws is not a screenshot of the game. It has to be applied outside the hit/sky
+    // branch, because a cloud is visible against the SKY -- an earlier attempt put this inside the
+    // terrain branch and therefore only ever tested rays that had already struck a block.
+    if (dy > 0.001) {
+      const tCloud = (CLOUD_Y - cam.pos[1]) / dy;
+      if (tCloud > 0 && (!hit || tCloud < hit.t)) {
+        const cx = cam.pos[0] + dx * tCloud, cz = cam.pos[2] + dz * tCloud;
+        // Clump in two scales: a coarse mask decides broad cloud banks, a second finer one erodes
+        // their edges. A single hash cell gave an unbroken chequerboard of squares across the whole
+        // sky -- 12-block cells tiling edge to edge is not what a cloud layer looks like.
+        const bank = chash(Math.floor(cx / 48), Math.floor(cz / 48), 91);
+        const fine = chash(Math.floor(cx / 12), Math.floor(cz / 12), 137);
+        if (bank > 0.42 && fine > 0.36) {
+          // Fade toward the horizon. Clouds converge to sub-pixel size as the plane approaches eye
+          // level, which aliased into a hard moiré band right at the horizon line; atmospheric
+          // distance should soften them instead, which is also what the game's own cloud shader does.
+          const fade = Math.min(1, Math.max(0, 1 - (tCloud - 220) / 260));
+          const a = 0.92 * fade;
+          r = r * (1 - a) + CLOUD[0] * a;
+          g = g * (1 - a) + CLOUD[1] * a;
+          b = b * (1 - a) + CLOUD[2] * a;
+        }
+      }
     }
     img[o] = Math.min(255, Math.max(0, r * 255));
     img[o + 1] = Math.min(255, Math.max(0, g * 255));
