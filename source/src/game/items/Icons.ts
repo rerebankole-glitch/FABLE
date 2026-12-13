@@ -815,7 +815,7 @@ function drawArt(ctx: CanvasRenderingContext2D, art: string[], colors: Record<st
   const N = art.length >= 24 ? 32 : 16;
   const off = Math.floor((N - art.length) / 2);
   // An authored 'o' is the rim. Auto-expanding around it turned every 1px handle into a 3px
-  // blob, which is what made tools look painted instead of like 16x16 item art.
+  // blob, which is what made tools look painted instead of like flat item art.
   const authored = art.some((row) => row.includes('o'));
   const g: string[][] = Array.from({ length: N }, () => Array(N).fill(''));
   art.forEach((row, y) => {
@@ -979,10 +979,10 @@ export function itemPixels(id: string): ImageData {
 }
 
 /**
- * Native art resolution of an item icon: the hand-drawn sprites are 16x16 painted at 2x into the
- * 32x32 icon, so the 3D item model must be extruded at 16 — otherwise every art pixel becomes a
- * 2x2 clump of voxels, which is what made held items look chunky and soft-edged. A resource pack
- * can supply a higher-resolution icon, in which case the model follows the icon.
+ * Native art resolution of an item icon. Weapon sprites are authored at 32x32 and drawn 1:1, so
+ * their held model is extruded at 32; the 16x16 procedural/item sprites are painted at 2x and
+ * extruded at 16, otherwise every art pixel becomes a 2x2 clump of voxels. A resource pack can
+ * supply a different resolution, in which case the model follows the icon.
  */
 export function itemArtSize(id: string): number {
   if (packIconLookup?.(id)) return ICON_PX;
