@@ -1,7 +1,7 @@
 {
   "name": "fable-desktop",
   "productName": "FABLE",
-  "version": "5.1.0",
+  "version": "5.3.0",
   "description": "FABLE - a voxel adventure. Desktop build for Steam, itch.io and the Microsoft Store.",
   "private": true,
   "main": "main.cjs",

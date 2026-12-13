@@ -1,6 +1,6 @@
 # Minecraft feature timeline — what the game contains, update by update
 
-Derived from `YTSave.to_..._every-major-minecraft-update-in-154-sec_003_480p.mp4` (2:34, 480p,
+Derived from `major-updates-154s.mp4` (2:34, 480p,
 uploaded to the repo root). The video is a chronologically ordered studio tour: each beat shows one
 update's year, its headline name, and its new blocks/items/mobs laid out on a flat white backdrop.
 

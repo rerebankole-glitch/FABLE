@@ -1,5 +1,10 @@
 # FABLE — Playtest Report (session 2026-09-09)
 
+> **Version note (2026-12-13):** the entries below are dated session logs and quote the version
+> string as it stood during each session. They are history, not the current release. The app, both
+> READMEs, `package.json`, the desktop package and the landing page now share one number:
+> `GAME_VERSION` in `source/src/game/core/brand.ts` (currently **5.3**), enforced by `test:site`.
+
 Scope: a full pass over the live game's systems — title/menu, new survival game, movement, first-person
 view, block breaking with every tool, item collection, inventory + drag/drop + hover, hotbar, combat,
 health & hunger HUD, terrain/caves/ores/structures, day–night, audio, crafting, survival, death/respawn,
@@ -756,3 +761,31 @@ host can render WebGL), so the storefront layout, the preview strips and the in-
 reviewed as rendered pixel data and DOM/atlas-level tests, **not** clicked through in a real browser.
 The remaining open items are unchanged: real-browser pass on desktop and touch (1), fluid flow (2),
 shaped stairs/slabs (3), mobile frame timing (4), live multiplayer smoke (5).
+
+---
+
+## 2026-12-13 — release repair follow-up
+
+The defects this report left open in the release path were fixed in one pass:
+
+- **PWA:** `sw.js` precached the previous release's `index-BCjrjvn-.js` and `style-c3N4IbBQ.css`, so
+  `caches.addAll()` rejected and the worker never installed. `publish:pages` now rebuilds and
+  regenerates the worker in one command, and `test:site` fails if any precached URL is missing.
+- **Leaf art:** `set(..., alpha 0)` was a no-op, so oak had no cut-outs at all; birch removed whole
+  4x4 cells and read as a sieve. A `clear()` primitive plus a fixed, isolated `leafGaps()` pass now
+  gives every canopy 5-9 holes of 2-3px (measured at `TILE_PX = 32`).
+- **Quality gates:** the 3 sun-shadow assertions now encode the soft 9-ray design instead of the old
+  hard-shadow lattice; the 2 test type errors are fixed; the playtest samples 32px tiles correctly
+  and exits non-zero on failure; all 34 suites (4760 assertions) pass.
+- **Versioning:** `GAME_VERSION`, both READMEs, package/lock/desktop metadata and the landing page are
+  all **5.3**, enforced by `test:site`.
+- **Repo:** the duplicate root `music/` copy was removed (the deployed `game/music/` is the single
+  source), reference art moved under `docs/art/`, and the sample pack/video moved under
+  `source/reference/`.
+
+Newly verified here, not previously: a live two-client multiplayer smoke test (join, player list,
+movement, block edit, chat, ping/pong, leave, reconnect with edit replay, `/save`) passed 12/12.
+
+**Still open, unchanged:** fluid flow simulation, properly shaped/rotatable stairs and slabs,
+measured browser/mobile frame time, and a real-browser desktop/touch pass. Those are feature and
+device-verification work, not release defects.

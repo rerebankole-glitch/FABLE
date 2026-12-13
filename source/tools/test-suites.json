@@ -31,5 +31,6 @@
   "test:painters",
   "test:sunshadow",
   "test:shadow",
-  "test:teleport"
+  "test:teleport",
+  "test:site"
 ]

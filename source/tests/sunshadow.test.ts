@@ -35,9 +35,11 @@ console.log('=== a point is never in its own shadow');
   for (let x = 4; x < 44; x++) for (let z = 4; z < 44; z++) lit += flat.visible(x, 64.5, z);
   ok(lit === 40 * 40, `flat ground lit from above: ${lit}/${40 * 40} (a point shadowing itself is the failure mode)`);
 
-  // Same map, a point well below the surface is shadowed.
+  // A point below the surface is deliberately reported as sky-lit: the sun channel only models
+  // direct sun, and caves/overhangs are darkened by the separate sky/block light channels. Asking
+  // the sun map to shadow them made 65% of the mesh read as dusk.
   const under = flat.visible(24, 40, 24);
-  ok(under === 0, 'a point 24 blocks below flat ground is in shadow');
+  ok(under === 1, 'a point below the surface is left to the light channels, not double-darkened');
 }
 
 console.log('=== a wall casts a shadow along the sun, not against it');
@@ -59,7 +61,10 @@ console.log('=== a wall casts a shadow along the sun, not against it');
   const DOWN = 8;
   const sx = 24 - SUN_DIR.x * DOWN;
   const sz = 24 - SUN_DIR.z * DOWN;
-  ok(wall.visible(sx, 60.5, sz) === 0, `a point ${DOWN} blocks downwind along the sun azimuth is shadowed`);
+  // The sun is sampled as a disc (nine rays), so a 1-block pillar blocks only part of it: the
+  // downwind point is partly shadowed, not 0. A hard 0 here was the old single-ray design.
+  const downwind = wall.visible(sx, 60.5, sz);
+  ok(downwind > 0 && downwind < 0.95, `a point ${DOWN} blocks downwind is partly shadowed (${downwind.toFixed(2)})`);
   // The mirror point, upwind, must be lit.
   const ux = 24 + SUN_DIR.x * DOWN;
   const uz = 24 + SUN_DIR.z * DOWN;
@@ -89,20 +94,35 @@ console.log('=== leaves do not cast a column shadow');
 console.log('=== mesher applies the shadow exactly once per face');
 {
   const m = meshChunk(region, 0, 0, true, true);
+  // Brightness before the cast shadow is AO_CURVE * face.shade. The shadow multiplies that by a
+  // factor between SUN_SHADOW (0.72) and 1, and the field is blurred, so values are continuous --
+  // there is no longer a four-value lattice to compare against. What must still hold: no vertex is
+  // darker than one application of the shadow (0.72x), which is what catches a double-applied
+  // shadow; and some vertices are genuinely shadowed.
+  const AO = [0.5, 0.66, 0.83, 1.0];
+  const FACE = [1.0, 0.8, 0.65, 0.5];
+  const SUN_SHADOW = 0.72;
   const clean: number[] = [];
-  for (const a of [0.5, 0.66, 0.83, 1.0]) for (const f of [1.0, 0.8, 0.65, 0.5]) clean.push(a * f);
-  let lit = 0, shadowed = 0, other = 0;
+  for (const a of AO) for (const f of FACE) clean.push(a * f);
+  clean.sort((a, b) => a - b);
+  let lit = 0, shadowed = 0, double = 0, out = 0;
   for (let i = 2; i < m.opaque.light.length; i += 3) {
     const s = m.opaque.light[i];
-    if (clean.some((c) => Math.abs(c - s) < 0.004)) lit++;
-    else if (clean.some((c) => Math.abs(c * 0.72 - s) < 0.004)) shadowed++;
-    else other++;
+    if (!(s > 0) || s > 1 + 1e-6) { out++; continue; }
+    // The smallest full-brightness shade at or above this value is its pre-shadow parent.
+    let parent = Infinity;
+    for (const c of clean) if (c >= s - 1e-4 && c < parent) parent = c;
+    if (parent === Infinity) { out++; continue; }
+    if (s < parent * SUN_SHADOW - 1e-4) double++;
+    else if (parent - s < 4e-4) lit++;
+    else shadowed++;
   }
-  const total = lit + shadowed + other;
-  ok(other === 0, `${other} vertices have a shade outside the AO*face*shadow lattice (double-applied shadow)`);
-  ok(shadowed > 0, 'a normal chunk contains some shadow');
+  const total = lit + shadowed + double + out;
+  ok(out === 0, `${out} vertices have a shade outside 0..1 (invalid lighting)`);
+  ok(double === 0, `${double} vertices are darker than one shadow application (double-applied shadow)`);
+  ok(shadowed > 0, 'a normal chunk contains some cast shadow');
   ok(shadowed / total < 0.75, `${(shadowed / total * 100).toFixed(0)}% of vertices are shadowed -- the terrain would read as overcast`);
-  console.log(`  ${lit} lit, ${shadowed} shadowed (${(shadowed / total * 100).toFixed(1)}%), ${other} unexpected`);
+  console.log(`  ${lit} lit, ${shadowed} shadowed (${(shadowed / total * 100).toFixed(1)}%), ${double} double-applied, ${out} invalid`);
 }
 
 console.log('=== the shadow survives greedy merging');

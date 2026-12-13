@@ -1,4 +1,4 @@
-# FABLE 5.1
+# FABLE 5.3
 
 An original voxel sandbox adventure that runs entirely in the browser. TypeScript + three.js + React, with procedural
 terrain, block textures, item icons and sound effects. The original soundtrack and font are bundled project assets;
