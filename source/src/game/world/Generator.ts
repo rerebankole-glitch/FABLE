@@ -171,6 +171,8 @@ export class Generator {
     else if (t < 0.7) biome = hu < 0.3 ? BIOME.PLAINS : hu < 0.55 ? BIOME.FOREST : hu < 0.75 ? BIOME.BIRCH_FOREST : BIOME.DARK_FOREST;
     else if (t < 0.85) biome = hu < 0.3 ? BIOME.SAVANNA : hu < 0.6 ? BIOME.FOREST : h < 70 ? BIOME.SWAMP : BIOME.FOREST;
     else biome = hu < 0.35 ? BIOME.DESERT : hu < 0.5 ? (p > 0.55 ? BIOME.BADLANDS : BIOME.SAVANNA) : BIOME.JUNGLE;
+    if (biome === BIOME.FOREST && t > 0.43 && t < 0.68 && hu > 0.48 && hu < 0.72
+      && this.detail.fbm2(x / 360 + 125, z / 360 + 125, 2) > 0.08) biome = BIOME.DAPPLED_FOREST;
     if (biome === BIOME.SWAMP) h = lerp(h, 63.5, 0.6);
     if (biome === BIOME.BADLANDS) h += smoothstep(0.55, 0.8, p) * 12;
     return { h, biome, temp: t, cont: c };
@@ -350,8 +352,32 @@ export class Generator {
     vein(B.GOLD_ORE, 3, 4, 30, 3, 6);
     vein(B.EMBER_ORE, 4, 4, 16, 4, 8);
     vein(B.CRYSTAL_ORE, 1, 2, 14, 2, 5, 0.7);
+    vein(B.SULFUR_ORE, 7, 8, 42, 4, 8);
+    vein(B.CINNABAR_ORE, 3, 5, 32, 3, 6, 0.8);
     vein(B.DIRT, 3, 20, 70, 8, 14);
     vein(B.GRAVEL, 2, 10, 60, 8, 14);
+
+    // Cold caverns grow thin brittle-ice shelves; sulfur chambers pick up warm yellow deposits.
+    // Both are seeded from world coordinates, so chunk order cannot change their layout.
+    for (let lx = 1; lx < S - 1; lx++) for (let lz = 1; lz < S - 1; lz++) {
+      const col = colAt(lx, lz);
+      const wx = ox + lx, wz = oz + lz;
+      for (let y = 8; y < 46; y++) {
+        if (data[blockIndex(lx, y, lz)] !== B.AIR) continue;
+        const cold = col.temp < 0.24;
+        const sulfur = this.cave3.noise3D(wx / 24, y / 16, wz / 24) > 0.48;
+        if (!cold && !sulfur) continue;
+        for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+          const tx = lx + dx, ty = y + dy, tz = lz + dz;
+          if (ty < 2 || ty >= H - 1) continue;
+          const i = blockIndex(tx, ty, tz);
+          const wall = data[i];
+          if ((wall !== B.STONE && wall !== B.DEEP_STONE) || hash2(seed ^ (cold ? 0x1ce : 0x5a1f), wx + dx, (y + dy) * 31 + wz + dz) > 0.12) continue;
+          data[i] = cold ? B.BRITTLE_ICE : B.SULFUR_BLOCK;
+          break;
+        }
+      }
+    }
 
     // ---- decorations: trees (from padded columns so they cross chunk borders) ----
     for (let lx = -MARGIN + 1; lx < S + MARGIN - 1; lx++) {
@@ -468,6 +494,25 @@ export class Generator {
       for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) set(x, y, z, id, force);
     };
     const villageRegion = hash2(seed ^ 0x1111, Math.floor(cx / 5), Math.floor(cz / 5)) < 0.16;
+
+    if (c.biome === BIOME.DAPPLED_FOREST && flat && hc > SEA_LEVEL + 1 && sr < 0.045) {
+      // A weathered poplar shelter, left with a bedroll, cushions and a small supply chest.
+      const x0 = ox + 5, z0 = oz + 5, y0 = hc;
+      fill(x0, y0, z0, x0 + 5, y0, z0 + 5, B.POPLAR_PLANKS);
+      fill(x0 + 1, y0 + 1, z0 + 1, x0 + 4, y0 + 3, z0 + 4, B.AIR);
+      for (const [x, z] of [[x0 + 1, z0 + 1], [x0 + 4, z0 + 1], [x0 + 1, z0 + 4], [x0 + 4, z0 + 4]]) {
+        set(x, y0 + 1, z, B.POPLAR_LOG, true);
+        set(x, y0 + 2, z, B.POPLAR_LOG, true);
+      }
+      for (let x = x0 + 1; x <= x0 + 4; x++) set(x, y0 + 3, z0 + 2, B.WOOL, true);
+      for (let z = z0 + 1; z <= z0 + 4; z++) set(x0 + 2, y0 + 3, z, B.WOOL, true);
+      set(x0 + 2, y0 + 1, z0 + 1, B.STRAW_BED, true);
+      set(x0 + 3, y0 + 1, z0 + 1, B.CUSHION, true);
+      set(x0 + 2, y0 + 1, z0 + 3, B.CHEST, true);
+      loot.push({ x: x0 + 2, y: y0 + 1, z: z0 + 3, table: 'ruins' });
+      set(x0 + 3, y0 + 1, z0 + 3, B.TORCH, true);
+      return;
+    }
 
     if (biome.villages && flat && hc > SEA_LEVEL + 1 && ((villageRegion && sr < 0.5) || sr < 0.012)) {
       // ---- village house ----
@@ -684,7 +729,8 @@ export class Generator {
 
 // ---------------- Trees ----------------
 const LEAF: Record<string, number> = { oak: B.OAK_LEAVES, birch: B.BIRCH_LEAVES, spruce: B.SPRUCE_LEAVES, dark: B.DARK_LEAVES, jungle: B.OAK_LEAVES, acacia: B.OAK_LEAVES, swamp: B.OAK_LEAVES };
-const LOG: Record<string, number> = { oak: B.OAK_LOG, birch: B.BIRCH_LOG, spruce: B.SPRUCE_LOG, dark: B.DARK_LOG, jungle: B.DARK_LOG, acacia: B.DARK_LOG, swamp: B.OAK_LOG };
+LEAF.poplar = B.POPLAR_LEAVES;
+const LOG: Record<string, number> = { oak: B.OAK_LOG, birch: B.BIRCH_LOG, spruce: B.SPRUCE_LOG, dark: B.DARK_LOG, poplar: B.POPLAR_LOG, jungle: B.DARK_LOG, acacia: B.DARK_LOG, swamp: B.OAK_LOG };
 
 export function placeTree(type: TreeType, x: number, y: number, z: number, rng: () => number, set: SetBlockFn): void {
   if (type === 'none') return;
@@ -770,6 +816,16 @@ export function placeTree(type: TreeType, x: number, y: number, z: number, rng: 
       const by = y + 3 + Math.floor(rng() * (h - 5));
       const dx = rng() < 0.5 ? -1 : 1, dz = rng() < 0.5 ? -1 : 1;
       set(x + dx, by, z, log, true); set(x + dx * 2, by + 1, z + dz, log, true); blob(x + dx * 2, by + 2, z + dz, 2, true); blob(x + dx * 2, by + 3, z + dz, 1, true);
+    }
+  } else if (type === 'poplar') {
+    const h = 8 + Math.floor(rng() * 4);
+    for (let i = 0; i < h; i++) set(x, y + i, z, log, true);
+    for (let dy = -2; dy <= 2; dy++) {
+      const r = dy === 2 ? 0 : dy === -2 ? 1 : 2;
+      for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
+        if (Math.abs(dx) === r && Math.abs(dz) === r && rng() < 0.5) continue;
+        set(x + dx, y + h - 1 + dy, z + dz, leaf);
+      }
     }
   } else if (type === 'acacia') {
     const h = 4 + Math.floor(rng() * 2);

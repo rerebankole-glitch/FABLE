@@ -89,14 +89,8 @@ synth produced for them.
 `digSound` and `stepSound` in `src/game/audio/Audio.ts` were rewritten to these measured centres.
 Both carry the numbers in comments so the reasoning survives.
 
-Still unaddressed and worth doing next, now that the data exists:
-
-- **Step duration** — vanilla is ~0.5 s, ours is 0.08–0.16 s, so footsteps read as ticks rather
-  than steps.
-- **Relative loudness** — vanilla spans RMS 0.007 (grass step) to 0.099 (pickup). Ours is nearly
-  flat, so quiet events are too loud and the pickup does not punch.
-- **Pickup / XP** — should be a 770 Hz pop and a ~4.4 kHz sparkle; ours are 700→1400 Hz and a
-  mid-range tone.
+The Round 2 follow-up below addressed these audio gaps: longer, material-specific steps; relative
+surface loudness; and measured pickup, XP, and level-up envelopes.
 
 ## Colour grading: what was actually wrong
 
@@ -457,3 +451,32 @@ into a gradient. The shadow is weighted by `dot(faceNormal, sun)` so a wall faci
 a flat multiplier darkened every face in the same patches, which reads as overcast rather than as
 sun and shade. On real terrain it reaches 8.5% of top faces at up to 8% darker, and costs ~5 ms per
 chunk on top of the mesh.
+
+## Round 6 — real foliage cut-outs and mining hit duration
+
+The foliage probe had two independent indexing/alpha mistakes. It sampled a 32x32 tile with a
+16-pixel row stride, so each tree type was measured from only part of its texture. After fixing the
+probe to use `TILE_PX`, it exposed the actual art bug: `PainterCtx.set()` returned for alpha zero,
+making the leaf painters' explicit cut-outs no-ops. Alpha-zero writes now clear those pixels, and
+the clumped leaf styles keep their darker texture structure while using small, irregular gaps.
+
+The full-size probe now reports 5.7% transparent pixels in oak, 4.3% in birch, 3.1% in spruce, and
+2.9% in dark leaves; connected gaps are 3-6 pixels at most. The playtest and art regression test
+both use the actual `TILE_PX` stride.
+
+Mining hit *brightness* had already been tuned to the measured spectral centres, but its envelope
+was still much shorter than the reference samples. Procedural dig envelopes now follow the measured
+durations: grass 0.50 s, stone/wood/gravel 0.49 s, sand 0.31 s, and cloth 0.20 s. The same sound
+shapes remain original synthesis; placement uses a shorter envelope so repeated block placement
+does not inherit the longer mining tail.
+
+## 2026 timeline-inspired gameplay
+
+FABLE now has original implementations for the 2026 features listed in the local
+`feature-timeline.md`: baby-mob naming and growth control; dappled forests with poplars; sulfur and
+cinnabar deposits, sulfur cubes, and frostbite zombies; generated camps with craftable furnishings;
+brittle ice; and selectable jukebox playlists. These are additions to FABLE's own systems, not a
+claim of exact parity with an official Minecraft release.
+
+New blocks reuse existing atlas tiles for now, and jukeboxes use FABLE's shipped soundtrack. No
+Minecraft game assets or audio were added.

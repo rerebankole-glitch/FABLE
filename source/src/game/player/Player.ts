@@ -38,6 +38,7 @@ const SPRINT_EXHAUSTION: Record<string, number> = { peaceful: 0.06, easy: 0.06, 
  */
 const GRAVITY = 32;
 const JUMP_VELOCITY = 8.67; // solved empirically against the real integrator: a 1.25-block apex // ~8.94: a 1.25-block apex, like vanilla
+const FOOTSTEP_DISTANCE = 1.9;
 
 /** Jump exhaustion (walking jump; a sprint jump costs 4x this), same scaling. */
 const JUMP_EXHAUSTION: Record<string, number> = { peaceful: 0.03, easy: 0.03, normal: 0.04, hard: 0.05 };
@@ -155,6 +156,7 @@ export class Player {
     if (this.sprinting) speed *= 1.3;
     if (this.sneaking) speed *= 0.3;
     if (this.hasEffect('speed')) speed *= 1.3;
+    if (this.hasEffect('slowness')) speed *= 0.65;
     if (this.flying) speed *= this.sprinting ? 3.2 : 2.2;
     if (this.mode === 'spectator') speed *= 1.5;
     speed *= this.velocityScale;
@@ -230,8 +232,14 @@ export class Player {
       this.bobPhase += dt * hSpeed * 2.4;
       this.bobAmount = Math.min(1, this.bobAmount + dt * 6);
       this.stepAcc += hSpeed * dt;
-      if (this.stepAcc > 1.9) { this.stepAcc = 0; this.events.emit('sound', 'step', 1); }
-    } else this.bobAmount = Math.max(0, this.bobAmount - dt * 6);
+      while (this.stepAcc >= FOOTSTEP_DISTANCE) {
+        this.stepAcc -= FOOTSTEP_DISTANCE;
+        this.events.emit('sound', 'step', 1);
+      }
+    } else {
+      this.bobAmount = Math.max(0, this.bobAmount - dt * 6);
+      if (!moving || !b.onGround || this.flying) this.stepAcc = 0;
+    }
     // Sprint exhaustion is difficulty-scaled: the old flat 0.05/step made sprinting the dominant
     // food sink on every difficulty. Hard/hardcore keep the original cost, normal/easy are cheaper.
     if (this.sprinting && moving) this.exhaustion += SPRINT_EXHAUSTION[this.difficulty] * hSpeed * dt;

@@ -16,7 +16,7 @@ import { solveShape, TRACK_SHAPES } from '../world/Rails';
 import { SKIFF_DRAFT as SKIFF_FLOAT } from '../world/Boating';
 import { ParticleSystem } from '../particles/Particles';
 import { Environment } from '../renderer/Environment';
-import { audio } from '../audio/Audio';
+import { audio, JUKEBOX_PLAYLISTS } from '../audio/Audio';
 import { settings, shaderFeatures, postFxActive } from './Settings';
 import { activeSkinCanvas, activeSkinSlim, activeSkinKey, prepareSkinCanvas, buildSkinArmMesh, paletteArmCanvas } from './SkinTexture';
 import { SaveManager } from '../save/SaveManager';
@@ -125,6 +125,8 @@ export class Game {
   private bowCharge = -1;
   private placeCooldown = 0;
   private attackCooldown = 0;
+  private brittleIcePos = '';
+  private brittleIceTimer = 0;
   /** Vanilla's 5-tick pause after a block breaks before the next can be started. */
   private breakDelay = 0;
   private hudTimer = 0;
@@ -767,6 +769,7 @@ export class Game {
     const riding = this.ridingVehicle();
     if (riding) p.survivalOnly(dt, this.world, this.env.daylight);
     else p.update(dt, this.world, this.env.daylight);
+    this.tickBrittleIce(dt);
     // world streaming (chunks in front of the camera are generated/meshed first)
     this.world.viewDirX = -Math.sin(p.yaw);
     this.world.viewDirZ = -Math.cos(p.yaw);
@@ -840,7 +843,7 @@ export class Game {
       const facing = yawDeg < 45 || yawDeg >= 315 ? 'north (-z)' : yawDeg < 135 ? 'east (+x)' : yawDeg < 225 ? 'south (+z)' : 'west (-x)';
       const mem = (performance as unknown as { memory?: { usedJSHeapSize: number; jsHeapSizeLimit: number } }).memory;
       const memLine = mem ? `Mem ${(mem.usedJSHeapSize / 1048576).toFixed(0)} / ${(mem.jsHeapSizeLimit / 1048576).toFixed(0)} MB` : 'Mem n/a';
-      const tgt = this.target ? `${BLOCKS[this.target.id].name} @ ${this.target.x} ${this.target.y} ${this.target.z}` : this.targetEntity ? this.targetEntity.def.name : '-';
+      const tgt = this.target ? `${BLOCKS[this.target.id].name} @ ${this.target.x} ${this.target.y} ${this.target.z}` : this.targetEntity ? this.targetEntity.customName || this.targetEntity.def.name : '-';
       store.set({ debug: [
         `${GAME_TITLE} ${GAME_VERSION} | ${this.fps} fps | ${this.frameMs.toFixed(1)} ms/frame${this.frameInterval ? ` (cap ${Math.round(1000 / this.frameInterval)})` : ''}`,
         `XYZ ${p.body.x.toFixed(2)} / ${p.body.y.toFixed(2)} / ${p.body.z.toFixed(2)} | Block ${bx} ${by} ${bz} | Chunk ${bx & 15} ${by & 15} ${bz & 15} in ${Math.floor(bx / 16)} ${Math.floor(bz / 16)}`,
@@ -853,6 +856,32 @@ export class Game {
   }
 
   isNight(): boolean { return this.dayTime > 12800 && this.dayTime < 23200; }
+
+  private tickBrittleIce(dt: number): void {
+    const p = this.player;
+    if (!p.isSurvival || p.flying || !p.body.onGround) {
+      this.brittleIcePos = '';
+      this.brittleIceTimer = 0;
+      return;
+    }
+    const x = Math.floor(p.body.x), y = Math.floor(p.body.y - 0.05), z = Math.floor(p.body.z);
+    if (this.world.getBlock(x, y, z) !== B.BRITTLE_ICE) {
+      this.brittleIcePos = '';
+      this.brittleIceTimer = 0;
+      return;
+    }
+    const key = `${x},${y},${z}`;
+    if (this.brittleIcePos !== key) { this.brittleIcePos = key; this.brittleIceTimer = 0; }
+    this.brittleIceTimer += dt;
+    if (this.brittleIceTimer < 1.4) return;
+    if (this.world.setBlock(x, y, z, B.AIR)) {
+      if (this.transport.connected) this.transport.send({ t: 'block', x, y, z, id: B.AIR });
+      audio.play('break.glass', { pos: [x + 0.5, y + 0.5, z + 0.5] });
+      this.particles.blockHitFx(x, y, z, 0, 1, 0, B.BRITTLE_ICE);
+    }
+    this.brittleIcePos = '';
+    this.brittleIceTimer = 0;
+  }
 
   private render(dt: number): void {
     const p = this.player;
@@ -1606,6 +1635,7 @@ export class Game {
     const be = this.world.getBlockEntity(x, y, z);
     if (be) for (const s of be.items) if (s) this.dropItem(x + 0.5, y + 0.5, z + 0.5, s, (Math.random() - 0.5) * 2, 2, (Math.random() - 0.5) * 2);
     this.world.setBlock(x, y, z, B.AIR);
+    if (id === B.JUKEBOX && audio.jukeboxPlaying) audio.stopJukeboxPlaylist();
     if (this.transport.connected) this.transport.send({ t: 'block', x, y, z, id: B.AIR });
     // breaking a wire (or its neighbour) re-settles the circuit
     if (SIGNAL_PARTS.has(id) || this.nearSignal(x, y, z)) this.updateSignal(x, y, z);
@@ -1781,6 +1811,26 @@ export class Game {
     // entity interactions
     if (this.targetEntity && initial) {
       const m = this.targetEntity;
+      if (held?.id === 'name_tag') {
+        const label = window.prompt('Name this creature', m.customName || m.def.name);
+        if (label === null) return;
+        const name = label.trim().slice(0, 32);
+        if (!name) return;
+        m.customName = name;
+        m.persistent = true;
+        if (p.mode !== 'creative') { held.count--; if (held.count <= 0) p.inventory.setHeld(null); }
+        store.bump();
+        this.message(`${m.def.name} is now named ${name}.`);
+        return;
+      }
+      if (held?.id === 'golden_dandelion' && m.baby) {
+        m.growthPaused = true;
+        m.persistent = true;
+        if (p.mode !== 'creative') { held.count--; if (held.count <= 0) p.inventory.setHeld(null); }
+        store.bump();
+        this.message(`${m.customName || m.def.name} will stay young.`);
+        return;
+      }
       if (m.def.trader) { this.openTrade(m); return; }
       if (held && m.def.food?.includes(held.id) && !m.baby && m.breedCooldown <= 0 && m.love <= 0) {
         m.love = 30;
@@ -1790,7 +1840,13 @@ export class Game {
         this.startSwing();
         return;
       }
-      if (held && m.def.food?.includes(held.id) && m.baby) { m.growTimer -= 20; if (p.mode !== 'creative') { held.count--; if (held.count <= 0) p.inventory.setHeld(null); store.bump(); } return; }
+      if (held && m.def.food?.includes(held.id) && m.baby) {
+        if (m.growthPaused) return;
+        m.growTimer -= 20;
+        if (p.mode !== 'creative') { held.count--; if (held.count <= 0) p.inventory.setHeld(null); }
+        store.bump();
+        return;
+      }
     }
     // ---- riding: step out of whatever we are in, or climb into whatever is beside us
     if (initial && !p.sneaking) {
@@ -1803,6 +1859,22 @@ export class Game {
     if (initial && !p.sneaking) {
       const blade = this.nearestBlade();
       if (blade && blade.distTo(p.body.x, p.body.y, p.body.z) < 2.2) { this.pullBlade(blade); this.startSwing(); return; }
+    }
+    if (this.target?.id === B.JUKEBOX && initial && p.sneaking) {
+      const { x, y, z } = this.target;
+      let be = this.world.getBlockEntity(x, y, z);
+      if (!be) {
+        be = { type: 'jukebox', items: [], playlist: [...JUKEBOX_PLAYLISTS[0].tracks], playlistIndex: 0, playing: false };
+        this.world.setBlockEntity(x, y, z, be);
+      }
+      const current = Number.isInteger(be.playlistIndex) ? Math.max(0, be.playlistIndex ?? 0) : 0;
+      const next = (current + 1) % JUKEBOX_PLAYLISTS.length;
+      be.playlistIndex = next;
+      be.playlist = [...JUKEBOX_PLAYLISTS[next].tracks];
+      if (audio.jukeboxPlaying) audio.startJukeboxPlaylist(be.playlist, [x + 0.5, y + 0.5, z + 0.5]);
+      this.message(`Jukebox playlist: ${JUKEBOX_PLAYLISTS[next].name}`);
+      store.bump();
+      return;
     }
     // block interactions (not sneaking)
     if (this.target && !p.sneaking && initial) {
@@ -1999,6 +2071,9 @@ export class Game {
     if (blockId === B.CHEST || blockId === B.BARREL) this.world.setBlockEntity(x, y, z, { type: blockId === B.CHEST ? 'chest' : 'barrel', items: new Array(27).fill(null) });
     if (blockId === B.FURNACE) this.world.setBlockEntity(x, y, z, { type: 'furnace', items: [null, null, null], burn: 0, burnMax: 0, cook: 0 });
     if (blockId === B.BREWING_HEARTH) this.world.setBlockEntity(x, y, z, { type: 'hearth', items: [null, null, null], burn: 0, burnMax: 0, cook: 0 });
+    if (blockId === B.JUKEBOX) this.world.setBlockEntity(x, y, z, {
+      type: 'jukebox', items: [], playlist: [...JUKEBOX_PLAYLISTS[0].tracks], playlistIndex: 0, playing: false,
+    });
     if (blockId === B.SAND || blockId === B.GRAVEL || blockId === B.RED_SAND) this.fallBlock(x, y, z);
     audio.play('place.' + def.sound, { pos: [x + 0.5, y + 0.5, z + 0.5] });
     this.particles.blockHitFx(x, y, z, 0, 1, 0, blockId);
@@ -2060,6 +2135,22 @@ export class Game {
         this.openOverlay({ kind: 'hearth', pos: [x, y, z] });
         return true;
       }
+      case B.JUKEBOX: {
+        let be = this.world.getBlockEntity(x, y, z);
+        if (!be) {
+          be = { type: 'jukebox', items: [], playlist: [...JUKEBOX_PLAYLISTS[0].tracks], playlistIndex: 0, playing: false };
+          this.world.setBlockEntity(x, y, z, be);
+        }
+        if (audio.jukeboxPlaying) {
+          audio.stopJukeboxPlaylist();
+          be.playing = false;
+        } else {
+          audio.startJukeboxPlaylist(be.playlist, [x + 0.5, y + 0.5, z + 0.5]);
+          be.playing = true;
+        }
+        store.bump();
+        return true;
+      }
       // ---- Spark circuitry: levers latch, buttons and plates are momentary.
       case B.SPARK_LEVER: case B.SPARK_LEVER_ON: {
         const on = id === B.SPARK_LEVER;
@@ -2088,7 +2179,7 @@ export class Game {
         audio.play('door', { pos: [x, y, z] });
         return true;
       }
-      case B.BED: {
+      case B.BED: case B.STRAW_BED: {
         this.player.spawn = [x + 0.5, y + 1, z + 0.5];
         if (this.dimension === 'void') { this.message(`You cannot rest in ${dimName('void')}.`); return true; }
         if (this.isNight() || this.weather.type === 'storm') {
@@ -2880,7 +2971,7 @@ export class Game {
     const effects = Object.keys(p.effects);
     if (p.fireTicks > 0) effects.push('burning');
     const tm = this.targetEntity;
-    const target = tm && !tm.dead ? { name: tm.def.name, hp: Math.max(0, tm.health / tm.maxHealth), hostile: tm.def.hostile } : null;
+    const target = tm && !tm.dead ? { name: tm.customName || tm.def.name, hp: Math.max(0, tm.health / tm.maxHealth), hostile: tm.def.hostile } : null;
     const blade = this.nearestBlade();
     store.setHud({
       bladePrompt: blade ? blade.distTo(p.body.x, p.body.y, p.body.z) < 2.2 : false,

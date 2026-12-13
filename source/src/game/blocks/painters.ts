@@ -1,4 +1,4 @@
-// Procedural 16x16 block painters.
+// Procedural TILE_PX-by-TILE_PX block painters.
 //
 // Every painter here follows the same contract: hard-edged *structure*, soft *surface*.
 // Structure (plank seams, stone cells, brick courses, log rings) is placed deliberately and never
@@ -25,7 +25,7 @@ export const TINT = 128;
 export interface PainterCtx {
   /** RGBA buffer, already zeroed */
   buf: Uint8Array | Uint8ClampedArray;
-  /** set one pixel; does nothing outside the tile or for a transparent colour */
+  /** set one pixel; out-of-bounds and transparent writes are ignored */
   set(x: number, y: number, c: RGB, alpha?: number): void;
   /** clear one pixel to fully transparent (the explicit way to carve a hole) */
   clear(x: number, y: number): void;

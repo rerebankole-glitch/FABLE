@@ -1,5 +1,7 @@
 [
   "test:save",
+  "test:audio",
+  "test:feature26",
   "test:inventory",
   "test:physics",
   "test:validate",

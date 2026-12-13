@@ -76,6 +76,11 @@ WOOL_WHITE: 139, WOOL_ORANGE: 140, WOOL_MAGENTA: 141, WOOL_LIGHT_BLUE: 142, WOOL
   // stained glass and carpets, the other two 16-colour families
 STAINED_GLASS_WHITE: 155, STAINED_GLASS_ORANGE: 156, STAINED_GLASS_MAGENTA: 157, STAINED_GLASS_LIGHT_BLUE: 158, STAINED_GLASS_YELLOW: 159, STAINED_GLASS_LIME: 160, STAINED_GLASS_PINK: 161, STAINED_GLASS_GRAY: 162, STAINED_GLASS_LIGHT_GRAY: 163, STAINED_GLASS_CYAN: 164, STAINED_GLASS_PURPLE: 165, STAINED_GLASS_BLUE: 166, STAINED_GLASS_BROWN: 167, STAINED_GLASS_GREEN: 168, STAINED_GLASS_RED: 169, STAINED_GLASS_BLACK: 170,
 CARPET_WHITE: 171, CARPET_ORANGE: 172, CARPET_MAGENTA: 173, CARPET_LIGHT_BLUE: 174, CARPET_YELLOW: 175, CARPET_LIME: 176, CARPET_PINK: 177, CARPET_GRAY: 178, CARPET_LIGHT_GRAY: 179, CARPET_CYAN: 180, CARPET_PURPLE: 181, CARPET_BLUE: 182, CARPET_BROWN: 183, CARPET_GREEN: 184, CARPET_RED: 185, CARPET_BLACK: 186,
+  // 2026 content drop additions. Existing ids are stable for saved worlds.
+  GOLDEN_DANDELION: 187, POPLAR_LOG: 188, POPLAR_LOG_X: 189, POPLAR_LOG_Z: 190,
+  POPLAR_PLANKS: 191, POPLAR_LEAVES: 192, POPLAR_SAPLING: 193,
+  SULFUR_ORE: 194, SULFUR_BLOCK: 195, CINNABAR_ORE: 196, CINNABAR_BLOCK: 197,
+  STRAW_BED: 198, CUSHION: 199, BRITTLE_ICE: 200, JUKEBOX: 201,
 } as const;
 
 export const BLOCKS: BlockDef[] = [];
@@ -139,6 +144,7 @@ wood(B.OAK_LOG, 'oak_log', 'Oak Log', T.oak_log, T.oak_log_top);
 wood(B.BIRCH_LOG, 'birch_log', 'Birch Log', T.birch_log, T.birch_log_top);
 wood(B.SPRUCE_LOG, 'spruce_log', 'Spruce Log', T.spruce_log, T.spruce_log_top);
 wood(B.DARK_LOG, 'dark_log', 'Dark Log', T.dark_log, T.dark_log_top);
+wood(B.POPLAR_LOG, 'poplar_log', 'Poplar Log', T.birch_log, T.birch_log_top);
 wood(B.STRIPPED_LOG, 'stripped_log', 'Stripped Log', T.stripped_log, T.stripped_log_top);
 
 // Horizontal logs use the same bark/end-grain tiles but assign the ring tile to the two end faces.
@@ -160,6 +166,8 @@ horizontalLog(B.SPRUCE_LOG_X, 'spruce_log_x', 'Spruce Log', T.spruce_log, T.spru
 horizontalLog(B.SPRUCE_LOG_Z, 'spruce_log_z', 'Spruce Log', T.spruce_log, T.spruce_log_top, 'z', 'spruce_log');
 horizontalLog(B.DARK_LOG_X, 'dark_log_x', 'Dark Log', T.dark_log, T.dark_log_top, 'x', 'dark_log');
 horizontalLog(B.DARK_LOG_Z, 'dark_log_z', 'Dark Log', T.dark_log, T.dark_log_top, 'z', 'dark_log');
+horizontalLog(B.POPLAR_LOG_X, 'poplar_log_x', 'Poplar Log', T.birch_log, T.birch_log_top, 'x', 'poplar_log');
+horizontalLog(B.POPLAR_LOG_Z, 'poplar_log_z', 'Poplar Log', T.birch_log, T.birch_log_top, 'z', 'poplar_log');
 horizontalLog(B.STRIPPED_LOG_X, 'stripped_log_x', 'Stripped Log', T.stripped_log, T.stripped_log_top, 'x', 'stripped_log');
 horizontalLog(B.STRIPPED_LOG_Z, 'stripped_log_z', 'Stripped Log', T.stripped_log, T.stripped_log_top, 'z', 'stripped_log');
 
@@ -169,6 +177,7 @@ planks(B.OAK_PLANKS, 'oak_planks', 'Oak Planks', T.oak_planks);
 planks(B.BIRCH_PLANKS, 'birch_planks', 'Birch Planks', T.birch_planks);
 planks(B.SPRUCE_PLANKS, 'spruce_planks', 'Spruce Planks', T.spruce_planks);
 planks(B.DARK_PLANKS, 'dark_planks', 'Dark Planks', T.dark_planks);
+planks(B.POPLAR_PLANKS, 'poplar_planks', 'Poplar Planks', T.birch_planks);
 
 const leaves = (id: number, name: string, label: string, t: number, sapling: string) =>
   def(id, name, label, {
@@ -179,6 +188,7 @@ leaves(B.OAK_LEAVES, 'oak_leaves', 'Oak Leaves', T.oak_leaves, 'oak_sapling');
 leaves(B.BIRCH_LEAVES, 'birch_leaves', 'Birch Leaves', T.birch_leaves, 'birch_sapling');
 leaves(B.SPRUCE_LEAVES, 'spruce_leaves', 'Spruce Leaves', T.spruce_leaves, 'spruce_sapling');
 leaves(B.DARK_LEAVES, 'dark_leaves', 'Dark Leaves', T.dark_leaves, 'oak_sapling');
+leaves(B.POPLAR_LEAVES, 'poplar_leaves', 'Poplar Leaves', T.birch_leaves, 'poplar_sapling');
 
 const plant = (id: number, name: string, label: string, t: number, o: Partial<BlockDef> = {}) =>
   def(id, name, label, {
@@ -187,6 +197,7 @@ const plant = (id: number, name: string, label: string, t: number, o: Partial<Bl
 plant(B.OAK_SAPLING, 'oak_sapling', 'Oak Sapling', T.oak_sapling);
 plant(B.BIRCH_SAPLING, 'birch_sapling', 'Birch Sapling', T.birch_sapling);
 plant(B.SPRUCE_SAPLING, 'spruce_sapling', 'Spruce Sapling', T.spruce_sapling);
+plant(B.POPLAR_SAPLING, 'poplar_sapling', 'Poplar Sapling', T.birch_sapling);
 
 const ore = (id: number, name: string, label: string, t: number, tier: number, drops: Drop[] | null, hardness = 3) =>
   def(id, name, label, { tiles: all(t), hardness, tool: 'pickaxe', tier, drops });
@@ -196,6 +207,10 @@ ore(B.IRON_ORE, 'iron_ore', 'Iron Ore', T.iron_ore, 2, [drop('raw_iron')]);
 ore(B.GOLD_ORE, 'gold_ore', 'Gold Ore', T.gold_ore, 3, [drop('raw_gold')]);
 ore(B.EMBER_ORE, 'ember_ore', 'Ember Ore', T.ember_ore, 3, [drop('ember_dust', 2, 4)], 3);
 ore(B.CRYSTAL_ORE, 'crystal_ore', 'Sky Crystal Ore', T.crystal_ore, 3, [drop('sky_crystal')], 3.5);
+ore(B.SULFUR_ORE, 'sulfur_ore', 'Sulfur Ore', T.ember_ore, 1, [drop('sulfur', 2, 4)], 2.5);
+ore(B.CINNABAR_ORE, 'cinnabar_ore', 'Cinnabar Ore', T.crystal_ore, 2, [drop('cinnabar', 1, 3)], 3);
+def(B.SULFUR_BLOCK, 'sulfur_block', 'Sulfur Block', { tiles: all(T.ember_ore), hardness: 1.5, tool: 'pickaxe', tier: 1, drops: [drop('sulfur', 4, 8)] });
+def(B.CINNABAR_BLOCK, 'cinnabar_block', 'Cinnabar Block', { tiles: all(T.terracotta), hardness: 2, tool: 'pickaxe', tier: 1, drops: [drop('cinnabar', 9, 9)] });
 
 def(B.MOSSY_COBBLESTONE, 'mossy_cobblestone', 'Mossy Cobblestone', { tiles: all(T.mossy_cobblestone), hardness: 2, tool: 'pickaxe', tier: 1 });
 def(B.STONE_BRICKS, 'stone_bricks', 'Stone Bricks', { tiles: all(T.stone_bricks), hardness: 1.5, tool: 'pickaxe', tier: 1 });
@@ -251,6 +266,10 @@ def(B.DOOR_UPPER_Z, 'door_upper_z', 'Door', { tiles: all(T.door_top), shape: 'bo
 def(B.DOOR_LOWER_X, 'door_lower_x', 'Door', { tiles: all(T.door_bottom), shape: 'box', box: [0, 0, 0, 0.1875, 1, 1], opaque: false, hardness: 3, tool: 'axe', sound: 'wood', hasItem: false, drops: [drop('oak_door')], flammable: true });
 def(B.DOOR_UPPER_X, 'door_upper_x', 'Door', { tiles: all(T.door_top), shape: 'box', box: [0, 0, 0, 0.1875, 1, 1], opaque: false, hardness: 3, tool: 'axe', sound: 'wood', hasItem: false, drops: [], flammable: true });
 def(B.BED, 'bed', 'Bed', { tiles: tbs(T.bed_top, T.oak_planks, T.bed_side), shape: 'box', box: [0, 0, 0, 1, 0.5625, 1], opaque: false, hardness: 0.3, sound: 'cloth', flammable: true });
+def(B.STRAW_BED, 'straw_bed', 'Straw Bed', { tiles: tbs(T.wheat_3, T.oak_planks, T.wheat_3), shape: 'box', box: [0, 0, 0, 1, 0.5625, 1], opaque: false, hardness: 0.3, sound: 'cloth', flammable: true });
+def(B.CUSHION, 'cushion', 'Cushion', { tiles: all(T.wool), shape: 'box', box: [0.0625, 0, 0.0625, 0.9375, 0.25, 0.9375], opaque: false, hardness: 0.2, sound: 'cloth', flammable: true });
+def(B.BRITTLE_ICE, 'brittle_ice', 'Brittle Ice', { tiles: all(T.ice), hardness: 0.15, tool: 'pickaxe', sound: 'glass', opaque: false, attenuate: 1, cullSame: true, drops: [drop('ice')] });
+def(B.JUKEBOX, 'jukebox', 'Jukebox', { tiles: tbs(T.barrel_top, T.oak_planks, T.barrel_side), hardness: 2, tool: 'axe', sound: 'wood', flammable: true });
 def(B.RUNE_ALTAR, 'rune_altar', 'Rune Altar', { tiles: tbs(T.altar_top, T.voidstone, T.altar_side), shape: 'box', box: [0, 0, 0, 1, 0.75, 1], opaque: false, hardness: 5, tool: 'pickaxe', tier: 1, light: 7 });
 
 plant(B.TALL_GRASS, 'tall_grass', 'Grass', T.tall_grass, { tint: true, replaceable: true, hasItem: false, drops: [drop('wheat_seeds', 1, 1, 0.125)] });
@@ -259,6 +278,7 @@ plant(B.TALL_GRASS, 'tall_grass', 'Grass', T.tall_grass, { tint: true, replaceab
 plant(B.FERN, 'fern', 'Fern', T.fern, { tint: true, replaceable: true, drops: [drop('fern'), drop('wheat_seeds', 1, 1, 0.125)] });
 plant(B.FLOWER_RED, 'flower_red', 'Poppy', T.flower_red);
 plant(B.FLOWER_YELLOW, 'flower_yellow', 'Dandelion', T.flower_yellow);
+plant(B.GOLDEN_DANDELION, 'golden_dandelion', 'Golden Dandelion', T.flower_yellow);
 plant(B.FLOWER_BLUE, 'flower_blue', 'Cornflower', T.flower_blue);
 plant(B.MUSHROOM_BROWN, 'mushroom_brown', 'Brown Mushroom', T.mushroom_brown);
 plant(B.MUSHROOM_RED, 'mushroom_red', 'Red Mushroom', T.mushroom_red);
@@ -420,6 +440,7 @@ export const CROP_STAGES: Record<number, number> = {
 
 export const SAPLING_TREE: Record<number, string> = {
   [B.OAK_SAPLING]: 'oak', [B.BIRCH_SAPLING]: 'birch', [B.SPRUCE_SAPLING]: 'spruce',
+  [B.POPLAR_SAPLING]: 'poplar',
 };
 
 export type LogAxis = 'x' | 'y' | 'z';
@@ -430,6 +451,7 @@ const LOG_GROUPS: LogGroup[] = [
   [B.BIRCH_LOG, B.BIRCH_LOG_X, B.BIRCH_LOG_Z],
   [B.SPRUCE_LOG, B.SPRUCE_LOG_X, B.SPRUCE_LOG_Z],
   [B.DARK_LOG, B.DARK_LOG_X, B.DARK_LOG_Z],
+  [B.POPLAR_LOG, B.POPLAR_LOG_X, B.POPLAR_LOG_Z],
   [B.STRIPPED_LOG, B.STRIPPED_LOG_X, B.STRIPPED_LOG_Z],
 ];
 const LOG_AXIS = new Map<number, LogAxis>();
@@ -443,7 +465,7 @@ for (const group of LOG_GROUPS) {
 export function isLog(id: number): boolean { return LOG_AXIS.has(id); }
 
 /** Leaf blocks of any species. Keeps spawns (and anything else placing a player) off tree canopies. */
-export function isLeaves(id: number): boolean { return id === B.OAK_LEAVES || id === B.BIRCH_LEAVES || id === B.SPRUCE_LEAVES || id === B.DARK_LEAVES; }
+export function isLeaves(id: number): boolean { return id === B.OAK_LEAVES || id === B.BIRCH_LEAVES || id === B.SPRUCE_LEAVES || id === B.DARK_LEAVES || id === B.POPLAR_LEAVES; }
 export function isStrippedLog(id: number): boolean { return id === B.STRIPPED_LOG || id === B.STRIPPED_LOG_X || id === B.STRIPPED_LOG_Z; }
 export function logAxis(id: number): LogAxis | null { return LOG_AXIS.get(id) ?? null; }
 export function orientLog(id: number, axis: LogAxis): number {

@@ -20,7 +20,7 @@ function shapeless(result: string, count: number, ingredients: string[]): void {
 }
 
 // Wood
-for (const w of ['oak', 'birch', 'spruce', 'dark']) shapeless(`${w}_planks`, 4, [`${w}_log`]);
+for (const w of ['oak', 'birch', 'spruce', 'dark', 'poplar']) shapeless(`${w}_planks`, 4, [`${w}_log`]);
 shapeless('oak_planks', 4, ['stripped_log']);
 shaped('stick', 4, ['P', 'P'], { P: 'tag:planks' });
 shaped('crafting_table', 1, ['PP', 'PP'], { P: 'tag:planks' });
@@ -54,6 +54,8 @@ shaped('stone_bricks', 4, ['SS', 'SS'], { S: 'stone' });
 shaped('bricks', 4, ['BB', 'BB'], { B: 'brick' });
 shaped('sandstone', 1, ['SS', 'SS'], { S: 'sand' });
 shaped('bed', 1, ['WWW', 'PPP'], { W: 'wool', P: 'tag:planks' });
+shaped('straw_bed', 1, ['WWW', 'PPP'], { W: 'wheat', P: 'tag:planks' });
+shaped('cushion', 1, ['WW', 'WW'], { W: 'wool' });
 shaped('wool', 1, ['SS', 'SS'], { S: 'string' });
 
 // ---- dyeing -------------------------------------------------------------------------------
@@ -96,6 +98,10 @@ shaped('snow_block', 1, ['SS', 'SS'], { S: 'snowball' });
 shaped('packed_ice', 1, ['II', 'II'], { I: 'ice' });
 shaped('mossy_cobblestone', 1, ['C', 'F'], { C: 'cobblestone', F: 'fern' });
 shapeless('fire_striker', 1, ['iron_ingot', 'flint']);
+shaped('name_tag', 1, ['SI'], { S: 'string', I: 'iron_ingot' });
+shapeless('golden_dandelion', 1, ['flower_yellow', 'gold_ingot']);
+shaped('sulfur_block', 1, ['SSS', 'SSS', 'SSS'], { S: 'sulfur' });
+shaped('cinnabar_block', 1, ['CCC', 'CCC', 'CCC'], { C: 'cinnabar' });
 shapeless('mushroom_stew', 1, ['mushroom_brown', 'mushroom_red']);
 shaped('bread', 1, ['WWW'], { W: 'wheat' });
 shaped('honey_apple', 1, ['GGG', 'GAG', 'GGG'], { G: 'gold_ingot', A: 'apple' });
@@ -125,6 +131,7 @@ shaped('ore_cart', 1, ['I I', 'III'], { I: 'iron_ingot' });
 shaped('skiff', 1, ['P P', 'PPP'], { P: 'tag:planks' });
 // The Mending Stone: fuse two worn tools into one, or grind a rune back off.
 shaped('mending_stone', 1, ['III', 'SSS', 'SSS'], { I: 'iron_ingot', S: 'stone_bricks' });
+shaped('jukebox', 1, ['PPP', 'PCP', 'PPP'], { P: 'tag:planks', C: 'copper_ingot' });
 
 // The Ancient Blade: a trophy weapon, priced to match. Crystal for the blade, voidstone for the
 // core, a lumen shard in the pommel.
