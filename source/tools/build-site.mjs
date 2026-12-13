@@ -15,15 +15,19 @@ rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, 'game'), { recursive: true });
 cpSync(join(root, 'site'), out, { recursive: true });
 cpSync(game, join(out, 'game', 'index.html'));
+// The downloadable one-file build is produced by `build:single` before this script; ship it beside
+// the split build so the landing page's download link has a real target on every deploy.
+const single = join(root, 'dist', 'fable.html');
+if (existsSync(single)) cpSync(single, join(out, 'game', 'fable.html'));
 // the split build's code/font assets live next to index.html (browser caches them between deploys)
 if (existsSync(join(root, 'dist', 'assets'))) cpSync(join(root, 'dist', 'assets'), join(out, 'game', 'assets'), { recursive: true });
 
 // The ambient soundtrack lives in ../music (outside the build tree). The game fetches
 // music/<track>.mp3 relative to its own page, so every deployable copy needs the files
 // next to its game index.html — copy them into the site and the portal zip.
-// Prefer the soundtrack inside the build tree (music/), else the repository root next to it (../music),
-// else build without tracks (the game then falls back to procedural ambience).
-const musicDir = [join(root, 'music'), join(root, '..', 'music')].find((p) => existsSync(p));
+// Prefer a soundtrack inside the build tree (music/), then the deployed copy (../game/music), then the
+// legacy root copy (../music); otherwise build without tracks and let the game fall back to ambience.
+const musicDir = [join(root, 'music'), join(root, '..', 'game', 'music'), join(root, '..', 'music')].find((p) => existsSync(p));
 if (musicDir) {
   mkdirSync(join(out, 'game', 'music'), { recursive: true });
   for (const f of readdirSync(musicDir).filter((f) => f.toLowerCase().endsWith('.mp3'))) cpSync(join(musicDir, f), join(out, 'game', 'music', f));

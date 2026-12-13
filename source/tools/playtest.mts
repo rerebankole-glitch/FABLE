@@ -709,8 +709,12 @@ head('DATA INTEGRITY — can everything the game promises actually be obtained?'
 // modules rather than described: the atlas is pixel-inspected, the spawn rule is run through the
 // actual Game.prototype.findSpawn against generated terrain, and the flyer AI is stepped.
 head('POLISH — feel, visuals and save safety (measured against the real modules)');
+let polishFailures = 0;
 {
-  const ok = (label: string, pass: boolean, detail = '') => say(`${pass ? 'PASS' : 'FAIL'} ${label}${detail ? ' — ' + detail : ''}`);
+  const ok = (label: string, pass: boolean, detail = '') => {
+    if (!pass) polishFailures++;
+    say(`${pass ? 'PASS' : 'FAIL'} ${label}${detail ? ' — ' + detail : ''}`);
+  };
 
   // --- mouse look: moderate default, and a migration that only touches an untouched old profile
   const base = { ...DEFAULT_SETTINGS, keys: { ...DEFAULT_KEYS } };
@@ -727,32 +731,37 @@ head('POLISH — feel, visuals and save safety (measured against the real module
   const atlas = new TextureAtlas();
   const leafTiles = ['oak_leaves', 'birch_leaves', 'spruce_leaves', 'dark_leaves']
     .map((n) => (TILE_NAMES as readonly string[]).indexOf(n)).filter((t) => t >= 0);
+  // Tiles are TILE_PX square, not 16: sampling with a hardcoded 16 stride reads only the top-left
+  // quarter of every tile (exactly the bug the README warns about). Scale both the stride and the
+  // hole-size ceiling with the real tile size.
+  const S = TILE_PX;
+  const maxHole = Math.round(6 * (S / 16));
   for (const t of leafTiles) {
     const tile = atlas.tiles[t];
     let clear = 0;
-    const seen = new Uint8Array(TILE_PX * TILE_PX);
+    const seen = new Uint8Array(S * S);
     const holes: number[] = [];
-    for (let y = 0; y < TILE_PX; y++) for (let x = 0; x < TILE_PX; x++) {
-      if (seen[y * TILE_PX + x] || tile[(y * TILE_PX + x) * 4 + 3] !== 0) continue;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      if (seen[y * S + x] || tile[(y * S + x) * 4 + 3] !== 0) continue;
       // flood the cut-out so its size can be measured (a sieve is many small holes, a chewed-up
       // tile is a few huge ones — we want small and few)
-      let size = 0; const queue = [x + y * TILE_PX];
-      seen[x + y * TILE_PX] = 1;
+      let size = 0; const queue = [x + y * S];
+      seen[x + y * S] = 1;
       while (queue.length) {
-        const i = queue.pop()!; const cx = i % TILE_PX, cy = (i / TILE_PX) | 0;
+        const i = queue.pop()!; const cx = i % S, cy = (i / S) | 0;
         size++;
         for (const [nx, ny] of [[cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]] as const) {
-          if (nx < 0 || ny < 0 || nx >= TILE_PX || ny >= TILE_PX) continue;
-          const j = nx + ny * TILE_PX;
+          if (nx < 0 || ny < 0 || nx >= S || ny >= S) continue;
+          const j = nx + ny * S;
           if (seen[j] || tile[j * 4 + 3] !== 0) continue;
           seen[j] = 1; queue.push(j);
         }
       }
       holes.push(size); clear += size;
     }
-    const pct = (clear / (TILE_PX * TILE_PX)) * 100;
+    const pct = (clear / (S * S)) * 100;
     const biggest = holes.length ? Math.max(...holes) : 0;
-    ok(`${TILE_NAMES[t]} reads as a dense canopy`, pct < 16 && holes.length >= 4 && biggest <= 6,
+    ok(`${TILE_NAMES[t]} reads as a dense canopy`, pct < 16 && holes.length >= 4 && biggest <= maxHole,
       `${pct.toFixed(1)}% see-through in ${holes.length} cut-outs, largest ${biggest}px`);
   }
 
@@ -834,3 +843,7 @@ head('POLISH — feel, visuals and save safety (measured against the real module
 }
 
 say(`\nPLAYTEST SESSION COMPLETE — ${((Date.now() - t0) / 1000).toFixed(1)}s wall clock`);
+if (polishFailures > 0) {
+  say(`PLAYTEST FAILED — ${polishFailures} check${polishFailures === 1 ? '' : 's'} failed`);
+  process.exitCode = 1;
+}

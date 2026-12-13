@@ -25,8 +25,10 @@ export const TINT = 128;
 export interface PainterCtx {
   /** RGBA buffer, already zeroed */
   buf: Uint8Array | Uint8ClampedArray;
-  /** set one pixel; alpha zero clears it, and out-of-bounds writes are ignored */
+  /** set one pixel; out-of-bounds and transparent writes are ignored */
   set(x: number, y: number, c: RGB, alpha?: number): void;
+  /** clear one pixel to fully transparent (the explicit way to carve a hole) */
+  clear(x: number, y: number): void;
   get(x: number, y: number): RGB | null;
   /** read a tone in 0..1, out of bounds wraps */
   tone(x: number, y: number): number;
@@ -50,8 +52,14 @@ function makeCtx(buf: Uint8Array | Uint8ClampedArray, seed: number): PainterCtx 
     buf,
     set(x, y, c, alpha = 255) {
       if (x < 0 || y < 0 || x >= N || y >= N) return;
+      if (alpha <= 0) return;
       const i = (y * N + x) * 4;
       buf[i] = c[0]; buf[i + 1] = c[1]; buf[i + 2] = c[2]; buf[i + 3] = alpha;
+    },
+    clear(x, y) {
+      if (x < 0 || y < 0 || x >= N || y >= N) return;
+      const i = (y * N + x) * 4;
+      buf[i] = 0; buf[i + 1] = 0; buf[i + 2] = 0; buf[i + 3] = 0;
     },
     get(x, y) {
       x = ((x % N) + N) % N; y = ((y % N) + N) % N;
@@ -338,8 +346,8 @@ function rings(c: PainterCtx, ramp: RGB[], opts: { seed?: number } = {}): void {
  *  The trick that made this read was not tone range but *borders*: every clump gets a dark 1px
  *  edge on its bottom-right and a lit 1px edge on its top-left, so the eye separates them even
  *  when the whole tile is nearly one value. */
-function leafy(c: PainterCtx, ramp: RGB[], opts: { seed?: number; tinted?: boolean; cut?: number } = {}): void {
-  const { seed = 7, tinted = true, cut = 0.16 } = opts;
+function leafy(c: PainterCtx, ramp: RGB[], opts: { seed?: number; tinted?: boolean; cut?: number; holes?: number } = {}): void {
+  const { seed = 7, tinted = true, cut = 0.16, holes = 6 } = opts;
   const a = tinted ? TINT : 255;
   // The clump grid MUST divide the tile exactly. Rounding a pitch instead of dividing gave a
   // fractional cell count, so the index lookup returned undefined for most of the tile and the
@@ -355,30 +363,46 @@ function leafy(c: PainterCtx, ramp: RGB[], opts: { seed?: number; tinted?: boole
   for (let y = 0; y < N; y++) {
     for (let x = 0; x < N; x++) {
       const cx = Math.floor(x / CL), cy = Math.floor(y / CL);
-      if (!isOn(cx, cy)) { c.set(x, y, toneAt(ramp, 0.16), a); continue; }
       const lx = x % CL, ly = y % CL;
       let t = 0.46 + c.rnd(cx, cy, seed + 1) * 0.34;
-      // lit top-left edge of the clump
-      if (lx === 0 && ly === 0) t += 0.30;
-      else if (lx === 0 || ly === 0) t += 0.14;
-      // dark bottom-right border, where a clump overlaps the one behind it
-      if (lx === CL - 1 || ly === CL - 1) t -= 0.34;
-      // a clump that has an empty neighbour below is self-shadowed
-      if (!isOn(cx, cy + 1) && ly === CL - 1) t -= 0.18;
+      if (isOn(cx, cy)) {
+        // lit top-left edge of the clump
+        if (lx === 0 && ly === 0) t += 0.30;
+        else if (lx === 0 || ly === 0) t += 0.14;
+        // dark bottom-right border, where a clump overlaps the one behind it
+        if (lx === CL - 1 || ly === CL - 1) t -= 0.34;
+        // a clump that has an empty neighbour below is self-shadowed
+        if (!isOn(cx, cy + 1) && ly === CL - 1) t -= 0.18;
+      } else {
+        // The gaps between clumps are shadowed canopy, not sky: a transparent 4x4 cell read as a
+        // sieve once the tile moved to 32px. The actual cut-outs are carved below, small and few.
+        t -= 0.30;
+      }
       t += (c.rnd(x, y, seed + 2) - 0.5) * 0.12;
       c.set(x, y, toneAt(ramp, t), a);
     }
   }
-  cutLeafHoles(c, seed + 3, Math.round(18 + cut * 80));
+  leafGaps(c, seed + 3, holes);
 }
 
-function cutLeafHoles(c: PainterCtx, seed: number, clusters: number): void {
-  for (let i = 0; i < clusters; i++) {
-    const x = 1 + Math.floor(c.rnd(i, 11, seed) * (N - 3));
-    const y = 1 + Math.floor(c.rnd(11, i, seed + 1) * (N - 3));
-    c.set(x, y, [0, 0, 0], 0);
-    if (c.rnd(i, 5, seed + 2) < 0.35) c.set(x + 1, y, [0, 0, 0], 0);
-    else if (c.rnd(i, 7, seed + 2) < 0.25) c.set(x, y + 1, [0, 0, 0], 0);
+/**
+ * Carve a handful of small, isolated holes in a canopy.
+ *
+ * Each hole lives in its own cell of a 6x6 grid, so two holes can never touch and grow into one
+ * big window. Sizes are 1-3 px at 32px (the reference canopies are dense with only pinprick sky),
+ * and the count is fixed by the species rather than left to a coin flip.
+ */
+function leafGaps(c: PainterCtx, seed: number, count: number): void {
+  const cells = 6;
+  const size = Math.floor(N / cells);
+  const n = Math.min(count, cells * cells);
+  for (let i = 0; i < n; i++) {
+    const cx = i % cells, cy = Math.floor(i / cells);
+    const x = cx * size + 1 + Math.floor(c.rnd(i, 1, seed) * (size - 2));
+    const y = cy * size + 1 + Math.floor(c.rnd(1, i, seed) * (size - 2));
+    c.clear(x, y);
+    if (c.rnd(i, i, seed) > 0.45) c.clear(x + 1, y);
+    if (c.rnd(i, i, seed + 9) > 0.55) c.clear(x, y + 1);
   }
 }
 
@@ -721,7 +745,9 @@ export const PAINTERS: Record<string, Def> = {
     // Reference oak leaves are a dense speckle of dark and light greens with small holes, NOT the
     // clump lattice tried earlier - that read as a tiled pattern. Holes are sparse and irregular.
     scatter(c, RAMPS.leaves, { seed: 81, period: 4, spread: 1.5, cell: 2, tinted: true });
-    cutLeafHoles(c, 91, Math.round(N * N * 0.035));
+    // A handful of 1-2px gaps, not a 7%-of-the-tile speckle: `set(..., 0)` used to be a no-op,
+    // which is why this tile had no holes at all despite the code looking like it carved them.
+    leafGaps(c, 91, 9);
     // deepen the holes' rims so the canopy has depth
     for (let y = 0; y < N; y++) {
       for (let x = 0; x < N; x++) {
@@ -729,9 +755,9 @@ export const PAINTERS: Record<string, Def> = {
       }
     }
   }),
-  birch_leaves: mk((c) => leafy(c, buildRamp(base(0xa4a4a4), 6, LOW, HIGH, 0), { seed: 82, cut: 0.16 })),
-  spruce_leaves: mk((c) => leafy(c, buildRamp(base(0x8a8a8a), 6, LOW, HIGH, 0), { seed: 83, cut: 0.04 })),
-  dark_leaves: mk((c) => leafy(c, buildRamp(base(0x7e7e7e), 6, LOW, HIGH, 0), { seed: 84, cut: 0.03 })),
+  birch_leaves: mk((c) => leafy(c, buildRamp(base(0xa4a4a4), 6, LOW, HIGH, 0), { seed: 82, cut: 0.16, holes: 9 })),
+  spruce_leaves: mk((c) => leafy(c, buildRamp(base(0x8a8a8a), 6, LOW, HIGH, 0), { seed: 83, cut: 0.04, holes: 6 })),
+  dark_leaves: mk((c) => leafy(c, buildRamp(base(0x7e7e7e), 6, LOW, HIGH, 0), { seed: 84, cut: 0.03, holes: 5 })),
 
   // ---------------------------------------------------------------- ores
   coal_ore: mk((c) => ore(c, RAMPS.stone, RAMPS.coal, { seed: 90, blobs: 4, size: 2.0 })),

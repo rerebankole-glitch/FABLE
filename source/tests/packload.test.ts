@@ -114,10 +114,10 @@ interface Bitmap { width: number; height: number; data: Uint8Array }
 const { loadResourcePack, clearResourcePack, packCounts } = await import('../src/game/core/ResourcePacks');
 const { entityPalette, ENTITY_MAP } = await import('../src/game/core/PackEntities');
 
-// The sample zip lives at the repository root (next to source/), so resolve it relative to this file
-// instead of a machine-specific absolute path. An explicit argument still wins.
+// The sample zip lives with the other reference material under source/reference/, so resolve it
+// relative to this file instead of a machine-specific absolute path. An explicit argument still wins.
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url));
-const zipPath = process.argv[2] ?? join(repoRoot, 'FreshAnimations_v1.10.5.zip');
+const zipPath = process.argv[2] ?? join(repoRoot, 'source', 'reference', 'FreshAnimations_v1.10.5.zip');
 if (!existsSync(zipPath)) { console.error('pack zip not found: ' + zipPath); process.exit(1); }
 const bytes = new Uint8Array(readFileSync(zipPath));
 const FileCtor = (globalThis as unknown as { File: new (p: Uint8Array[], n: string) => File }).File;
@@ -241,7 +241,9 @@ function solidPng(r: number, g: number, b: number, size: number): Uint8Array {
 
   /** The live atlas buffer for a tile. NB: getAtlas() hands back one shared buffer, so this must
    *  be sampled (not held) — the signature helper below reads it immediately. */
-  const tileBuf = (tile: number): Uint8Array => getAtlas().tiles[tile];
+  // The atlas stores Uint8ClampedArray, but every consumer here only reads bytes; widen it to the
+  // plain Uint8Array the signature helpers were written against.
+  const tileBuf = (tile: number): Uint8Array => getAtlas().tiles[tile] as unknown as Uint8Array;
 
   /** Mean RGB of a tile, read straight from the atlas buffer the chunk shader samples. */
   const tileRgb = (tile: number): [number, number, number] => {
