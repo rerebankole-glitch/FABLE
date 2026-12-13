@@ -92,12 +92,15 @@ const PALETTE: Record<string, number> = {
 const TONE_CHAR: Record<string, number> = { '1': 0, '2': 1, '.': 2, '3': 3, '4': 4 };
 
 function charColor(ch: string, ramp: string[], accent: number, colors: Record<string, number> | undefined): string | null {
+  // A per-sheet `colors` entry always wins. Without this check 'e' below would shadow it, because
+  // 'e' is resolved to the accent colour before the custom map is consulted -- which silently painted
+  // one mob's eyes in near-black ink on a near-black head instead of failing loudly.
+  const override = colors?.[ch];
+  if (override !== undefined) return hex((override >> 16) & 255, (override >> 8) & 255, override & 255);
   const tone = TONE_CHAR[ch];
   if (tone !== undefined) return ramp[tone];
   if (ch === 'e') return hex((accent >> 16) & 255, (accent >> 8) & 255, accent & 255);
   if (ch === ' ') return null; // transparent / leave as-is
-  const custom = colors?.[ch];
-  if (custom !== undefined) return hex((custom >> 16) & 255, (custom >> 8) & 255, custom & 255);
   const fixed = PALETTE[ch];
   if (fixed !== undefined) return hex((fixed >> 16) & 255, (fixed >> 8) & 255, fixed & 255);
   return null;

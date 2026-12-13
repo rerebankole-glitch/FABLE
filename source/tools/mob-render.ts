@@ -30,6 +30,8 @@ type Tri = {
   tex: { data: Uint8ClampedArray; w: number; h: number };
   /** 0..1 lambert term, so the six faces of a box do not all paint the same flat tone */
   light: number;
+  /** 0..1, from the material's opacity -- translucent shells must blend, not overwrite */
+  alpha: number;
 };
 
 function textureOf(mesh: THREE.Mesh): { data: Uint8ClampedArray; w: number; h: number } | null {
@@ -104,6 +106,7 @@ function renderMob(type: string, phase = 0, yawDeg = 0): ReturnType<typeof creat
         uv: [[uv.getX(a), uv.getY(a)], [uv.getX(b), uv.getY(b)], [uv.getX(c), uv.getY(c)]],
         tex,
         light,
+        alpha: (mesh.material as THREE.MeshLambertMaterial).opacity ?? 1,
       });
     }
   });
@@ -164,9 +167,10 @@ function renderMob(type: string, phase = 0, yawDeg = 0): ReturnType<typeof creat
         if (t.tex.data[ti + 3] < 8) continue;
         zbuf[o] = z;
         const L = t.tex.w === 1 ? 1 : t.light; // emissive single-pixel swatches stay full brightness
-        out[o * 4] = t.tex.data[ti] * L;
-        out[o * 4 + 1] = t.tex.data[ti + 1] * L;
-        out[o * 4 + 2] = t.tex.data[ti + 2] * L;
+        const a = t.alpha;
+        out[o * 4] = out[o * 4] * (1 - a) + t.tex.data[ti] * L * a;
+        out[o * 4 + 1] = out[o * 4 + 1] * (1 - a) + t.tex.data[ti + 1] * L * a;
+        out[o * 4 + 2] = out[o * 4 + 2] * (1 - a) + t.tex.data[ti + 2] * L * a;
         out[o * 4 + 3] = 255;
       }
     }
