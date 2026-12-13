@@ -6,7 +6,7 @@ import * as THREE from 'three';
  * Every other held tool is a 32x32 bitmap pushed into three dimensions. That works because a sword,
  * axe or pickaxe is mostly a thin, readable silhouette. A mace is not: its whole identity is a
  * chunky head, and extruding the icon turns that head into a plate that disappears when the item is
- * held edge-on (the -135 degree first-person display yaw). So the head, gold band, studs and haft
+ * held nearly edge-on. So the head, gold band, studs and haft
  * are assembled from boxes in the same 1/16-block units the rest of the item/block art uses.
  *
  * Frame: x/y 0..1 with the haft's bottom at y=0, exactly like ItemModel's extruded plate, so the
@@ -47,7 +47,7 @@ function parts(): Part[] {
   box(2.7, 9.7, -3.3, 13.3, 10.9, 3.3, GOLD);
   box(2.7, 10.9, -3.3, 13.3, 11.15, 3.3, GOLD_LIGHT);
 
-  // four side studs. The left/right pair is what reads from the held edge-on angle.
+  // four side studs. The left/right pair is what reads from the held side angle.
   box(1.8, 11.2, -2.2, 3.2, 12.8, 2.2, GOLD);
   box(12.8, 11.2, -2.2, 14.2, 12.8, 2.2, GOLD);
   box(5.0, 12.2, 3.0, 7.0, 13.6, 4.0, GOLD);

@@ -174,7 +174,7 @@ Sources: [Title Screen (wiki)](https://minecraft.wiki/w/Title_Screen),
 
 **What the reference does**
 
-- Tools and weapons are 32x32 sprites with a one-pixel dark rim, a flat palette of two or three
+- Tools and weapons are 32x32 sprites with a bold dark rim, a flat palette of two or three
   tones per material, and a silhouette that is instantly readable at inventory size: the sword is a
   diagonal blade with a prominent crossguard and pommel, the axe is a haft with an asymmetric head
   and a beard, the pickaxe is a wide arched head, the bow is a wooden arc with a taut string, and
@@ -188,8 +188,10 @@ Sources: [Axe (wiki)](https://minecraft.wiki/w/Axe), [Sword (wiki)](https://mine
 **What changed**
 
 - Sword, axe, pickaxe, shovel, hoe, bow and shield sprites were re-authored at **32x32** with the
-  same palette keys and a one-pixel rim. They are drawn 1:1 into the 32px icon canvas and extruded
-  into the held model one voxel per painted pixel, so the added detail survives into first person.
+  same palette keys and a two-pixel rim drawn by the icon pass. They are drawn 1:1 into the icon
+  canvas and extruded into the held model at **4/16 block** thickness. The hold poses now show the
+  **face** of the sprite rather than its edge, so the icon's detail is what the player sees, with
+  real side walls giving it weight.
   The old sword was a one-pixel diagonal line; it now has a five-pixel tapered blade, a stepped
   crossguard and a pommel. The axe is a broad asymmetric head with a beard and a forged collar
   instead of a round blob. The pickaxe is a wide arched head with pointed tips, the shovel a

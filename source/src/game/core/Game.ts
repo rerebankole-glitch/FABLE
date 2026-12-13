@@ -3136,10 +3136,11 @@ const GRIP_BLOCK = new THREE.Vector3(0.05, -0.45, 0.12);
  * The held item's FIRST_PERSON display transform.
  *
  * Every flat ("generated") item model carries this transform, and it is what turns the extruded
- * sprite into a tool held in a fist: the -135 degree yaw swings the plate so the camera looks along
- * its THICKNESS rather than at its face, and the 25 degree roll lays the haft down towards the
- * lower-right corner. Applying it intact -- instead of decomposing the chain and keeping only a
- * rotation -- is what makes the grip read correctly.
+ * sprite into a tool held in a fist. The yaw is now close to face-on (about -35 degrees) so the
+ * player sees the detailed sprite face, while the 4/16 plate supplies the side walls that make it
+ * read as a solid object; the roll lays the haft down towards the lower-right corner. Applying the
+ * chain intact -- instead of decomposing it and keeping only a rotation -- is what makes the grip
+ * read correctly.
  *
  * Translation is in model units (the json values are in 1/16 block units: [0, 4, 2] -> 0.25, 0.125).
  */
@@ -3157,28 +3158,28 @@ export interface HeldPose { t: { x: number; y: number; z: number }; r: { x: numb
  * around the flat-item baseline rather than invented from scratch, so the pose that was already
  * measured and verified stays the default for anything unclassified.
  *
- * Axes, in the item model's own frame: +y is up the sprite, the -135 degree yaw turns the plate so
- * the camera looks along its THICKNESS (this is what makes a tool read as held rather than as a
- * decal), and the z roll lays the haft toward the lower-right corner.
+ * Axes, in the item model's own frame: +y is up the sprite. The yaw is deliberately near face-on
+ * (not the vanilla -135 edge-on view), because the 32px weapon art is the detailed part; the 4/16
+ * plate gives it thickness, and the z roll lays the haft toward the lower-right corner.
  */
 const HELD_POSES: Record<string, HeldPose> = {
   // Baseline flat item -- the measured, verified pose. Anything unclassified uses this.
-  default:  { t: { x: 0,     y: 0.25,  z: 0.125 }, r: { x: 0,   y: -135 * D2R, z: 25 * D2R }, s: 1.45 },
+  default:  { t: { x: 0,     y: 0.25,  z: 0.125 }, r: { x: 0,   y: -35 * D2R,  z: 25 * D2R }, s: 1.45 },
   // Pickaxe: head carried higher and rolled back, the way a pick is held before an overhead swing.
-  pickaxe:  { t: { x: 0.02,  y: 0.30,  z: 0.125 }, r: { x: -6 * D2R,  y: -138 * D2R, z: 32 * D2R }, s: 1.42 },
+  pickaxe:  { t: { x: 0.02,  y: 0.30,  z: 0.125 }, r: { x: -6 * D2R,  y: -38 * D2R,  z: 32 * D2R }, s: 1.42 },
   // Axe: choked up slightly and rolled further over, so the bit leads.
-  axe:      { t: { x: 0.02,  y: 0.27,  z: 0.125 }, r: { x: -4 * D2R,  y: -132 * D2R, z: 34 * D2R }, s: 1.44 },
+  axe:      { t: { x: 0.02,  y: 0.27,  z: 0.125 }, r: { x: -4 * D2R,  y: -34 * D2R,  z: 34 * D2R }, s: 1.44 },
   // Shovel: carried lower and flatter -- it is scooped, not swung.
-  shovel:   { t: { x: 0,     y: 0.20,  z: 0.125 }, r: { x: 4 * D2R,   y: -140 * D2R, z: 18 * D2R }, s: 1.46 },
+  shovel:   { t: { x: 0,     y: 0.20,  z: 0.125 }, r: { x: 4 * D2R,   y: -40 * D2R,  z: 18 * D2R }, s: 1.46 },
   // Hoe: held out at a shallow angle, closest to the working position.
-  hoe:      { t: { x: 0,     y: 0.22,  z: 0.13  }, r: { x: 6 * D2R,   y: -142 * D2R, z: 14 * D2R }, s: 1.44 },
+  hoe:      { t: { x: 0,     y: 0.22,  z: 0.13  }, r: { x: 6 * D2R,   y: -42 * D2R,  z: 14 * D2R }, s: 1.44 },
   // Sword: blade up and rolled toward vertical, the classic ready stance.
-  sword:    { t: { x: -0.02, y: 0.30,  z: 0.11  }, r: { x: 0,   y: -128 * D2R, z: 42 * D2R }, s: 1.40 },
+  sword:    { t: { x: -0.02, y: 0.30,  z: 0.11  }, r: { x: 0,   y: -32 * D2R,  z: 42 * D2R }, s: 1.40 },
   // Mace: the heavy head is carried a little lower and further out, so the mass reads before
   // the swing starts. The extra roll turns the side studs toward the camera.
   mace:     { t: { x: -0.01, y: 0.26,  z: 0.11  }, r: { x: -3 * D2R, y: -132 * D2R, z: 34 * D2R }, s: 1.38 },
   // Bow: angled across the view so the stave reads, not the string edge.
-  bow:      { t: { x: 0,     y: 0.24,  z: 0.12  }, r: { x: 0,   y: -118 * D2R, z: 10 * D2R }, s: 1.42 },
+  bow:      { t: { x: 0,     y: 0.24,  z: 0.12  }, r: { x: 0,   y: -28 * D2R,  z: 10 * D2R }, s: 1.42 },
   // Torch and other upright held things: gripped near-vertical so the flame sits above the fist.
   torch:    { t: { x: 0.02,  y: 0.16,  z: 0.12  }, r: { x: 0,   y: -150 * D2R, z: 62 * D2R }, s: 1.30 },
   // Food: lifted and turned toward the camera, as if about to be eaten.

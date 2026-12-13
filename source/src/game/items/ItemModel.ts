@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { itemPixels, ICON_PX, itemArtSize } from './Icons';
 import { maceGeometry, invalidateMaceModel } from './MaceModel';
+import { ITEMS } from './Items';
 
 /**
  * Shared voxel-extruded item model.
@@ -41,13 +42,14 @@ export function itemModelGeometry(id: string): THREE.BufferGeometry {
   const N = itemArtSize(id);
   const step = Math.max(1, Math.round(ICON_PX / N));
   const px = 1 / N;        // model is 1 unit wide, whatever the icon resolution is
-  // Plate thickness. Vanilla uses 1/16; FABLE holds tools turned edge-on (the -135 degree display
-  // yaw), so the SIDE faces are a large part of what the player actually sees. A flat 1/16 plate
-  // reads as a paper cut-out at that angle, so the plate is a little chunkier here -- enough to
-  // read as a forged object, not so much that it stops looking like pixel art.
-  // The mace is the one weapon whose head has to read as a solid lump rather than a plate; the
-  // extra half-voxel of depth is what gives the held model a silhouette from the side.
-  const depth = id === 'mace' ? 3 / 16 : 2 / 16;
+  // Plate thickness. Weapon sprites are 32px and are shown near face-on by the hold poses, so the
+  // face carries the art and the side walls only need to give it weight: 4/16 is thick enough to
+  // read as a forged object without turning the sprite into a block. Procedural 16px items keep
+  // vanilla's thinner plate, and the mace has its own solid model.
+  const icon = ITEMS.get(id)?.icon;
+  const art = icon && 'art' in icon ? icon.art : '';
+  const weapon = art === 'sword' || art === 'axe' || art === 'pickaxe' || art === 'shovel' || art === 'hoe' || art === 'bow' || art === 'shield';
+  const depth = id === 'mace' ? 3 / 16 : weapon ? 4 / 16 : 2 / 16;
   const d = img.data;
   // Only fully-there pixels become voxels: icon anti-aliasing must not grow a fringe of half
   // transparent cubes around the model (that fringe is what made held tools look furry).
@@ -70,7 +72,7 @@ export function itemModelGeometry(id: string): THREE.BufferGeometry {
     const x0 = x * px, x1 = x0 + px, y0 = (N - 1 - y) * px, y1 = y0 + px, z0 = -depth / 2, z1 = depth / 2;
     // Per-face shading. The ramp is DIRECTIONAL -- a notional light from the upper left -- rather
     // than symmetric: giving the two side walls the same tone made the tool look flat exactly at
-    // the edge-on angle it is held at, because those walls are most of the silhouette. Splitting
+    // the near-edge angle it is held at, because those walls are most of the silhouette. Splitting
     // them (left lit, right shaded) is what makes the head read as a solid wedge with volume.
     // front (+z)
     quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], r, g, b);
