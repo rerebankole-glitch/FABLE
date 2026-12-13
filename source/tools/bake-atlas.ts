@@ -94,10 +94,10 @@ const MAP: Record<string, Source> = {
   wheat_0: { file: 'blocks-a/plants/crops/wheat_stage1.png' },
   wheat_1: { file: 'blocks-a/plants/crops/wheat_stage2.png' },
   wheat_2: { file: 'blocks-a/plants/crops/wheat_stage3.png' },
-  wheat_3: { file: 'blocks-a/plants/crops/wheat_stage4.png' },
+  wheat_3: { file: 'blocks-a/plants/crops/wheat_stage5.png' },
   carrot_0: { file: 'blocks-a/plants/crops/carrots_stage1.png' },
   carrot_1: { file: 'blocks-a/plants/crops/carrots_stage2.png' },
-  carrot_2: { file: 'blocks-a/plants/crops/carrots_stage3.png' },
+  carrot_2: { file: 'blocks-a/plants/crops/carrots_stage4.png' },
 };
 
 /** Ores are composed over the stone tile so their background matches the stone they sit in. */

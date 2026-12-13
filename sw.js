@@ -1,5 +1,5 @@
 // FABLE offline cache. Version bump = new deploy; old caches are cleared on activate.
-const VERSION = 'fable-ce42e607cc7a';
+const VERSION = 'fable-e9c488671543';
 const SITE_ASSETS = ["./assets/apple-touch-icon.png","./assets/icon-192.png","./assets/icon-512-maskable.png","./assets/icon-512.png","./assets/icon.svg","./assets/logo.svg","./assets/og.jpg","./assets/shot-creative.webp","./assets/shot-inventory.webp","./assets/shot-mining.webp","./assets/shot-night.webp","./assets/shot-overworld.webp","./assets/shot-sunset.webp","./assets/shot-title.webp"]; // GENERATED_BY_BUILD
 const GAME_ASSETS = ["./game/assets/atlas.png","./game/assets/index-DMKsCiCN.js","./game/assets/shot-creative-DGnopl4j.webp","./game/assets/shot-mining-DBJ7sEQE.webp","./game/assets/shot-night-DlpwegjH.webp","./game/assets/shot-overworld-BM6FFXFm.webp","./game/assets/shot-sunset-C-odWxyw.webp","./game/assets/style-CP6WvJRD.css"]; // GENERATED_BY_BUILD
 const CORE = [...new Set(['./', './index.html', './play.html', './privacy.html', './style.css', './font.css', './manifest.webmanifest', './assets/logo.svg', './assets/icon.svg', './game/index.html', ...SITE_ASSETS, ...GAME_ASSETS])];
