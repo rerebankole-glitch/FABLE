@@ -142,12 +142,15 @@ food('berry', 'Sweet Berries', 'seeds', { A: '#d03050', B: '#801030' }, 2, 0.4);
 
 interface Tier { name: string; label: string; tier: number; speed: number; dmg: number; dur: number; colors: Record<string, string> }
 const TIERS: Tier[] = [
-  { name: 'wood', label: 'Wooden', tier: 1, speed: 2, dmg: 0, dur: 59, colors: { M: '#b08a50', m: '#7a5a30' } },
-  { name: 'stone', label: 'Stone', tier: 2, speed: 4, dmg: 1, dur: 131, colors: { M: '#8a8a8a', m: '#5a5a5a' } },
-  { name: 'copper', label: 'Copper', tier: 2, speed: 5, dmg: 1, dur: 190, colors: { M: '#d88a55', m: '#a0603a', S: '#ffe2b8' } },
-  { name: 'iron', label: 'Iron', tier: 3, speed: 6, dmg: 2, dur: 250, colors: { M: '#d8d8d8', m: '#8a8a8a', S: '#cfefff' } },
-  { name: 'gold', label: 'Golden', tier: 2, speed: 12, dmg: 0, dur: 32, colors: { M: '#f6d64a', m: '#b89a20', S: '#ff6a4a' } },
-  { name: 'crystal', label: 'Crystal', tier: 4, speed: 8, dmg: 3, dur: 950, colors: { M: '#5fe8e0', m: '#2aa8a0', S: '#ffffff' } },
+  // Three deliberate tones per tier -- highlight (G), body (M), shadow (m) -- so the new weapon
+  // sprites read as faceted metal rather than as a flat silhouette. The old `m` was only 0.72 of
+  // the body and `G` was extrapolated to 1.8, which washed the heads out to white.
+  { name: 'wood', label: 'Wooden', tier: 1, speed: 2, dmg: 0, dur: 59, colors: { M: '#b08a50', m: '#6a4a24', G: '#d8b878' } },
+  { name: 'stone', label: 'Stone', tier: 2, speed: 4, dmg: 1, dur: 131, colors: { M: '#8a8a8a', m: '#4a4a4a', G: '#b8b8b8' } },
+  { name: 'copper', label: 'Copper', tier: 2, speed: 5, dmg: 1, dur: 190, colors: { M: '#d88a55', m: '#8a4e28', G: '#f0b080' } },
+  { name: 'iron', label: 'Iron', tier: 3, speed: 6, dmg: 2, dur: 250, colors: { M: '#c8c8c8', m: '#5a5a5a', G: '#eeeeee' } },
+  { name: 'gold', label: 'Golden', tier: 2, speed: 12, dmg: 0, dur: 32, colors: { M: '#f6d64a', m: '#9a7614', G: '#fff0a0' } },
+  { name: 'crystal', label: 'Crystal', tier: 4, speed: 8, dmg: 3, dur: 950, colors: { M: '#5fe8e0', m: '#187a7a', G: '#c8fffc' } },
 ];
 const TOOL_BASE: Record<string, number> = { sword: 4, axe: 3, pickaxe: 2, shovel: 1.5, hoe: 1 };
 for (const t of TIERS) {
@@ -196,7 +199,7 @@ add({
   desc: 'A heavy head. Falling onto a target adds to the blow.',
 });
 
-add({ id: 'bow', name: 'Bow', type: 'bow', maxStack: 1, icon: { art: 'bow', colors: { A: '#8a6a3a', B: '#e8e8e8' } }, tool: { kind: 'none', tier: 0, speed: 1, damage: 1, durability: 384 } });
+add({ id: 'bow', name: 'Bow', type: 'bow', maxStack: 1, icon: { art: 'bow', colors: { A: '#8a6a3a', B: '#e8e8e8', G: '#a88a5a', m: '#5a4020', D: '#5a4020' } }, tool: { kind: 'none', tier: 0, speed: 1, damage: 1, durability: 384 } });
 // Shield: goes in the off-hand slot. While held there, hold sneak to raise it and block most melee / arrow damage.
 add({ id: 'shield', name: 'Shield', type: 'shield', maxStack: 1, icon: { art: 'shield', colors: { A: '#8a6a3a', B: '#5a4020', C: '#b8b8b8', D: '#3f6f9f' } }, tool: { kind: 'none', tier: 0, speed: 1, damage: 1, durability: 336 }, desc: 'Hold Sneak to block while it is in your off-hand.' });
 

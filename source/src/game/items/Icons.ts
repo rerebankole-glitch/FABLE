@@ -4,7 +4,8 @@ import { ITEMS } from './Items';
 import { BIOMES, leafTint } from '../world/Biomes';
 
 /**
- * Item icons, 16x16 pixel art rendered at 2x. Every sprite is drawn from a palette-keyed bitmap:
+ * Item icons: 32x32 hand-drawn weapon sprites (drawn 1:1 into the icon canvas) and 16x16
+ * procedural/item sprites (drawn at 2x). Every sprite is drawn from a palette-keyed bitmap:
  *   .  transparent
  *   o  outline (dark version of the sprite's main colour, or near-black for tools)
  *   M/m/L  tool head: main / dark / light          H/h  handle: main / dark
@@ -16,130 +17,242 @@ const ART: Record<string, string[]> = {
   // ---- tools: head at the top right, handle running to the bottom left
   // 1px authored rims. Handle sits bottom-left so the fist closes on it; head points up-right.
   pickaxe: [
-    '................',
-    '...oM......Mo...',
-    '..oMMo....oMMo..',
-    '.oMMMMMMMMMMMMo.',
-    '.oMMMMMMMMMMMMo.',
-    '..oo.oGMMMo.oo..',
-    '......oHo.......',
-    '.....oHo........',
-    '....oHo.........',
-    '...oHo..........',
-    '..oHo...........',
-    '.oHo............',
-    '.oHo............',
-    '..oo............',
-    '................',
-    '................',
+    '................................',
+    '................................',
+    '................................',
+    '................................',
+    '................................',
+    '........oooooooooooooooo........',
+    '...ooooooGGGGGGGGGGGGGGoooooo...',
+    '..ooGoGGGMMMMMMMMMMMMMMGGGoGoo..',
+    '.ooGMGMMMMMMMMMMMMMMMMMMMMGMGoo.',
+    'ooGMMMMMMMMMMMMmmmmmMMMMMMMMMGoo',
+    'oGMMMMMMMMMMMMMmmmmmMMMMMMMMMMGo',
+    'oGMMMMMMMMmmmmmmmmmmmmMMMMMMMMmo',
+    'oGMMMMMMmmoooHHmmmmmooGmMMMMMMmo',
+    'oGMMMMmmoooooHHhooooooooGmMMMMmo',
+    'ooGMmmooo.ooHHHho......oooGmMmoo',
+    '.ooGooo...oHHHhoo........oooGoo.',
+    '..ooo....ooHHhoo...........ooo..',
+    '.........oHHHho.................',
+    '........ooHHhoo.................',
+    '.......ooHHHho..................',
+    '.......oHHHhoo..................',
+    '......ooHHhoo...................',
+    '......oHHHho....................',
+    '.....ooHHhoo....................',
+    '....ooHHHho.....................',
+    '....oHHHhoo.....................',
+    '...ooHHhoo......................',
+    '...oHHHho.......................',
+    '...oHHhoo.......................',
+    '...ohhoo........................',
+    '...oooo.........................',
+    '................................',
   ],
   axe: [
-    '................',
-    '.......oGGGGGo..',
-    '......omMMMMMGo.',
-    '......omMMMMMGo.',
-    '......omMMMMMGo.',
-    '.......omMMMMGo.',
-    '........omMMMGo.',
-    '.........omMMGo.',
-    '..........oMGo..',
-    '.......oHo......',
-    '......oHo.......',
-    '.....oHo........',
-    '....oHo.........',
-    '...oHo..........',
-    '...oo...........',
-    '................',
+    '................................',
+    '................................',
+    '................................',
+    '............oooooooooooooooooo..',
+    '...........ooGGGGGGGGGGGGGGGGo..',
+    '...........oGMMMMMMMMMMMMMMMmo..',
+    '...........oGMMMMMMMMMMMMMMMmo..',
+    '..........ooGMMMMMMMMMMMMMMMmo..',
+    '..........oGMMMMMMMMMMMMMMMMmo..',
+    '..........oGMMMMMMMMMMMMMMMMmo..',
+    '..........oGMMMMMMMMMMMMMMMMmo..',
+    '..........oGMMMMMMMMMMMMMMMMmo..',
+    '..........ooGMMMmMMMMMMMMMMMmo..',
+    '...........oGmmmommmMMMMMMMMmo..',
+    '...........oGommmmmmMMMMMMMMmo..',
+    '...........ooommmmmmMMMMMMMmoo..',
+    '............oommmmmmGMMMMMmoo...',
+    '...........ooHmmmmmmGMMMMmoo....',
+    '..........ooHHHhoooooGMMMmo.....',
+    '.........ooHHHhoo...ooGMmoo.....',
+    '........ooHHHhoo.....ooGoo......',
+    '........oHHHhoo.......ooo.......',
+    '.......ooHHHho..................',
+    '......ooHHHhoo..................',
+    '.....ooHHHhoo...................',
+    '....ooHHHhoo....................',
+    '...ooHHHhoo.....................',
+    '...oHHHhoo......................',
+    '...oHHhoo.......................',
+    '...ohhho........................',
+    '...ooooo........................',
+    '................................',
   ],
   shovel: [
-    '................',
-    '......oGGGGGo...',
-    '.....oMMMMMMMo..',
-    '.....oMMMMMMMo..',
-    '......oMMMMMo...',
-    '.......oMMMo....',
-    '........oMo.....',
-    '........oHo.....',
-    '.......oHo......',
-    '......oHo.......',
-    '.....oHo........',
-    '....oHo.........',
-    '...oHo..........',
-    '..oHo...........',
-    '..oo............',
-    '................',
+    '................................',
+    '................................',
+    '................................',
+    '..........oooooooooooooooooo....',
+    '..........oGGGGGGGGGGGGGGGGo....',
+    '..........oGMMMMMMMMMMMMMMmo....',
+    '..........oGMMMMMMMMMMMMMMmo....',
+    '..........ooGMMMMMMMMMMMMmoo....',
+    '...........oGMMMMMMMMMMMMmo.....',
+    '...........oGMMMMMMMMMMMMmo.....',
+    '...........oGMMMMMMMMMMMMmo.....',
+    '...........oGMMMMMMMMMMMMmo.....',
+    '...........oGMMMMMMMMMMMmoo.....',
+    '...........ooGMMMMMMMMMMmo......',
+    '............oGMMMMMMMMMMmo......',
+    '............oGMMMmmmmMMmoo......',
+    '............oGMMMmmmmMmoo.......',
+    '............ooGMMmmmmmoo........',
+    '.............ooGMmmmmoo.........',
+    '............ooHHGmmmmo..........',
+    '...........ooHHHhGmooo..........',
+    '.........oooHHHhoooo............',
+    '........ooHHHHhoo...............',
+    '.......ooHHHHhoo................',
+    '......ooHHHHhoo.................',
+    '.....ooHHHhhoo..................',
+    '....ooHHHhooo...................',
+    '..oooHHHhoo.....................',
+    '..oHHHHhoo......................',
+    '..oHHHhoo.......................',
+    '..ohhhoo........................',
+    '..ooooo.........................',
   ],
   hoe: [
-    '................',
-    '........oGGGGo..',
-    '........oMMMMMo.',
-    '........oMMMMo..',
-    '........oMMo....',
-    '........oGo.....',
-    '.......oHo......',
-    '......oHo.......',
-    '.....oHo........',
-    '....oHo.........',
-    '...oHo..........',
-    '..oHo...........',
-    '..oo............',
-    '................',
-    '................',
-    '................',
+    '................................',
+    '................................',
+    '................................',
+    '............oooooooooooooooooo..',
+    '............oGGGGGGGGGGGGGGGGo..',
+    '............oGMMMMMMMMMMMMMMmo..',
+    '............oGMMMMMMMMMMMMMMmo..',
+    '............oGMMMMMMMMMMMMMMmo..',
+    '............oGMMMMMMMMMMMMMMmo..',
+    '............oGMMMMMMMmmmmmmmmo..',
+    '............ooGMMMMMmooooooooo..',
+    '.............oGMMMMMmo..........',
+    '.............oGMMMMMmo..........',
+    '.............oGMMMMMmo..........',
+    '.............oGmmmmmmo..........',
+    '.............ooHHHhooo..........',
+    '............ooHHHhoo............',
+    '...........ooHHHhoo.............',
+    '..........ooHHHhoo..............',
+    '.........ooHHHhoo...............',
+    '........ooHHHhoo................',
+    '........oHHHhoo.................',
+    '.......ooHHHho..................',
+    '......ooHHHhoo..................',
+    '.....ooHHHhoo...................',
+    '....ooHHHhoo....................',
+    '...ooHHHhoo.....................',
+    '..ooHHHhoo......................',
+    '..oHHHhoo.......................',
+    '..oHHhoo........................',
+    '..ohhho.........................',
+    '..ooooo.........................',
   ],
   sword: [
-    '................',
-    '............oGm.',
-    '...........oGMm.',
-    '..........oGMm..',
-    '.........oGMm...',
-    '........oGMm....',
-    '.......oGMm.....',
-    '......oGMm......',
-    '.....oGMm.......',
-    '....oGMm........',
-    '..oMmmmmMo......',
-    '....oMmMo.......',
-    '...oHHHo........',
-    '..oHhHo.........',
-    '.oHHo...........',
-    '..oo............',
+    '................................',
+    '................................',
+    '........................ooooo...',
+    '.......................ooGGGooo.',
+    '......................ooGMMMGGo.',
+    '.....................ooGMMMMmoo.',
+    '....................ooGMMMMmoo..',
+    '...................ooGMMMMMmo...',
+    '..................ooGMMMMMmoo...',
+    '.................ooGMMMMMmoo....',
+    '................ooGMMMMMmoo.....',
+    '...............ooGMMMMMmoo......',
+    '..............ooGMMMMMmoo.......',
+    '.............ooGMMMMMmoo........',
+    '............ooGMMMMMmoo.........',
+    '...........ooGMMMMMmoo..........',
+    '..........ooGMMMMMmoo...........',
+    '.........ooGMMMMMmoo............',
+    '........ooGMMMMMmoo.............',
+    '.......ooGMMMMMmoo..............',
+    '..ooooooMMMMMMMoo...............',
+    '..oMMMMMmmmmmmmMo...............',
+    '..ommmmmmmmmmmmmo...............',
+    '..oommmmmmooooooo...............',
+    '...ooooHHho.....................',
+    '....ooHHHho.....................',
+    '.ooooHHHhho.....................',
+    'ooMMHHHhooo.....................',
+    'MMmmHHhoo.......................',
+    'mmmmMhoo........................',
+    'ommmhoo.........................',
+    'omoooo..........................',
   ],
   mace: [
-    '................',
-    '.........oGGGo..',
-    '........oGMMMMo.',
-    '.......oGMMMMMo.',
-    '......oGMMMMMMo.',
-    '.....oCCCCCCCCo.',
-    '......oGMMMMMMo.',
-    '.......oGMMMMMo.',
-    '........oGMMMo..',
-    '.......oHo......',
-    '......oHo.......',
-    '.....oHo........',
-    '....oHo.........',
-    '...oHo..........',
-    '...oo...........',
-    '................',
+    '..................ooo...........',
+    '.................ooGoo..........',
+    '................ooGCGoo.........',
+    '...............ooGCCCGoo........',
+    '...............oGCCCCCGoo.......',
+    '..............ooGMMMMMMGoo......',
+    '...........ooooGGMMMMMMGGoo.....',
+    '..........ooGoGGGMMMMMMGGGooo...',
+    '.........ooGCGMMMMMMMMMMMMGGoo..',
+    '........ooGCCGMMMMMMMMMMMMmCGoo.',
+    '........oGCCCGMMMMMMMMMMMMmCCGo.',
+    '........oCCCCGMMMMMMMMMMMMmCCCo.',
+    '........ooCCCGMMMMMMMMMMMMmCCoo.',
+    '.........ooCCGMMMMMMMMMMMMmCoo..',
+    '..........ooCoGMMMMGGMMMMmooo...',
+    '...........ooooGMMMGGMMMmoo.....',
+    '..............ooGMMMMMMmoo......',
+    '..............oooGmmmmmooo......',
+    '..............oGGGGGGGGGGo......',
+    '..............oCCCCCCCCCoo......',
+    '.............oooCCCCCCCCo.......',
+    '............ooHHHHhoooooo.......',
+    '...........ooHHHHhoo............',
+    '.........oooHHHhhoo.............',
+    '........ooHHHHhooo..............',
+    '.......ooHHHHhoo................',
+    '.....oooHHHhhoo.................',
+    '.....oHHHHhooo..................',
+    '.....oHHHhoo....................',
+    '.....ohhhoo.....................',
+    '.....ooooo......................',
+    '................................',
   ],
   bow: [
-    '................',
-    '....oAAoB.......',
-    '...oAAo.B.......',
-    '...oAo..B.......',
-    '..oAo...B.......',
-    '..oAo...B.......',
-    '.oAo....B.......',
-    '.oAAAo..B.......',
-    '.oAAAo..B.......',
-    '.oAo....B.......',
-    '..oAo...B.......',
-    '..oAo...B.......',
-    '...oAAo.B.......',
-    '....oAAoB.......',
-    '.....oo.........',
-    '................',
+    '.....................oooo.......',
+    '...................oooGGoo......',
+    '..................ooGGAAGo......',
+    '.................ooGAAAAmo......',
+    '...............oooGAAAAmoo......',
+    '..............ooGGAAAmmBo.......',
+    '..............oGAAAAmooBo.......',
+    '.............ooGAAAmoooBo.......',
+    '............ooGAAAmoo.oBo.......',
+    '...........ooGAAAmoo..oBo.......',
+    '...........oGAAAmoo...oBo.......',
+    '...........oGAAAmo....oBo.......',
+    '..........ooGAAmoo.ooooBoo......',
+    '..........oGAAmoo..oDDDDDo......',
+    '..........oGAAmo...oDDDDDo......',
+    '..........oGAAmo...oDDDDDo......',
+    '..........oGAAmo...oDDDDDo......',
+    '..........oGAAmo...oDDDDDo......',
+    '..........oGAAmoo..oDDDDDo......',
+    '..........ooGAAGoo.ooooBoo......',
+    '...........oGAAAGo....oBo.......',
+    '...........oGAAAmoo...oBo.......',
+    '...........ooGAAAGoo..oBo.......',
+    '............ooGAAAGoo.oBo.......',
+    '.............ooGAAAGoooBo.......',
+    '..............oGAAAAGooBo.......',
+    '..............ooGmAAAGGBo.......',
+    '...............oooGAAAAGoo......',
+    '.................ooGAAAAGo......',
+    '..................ooGmAAmo......',
+    '...................oooGmoo......',
+    '.....................oooo.......',
   ],
   // ---- armour
   helmet: [
@@ -602,22 +715,38 @@ const ART: Record<string, string[]> = {
     '................',
   ],
   shield: [
-    '................',
-    '...oooooooo.....',
-    '..oCCCCCCCCo....',
-    '.oCCAAAAAACCo...',
-    '.oCCAAAAAACCo...',
-    '.oCCADDDDACCo...',
-    '.oCCADDDDACCo...',
-    '.oCCAAAAAACCo...',
-    '.oCCAAAAAACCo...',
-    '..oCCAAAACCo....',
-    '..oCCAAAACCo....',
-    '...oCCAAACo.....',
-    '....oCCAACo.....',
-    '.....oCCAo......',
-    '......oo........',
-    '................',
+    '................................',
+    '................................',
+    '....oooooooooooooooooooooooo....',
+    '....oCCCCCCCCCCCCCCCCCCCCCCo....',
+    '....oCCCCCCCCCCCCCCCCCCCCCCo....',
+    '....oCCAAAAAAAAAAAAAAABBBCCo....',
+    '....oCCAAAAAAAAAAAAAAABBBCCo....',
+    '....oCCAAAAAAAAAAAAAAABBBCCo....',
+    '....oCCAAAAAAAAAAAAAAABBBCCo....',
+    '....oCCAAAAAAACCCCAAAABBBCCo....',
+    '....oCCAAAAACCCCCCCCAABBBCCo....',
+    '....oCCAAAAACCCCCCCCAABBBCCo....',
+    '....oCCAAAACCCCDDCCCCABBBCCo....',
+    '....oCCAAAACCCDDDDCCCABBBCCo....',
+    '....oCCAAAACCCDDDDCCCABBBCCo....',
+    '....oCCAAAACCCCDDCCCCABBBCCo....',
+    '....oCCAAAAACCCCCCCCAABBBCCo....',
+    '....ooCCAAAACCCCCCCCAABBCCoo....',
+    '.....oCCCAAAAACCCCAAAABCCoo.....',
+    '.....ooCCAAAAAAAAAAAAABCCo......',
+    '......ooCCAAAAAAAAAAAACCoo......',
+    '.......oCCAAAAAAAAAAAACCo.......',
+    '.......ooCCAAAAAAAAAACCoo.......',
+    '........oCCCAAAAAAAACCoo........',
+    '........ooCCCAAAAAACCCo.........',
+    '.........ooCCCAAAACCCoo.........',
+    '..........ooCCCAACCCoo..........',
+    '...........ooCCCCCCoo...........',
+    '............ooCCCCoo............',
+    '.............ooCCoo.............',
+    '..............oooo..............',
+    '................................',
   ],
   striker: [
     '................',
@@ -680,11 +809,15 @@ function drawArt(ctx: CanvasRenderingContext2D, art: string[], colors: Record<st
     o: colors.o || '#191310',
     S: colors.S || '#ffffff',
   };
-  const off = Math.floor((16 - art.length) / 2);
+  // Weapon sprites are authored at 32x32; everything else stays on the 16x16 grid. `N` is the
+  // sprite's own grid, so an authored 32px bitmap is drawn 1:1 into the 32px icon canvas instead of
+  // being blown up 2x (which would make every art pixel a 2x2 block).
+  const N = art.length >= 24 ? 32 : 16;
+  const off = Math.floor((N - art.length) / 2);
   // An authored 'o' is the rim. Auto-expanding around it turned every 1px handle into a 3px
   // blob, which is what made tools look painted instead of like 16x16 item art.
   const authored = art.some((row) => row.includes('o'));
-  const g: string[][] = Array.from({ length: 16 }, () => Array(16).fill(''));
+  const g: string[][] = Array.from({ length: N }, () => Array(N).fill(''));
   art.forEach((row, y) => {
     for (let x = 0; x < row.length; x++) {
       const ch = row[x];
@@ -702,7 +835,7 @@ function drawArt(ctx: CanvasRenderingContext2D, art: string[], colors: Record<st
     // corners, so the rim is a continuous 1px line. This only affects sprites that have no
     // authored 'o'; the authored ones are painted exactly as drawn.
     const snap = g.map((r) => r.slice());
-    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       if (snap[y][x]) continue;
       let touch = false;
       for (let dy = -1; dy <= 1 && !touch; dy++) for (let dx = -1; dx <= 1; dx++) {
@@ -712,23 +845,6 @@ function drawArt(ctx: CanvasRenderingContext2D, art: string[], colors: Record<st
       if (touch) g[y][x] = 'o';
     }
   }
-  // Tier stud: a 2x2 gem set into the middle of the metal head. `S` is only supplied by the tool
-  // tiers, so armour and food never get one. The centroid keeps the stud on the blade for every
-  // tool silhouette without per-art coordinates.
-  if (colors.S) {
-    let sx = 0, sy = 0, n = 0;
-    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
-      const ch = g[y][x];
-      if (ch === 'M' || ch === 'm' || ch === 'L') { sx += x; sy += y; n++; }
-    }
-    if (n >= 6) {
-      const cx = Math.round(sx / n), cy = Math.round(sy / n);
-      for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
-        const x = cx + dx, y = cy + dy;
-        if (x < 16 && y < 16 && g[y][x] && g[y][x] !== 'o') g[y][x] = 'S';
-      }
-    }
-  }
   // Paint each pixel, merging horizontal runs of the same colour into one fillRect.
   //
   // This is a small win (fewer draw calls) and, at integer scales, produces byte-identical output
@@ -736,13 +852,13 @@ function drawArt(ctx: CanvasRenderingContext2D, art: string[], colors: Record<st
   // were stippled because 1px rects were being antialiased against each other, and that was wrong:
   // simultaneous 1px fills in integer-coordinate mode do not leave gaps. The stipple was in a
   // preview tool that rounded sub-pixel coordinates, not in the game. See reference/mc-video.
-  for (let y = 0; y < 16; y++) {
+  for (let y = 0; y < N; y++) {
     let x = 0;
-    while (x < 16) {
+    while (x < N) {
       const ch = g[y][x];
       if (!ch) { x++; continue; }
       let run = 1;
-      while (x + run < 16 && g[y][x + run] === ch) run++;
+      while (x + run < N && g[y][x + run] === ch) run++;
       ctx.fillStyle = pal[ch] || '#f0f';
       ctx.fillRect(x, y, run, 1);
       x += run;
@@ -834,8 +950,9 @@ function renderIcon(id: string): HTMLCanvasElement {
   } else {
     const art = ART[def.icon.art];
     const colors = def.icon.colors || {};
+    const spriteN = art && art.length >= 24 ? 32 : 16;
     ctx.save();
-    ctx.scale(2, 2);
+    ctx.scale(ICON_PX / spriteN, ICON_PX / spriteN);
     if (art) drawArt(ctx, art, colors);
     else drawProcedural(ctx, def.icon.art, colors);
     ctx.restore();
@@ -868,7 +985,13 @@ export function itemPixels(id: string): ImageData {
  * can supply a higher-resolution icon, in which case the model follows the icon.
  */
 export function itemArtSize(id: string): number {
-  return packIconLookup?.(id) ? ICON_PX : ICON_PX / 2;
+  if (packIconLookup?.(id)) return ICON_PX;
+  const icon = ITEMS.get(id)?.icon;
+  if (icon && 'art' in icon) {
+    const rows = ART[icon.art];
+    if (rows) return rows.length >= 24 ? 32 : 16;
+  }
+  return 16;
 }
 
 /** True for arts whose handle sits in the bottom-left corner of the icon (tools / weapons). */

@@ -621,7 +621,7 @@ head('ICON ART — every item icon is drawable, unit-sized and tier-distinct');
   // ART + drawArt live in Icons.ts; re-derive them from the module source so this stays honest
   // without exporting internals. drawArt derives any palette key an item does not define from the
   // item's main colour, but a bitmap character outside its palette table renders as fallback magenta
-  // and a bitmap that is not 16x16 shifts the whole icon - both are real "icon looks broken" bugs.
+  // and a bitmap that is not square 16x16/32x32 shifts the whole icon - both are real "icon looks broken" bugs.
   const fs = await import('node:fs');
   const src = fs.readFileSync(new URL('../src/game/items/Icons.ts', import.meta.url).pathname, 'utf8');
   const artBlock = src.slice(src.indexOf('const ART: Record<string, string[]> = {'), src.indexOf('\n};', src.indexOf('const ART: Record<string, string[]> = {')));
@@ -634,7 +634,8 @@ head('ICON ART — every item icon is drawable, unit-sized and tier-distinct');
     const rows = [...parts[i + 1].matchAll(/^    '([^']*)',$/gm)].map((m) => m[1]);
     bitmaps.set(parts[i], rows);
     const widths = [...new Set(rows.map((r) => r.length))];
-    if (rows.length !== 16 || widths.length !== 1 || widths[0] !== 16) badSize.push(`${parts[i]}:${rows.length}x${widths.join('/')}`);
+    const n = rows.length;
+    if ((n !== 16 && n !== 32) || widths.length !== 1 || widths[0] !== n) badSize.push(`${parts[i]}:${n}x${widths.join('/')}`);
   }
   const usedArt = new Set<string>(), unknown: string[] = [], badChars: string[] = [];
   let blockIcons = 0, handled = 0, procedural = 0;
@@ -658,7 +659,7 @@ head('ICON ART — every item icon is drawable, unit-sized and tier-distinct');
     for (const a of [icon.art]) if (!bitmaps.has(a)) unknown.push(`${id}->${a}`);
   }
   say(`icons: ${blockIcons} block cubes, ${handled} handled tools/weapons, ${procedural} procedural items`);
-  say(`bitmaps that are not 16x16: ${badSize.length ? badSize.join(' ') : 'none'}`);
+  say(`bitmaps that are not square 16x16 or 32x32: ${badSize.length ? badSize.join(' ') : 'none'}`);
   say(`items pointing at art that does not exist: ${unknown.length ? unknown.join(' ') : 'none'}`);
   say(`icons whose bitmap uses a character the palette cannot resolve (renders magenta): ${badChars.length ? badChars.join(', ') : 'none'}`);
   say(`art entries never used by any item: ${[...bitmaps.keys()].filter((a) => !usedArt.has(a)).join(' ') || 'none'}`);

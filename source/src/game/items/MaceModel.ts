@@ -3,7 +3,7 @@ import * as THREE from 'three';
 /**
  * The Mace, as a real voxel model rather than an extruded sprite.
  *
- * Every other held tool is a 16x16 bitmap pushed into three dimensions. That works because a sword,
+ * Every other held tool is a 32x32 bitmap pushed into three dimensions. That works because a sword,
  * axe or pickaxe is mostly a thin, readable silhouette. A mace is not: its whole identity is a
  * chunky head, and extruding the icon turns that head into a plate that disappears when the item is
  * held edge-on (the -135 degree first-person display yaw). So the head, gold band, studs and haft

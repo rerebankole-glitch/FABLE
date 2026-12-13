@@ -5,9 +5,9 @@ import { maceGeometry, invalidateMaceModel } from './MaceModel';
 /**
  * Shared voxel-extruded item model.
  *
- * Vanilla builds "generated" item models by extruding the 16x16 sprite: every opaque pixel becomes
+ * Vanilla builds "generated" item models by extruding the sprite: every opaque pixel becomes
  * a cube one pixel wide and 1/16 of a block deep, with only the exposed side faces emitted. This
- * is that, for our (higher resolution) icons.
+ * is that, at the art's native resolution (16x16 for procedural items, 32x32 for weapons).
  *
  * Local frame: icon x -> +x, icon up -> +y, the icon's bottom-left corner at the origin, and the
  * model fills the 0..1 unit square in x/y with its plate centred on z = 0 — exactly the frame the
