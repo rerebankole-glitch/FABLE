@@ -21,6 +21,7 @@
  * Reference (vanilla, 16px): stone mean 0.49 std 0.042 ndelta 0.038; dirt mean 0.41 std 0.091
  * ndelta 0.104.
  */
+import * as THREE from 'three';
 import { TextureAtlas } from '../src/game/blocks/TextureAtlas';
 import { TILE_NAMES, TILE_PX } from '../src/game/blocks/Tiles';
 
@@ -88,8 +89,16 @@ console.log('=== the atlas is a valid mipmap source');
 {
   ok(atlas.width === 512 && atlas.height === 512, `atlas is ${atlas.width}x${atlas.height}; mipmaps need power-of-two dimensions`);
   ok(atlas.texture.generateMipmaps === true, 'mipmaps are off; distant terrain will alias and shimmer');
-  ok(atlas.texture.minFilter !== 0 && atlas.texture.anisotropy >= 4, 'minification needs a mipmapped filter and anisotropy');
-  ok(atlas.texture.magFilter === 1003, `magnification filter is ${atlas.texture.magFilter}; blocks must stay NEAREST up close`);
+  const mipmapped: number[] = [
+    THREE.NearestMipmapNearestFilter,
+    THREE.NearestMipmapLinearFilter,
+    THREE.LinearMipmapNearestFilter,
+    THREE.LinearMipmapLinearFilter,
+  ];
+  ok(mipmapped.includes(atlas.texture.minFilter) && atlas.texture.anisotropy >= 4,
+    `minification needs a mipmapped filter (got ${atlas.texture.minFilter}) and anisotropy`);
+  ok(atlas.texture.magFilter === THREE.NearestFilter,
+    `magnification filter is ${atlas.texture.magFilter}; blocks must stay NEAREST up close`);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

@@ -1,4 +1,4 @@
-# FABLE
+# FABLE 5.3
 
 An original voxel sandbox adventure that runs entirely in the browser — procedurally generated
 world, procedurally painted block textures, procedural audio, no third-party game assets.
@@ -18,7 +18,7 @@ relationship. FABLE is not affiliated with Mojang or Microsoft.
 |---|---|
 | **Engine** | TypeScript + three.js + React, bundled with Vite |
 | **World** | Infinite procedural terrain, 20 biomes, caves, ravines, rivers, structures |
-| **Content** | 187 blocks, 261 items, 168 recipes |
+| **Content** | 187 blocks, 265 items, 168 recipes |
 | **Art** | Every block texture painted procedurally at runtime — no image files |
 | **Audio** | Synthesised effects plus a bundled original soundtrack |
 | **Saves** | IndexedDB, with migration and recovery |
@@ -34,7 +34,7 @@ npm install
 npm run dev        # http://localhost:5173
 npm run build      # → source/dist/  (keep the split build together when hosting)
 npm run build:single  # → source/dist/fable.html, one self-contained file
-npm test           # 4668 assertions
+npm test           # 4760 assertions
 ```
 
 The source lives under `source/`. From the repository root, `src/...` paths do not resolve.
@@ -44,7 +44,7 @@ The source lives under `source/`. From the repository root, `src/...` paths do n
 `npm run build:single` writes **`dist/fable.html`** — the whole game in a single file: CSS in a
 `<style>`, the bundle in an inline `<script type="module">`, and the world-generation worker already
 inlined by Vite as a blob. No `./assets/` folder, no network requests, opens straight from
-`file://`. 1.5 MB on disk, 463 KB over the wire once the server gzips it.
+`file://`. 1.6 MB on disk, about 474 KB over the wire once the server gzips it.
 
 The deployed copy is served at `game/fable.html`, so it can be downloaded from the live site rather
 than rebuilt. Two things in the packaging are easy to get wrong and are handled in
@@ -131,17 +131,19 @@ renderer with its own data model.
 
 ## Deploying
 
-The site is static and serves from `main`. After changing game source, the built bundle must be
-committed or the live site keeps the old one:
+The site is static and serves from `main`. One command rebuilds the split bundle, the single-file
+download, the deployable site and the service worker, then synchronizes every generated root file
+(`game/`, `assets/`, `index.html`, `play.html`, `sw.js`):
 
 ```bash
-cd source && npm run build && node tools/build-site.mjs
-cd .. && cp -r source/site-dist/game/assets/. game/assets/
-cp source/site-dist/game/index.html game/index.html
-cp source/site-dist/sw.js sw.js      # cache version bump
+cd source
+npm run typecheck && npm test     # includes test:site, which verifies every precached file exists
+npm run publish:pages
 ```
 
-Delete the superseded `game/assets/index-*.js` afterwards.
+`publish:pages` is the only supported deploy path: hand-copying individual files is what left a
+service worker pointing at the previous release's asset hashes. Superseded `game/assets/index-*.js`
+files are removed automatically because the whole directory is replaced.
 
 ---
 
