@@ -1,4 +1,4 @@
-// Procedural 16x16 block painters.
+// Procedural TILE_PX-by-TILE_PX block painters.
 //
 // Every painter here follows the same contract: hard-edged *structure*, soft *surface*.
 // Structure (plank seams, stone cells, brick courses, log rings) is placed deliberately and never
@@ -25,7 +25,7 @@ export const TINT = 128;
 export interface PainterCtx {
   /** RGBA buffer, already zeroed */
   buf: Uint8Array | Uint8ClampedArray;
-  /** set one pixel; does nothing outside the tile or for a transparent colour */
+  /** set one pixel; alpha zero clears it, and out-of-bounds writes are ignored */
   set(x: number, y: number, c: RGB, alpha?: number): void;
   get(x: number, y: number): RGB | null;
   /** read a tone in 0..1, out of bounds wraps */
@@ -50,7 +50,6 @@ function makeCtx(buf: Uint8Array | Uint8ClampedArray, seed: number): PainterCtx 
     buf,
     set(x, y, c, alpha = 255) {
       if (x < 0 || y < 0 || x >= N || y >= N) return;
-      if (alpha <= 0) return;
       const i = (y * N + x) * 4;
       buf[i] = c[0]; buf[i + 1] = c[1]; buf[i + 2] = c[2]; buf[i + 3] = alpha;
     },
@@ -356,7 +355,7 @@ function leafy(c: PainterCtx, ramp: RGB[], opts: { seed?: number; tinted?: boole
   for (let y = 0; y < N; y++) {
     for (let x = 0; x < N; x++) {
       const cx = Math.floor(x / CL), cy = Math.floor(y / CL);
-      if (!isOn(cx, cy)) { c.set(x, y, [0, 0, 0], 0); continue; }
+      if (!isOn(cx, cy)) { c.set(x, y, toneAt(ramp, 0.16), a); continue; }
       const lx = x % CL, ly = y % CL;
       let t = 0.46 + c.rnd(cx, cy, seed + 1) * 0.34;
       // lit top-left edge of the clump
@@ -369,6 +368,17 @@ function leafy(c: PainterCtx, ramp: RGB[], opts: { seed?: number; tinted?: boole
       t += (c.rnd(x, y, seed + 2) - 0.5) * 0.12;
       c.set(x, y, toneAt(ramp, t), a);
     }
+  }
+  cutLeafHoles(c, seed + 3, Math.round(18 + cut * 80));
+}
+
+function cutLeafHoles(c: PainterCtx, seed: number, clusters: number): void {
+  for (let i = 0; i < clusters; i++) {
+    const x = 1 + Math.floor(c.rnd(i, 11, seed) * (N - 3));
+    const y = 1 + Math.floor(c.rnd(11, i, seed + 1) * (N - 3));
+    c.set(x, y, [0, 0, 0], 0);
+    if (c.rnd(i, 5, seed + 2) < 0.35) c.set(x + 1, y, [0, 0, 0], 0);
+    else if (c.rnd(i, 7, seed + 2) < 0.25) c.set(x, y + 1, [0, 0, 0], 0);
   }
 }
 
@@ -711,12 +721,7 @@ export const PAINTERS: Record<string, Def> = {
     // Reference oak leaves are a dense speckle of dark and light greens with small holes, NOT the
     // clump lattice tried earlier - that read as a tiled pattern. Holes are sparse and irregular.
     scatter(c, RAMPS.leaves, { seed: 81, period: 4, spread: 1.5, cell: 2, tinted: true });
-    for (let y = 0; y < N; y++) {
-      for (let x = 0; x < N; x++) {
-        // carve a few 1-2px gaps so the canopy shows sky through it
-        if (hash01(x, y, 91) > 0.93) c.set(x, y, [0, 0, 0], 0);
-      }
-    }
+    cutLeafHoles(c, 91, Math.round(N * N * 0.035));
     // deepen the holes' rims so the canopy has depth
     for (let y = 0; y < N; y++) {
       for (let x = 0; x < N; x++) {

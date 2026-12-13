@@ -74,6 +74,9 @@ mat('iron_ingot', 'Iron Ingot', 'ingot', { A: '#d8d8d8', B: '#909090', C: '#ffff
 mat('raw_gold', 'Raw Gold', 'lump', { A: '#f2d243', B: '#b89a20', C: '#fff0a0' });
 mat('gold_ingot', 'Gold Ingot', 'ingot', { A: '#f6d64a', B: '#c0a020', C: '#fff6b0' });
 mat('ember_dust', 'Ember Dust', 'dust', { A: '#f04a20', B: '#a02a10', C: '#ffa060' });
+mat('sulfur', 'Sulfur', 'dust', { A: '#d8d044', B: '#989020', C: '#f0e878' });
+mat('cinnabar', 'Cinnabar', 'lump', { A: '#c83a38', B: '#801c22', C: '#f07058' });
+mat('name_tag', 'Name Tag', 'ingot', { A: '#d8b860', B: '#8a6a30', C: '#f4e0a0' }, { desc: 'Use on a creature to give it a persistent name.' });
 // Creeper gunpowder, using the same dust sprite as every other powder so the icon set stays coherent.
 mat('gunpowder', 'Gunpowder', 'dust', { A: '#8a8a84', B: '#5a5a56', C: '#b8b8b0' });
 mat('ender_pearl', 'Ender Pearl', 'orb', { A: '#5ac8a8', B: '#2a7a68', C: '#a0f0d8' });
@@ -228,11 +231,11 @@ export function canStack(a: ItemStack, b: ItemStack): boolean {
 }
 
 export const TAGS: Record<string, string[]> = {
-  planks: ['oak_planks', 'birch_planks', 'spruce_planks', 'dark_planks'],
-  log: ['oak_log', 'birch_log', 'spruce_log', 'dark_log', 'stripped_log'],
+  planks: ['oak_planks', 'birch_planks', 'spruce_planks', 'dark_planks', 'poplar_planks'],
+  log: ['oak_log', 'birch_log', 'spruce_log', 'dark_log', 'poplar_log', 'stripped_log'],
   stone_tool_material: ['cobblestone', 'deep_stone'],
   coal: ['coal', 'charcoal'],
-  sapling: ['oak_sapling', 'birch_sapling', 'spruce_sapling'],
+  sapling: ['oak_sapling', 'birch_sapling', 'spruce_sapling', 'poplar_sapling'],
 };
 export function matchesTag(tag: string, id: string): boolean {
   return TAGS[tag]?.includes(id) ?? false;

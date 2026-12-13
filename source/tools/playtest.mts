@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { Generator } from '../src/game/world/Generator';
 import { TextureAtlas } from '../src/game/blocks/TextureAtlas';
-import { TILE_NAMES } from '../src/game/blocks/Tiles';
+import { TILE_NAMES, TILE_PX } from '../src/game/blocks/Tiles';
 import { SaveManager } from '../src/game/save/SaveManager';
 import { BLOCKS, B, blockDef, isLeaves, isLog } from '../src/game/blocks/Blocks';
 import { BIOMES } from '../src/game/world/Biomes';
@@ -730,27 +730,27 @@ head('POLISH — feel, visuals and save safety (measured against the real module
   for (const t of leafTiles) {
     const tile = atlas.tiles[t];
     let clear = 0;
-    const seen = new Uint8Array(16 * 16);
+    const seen = new Uint8Array(TILE_PX * TILE_PX);
     const holes: number[] = [];
-    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
-      if (seen[y * 16 + x] || tile[(y * 16 + x) * 4 + 3] !== 0) continue;
+    for (let y = 0; y < TILE_PX; y++) for (let x = 0; x < TILE_PX; x++) {
+      if (seen[y * TILE_PX + x] || tile[(y * TILE_PX + x) * 4 + 3] !== 0) continue;
       // flood the cut-out so its size can be measured (a sieve is many small holes, a chewed-up
       // tile is a few huge ones — we want small and few)
-      let size = 0; const queue = [x + y * 16];
-      seen[x + y * 16] = 1;
+      let size = 0; const queue = [x + y * TILE_PX];
+      seen[x + y * TILE_PX] = 1;
       while (queue.length) {
-        const i = queue.pop()!; const cx = i % 16, cy = (i / 16) | 0;
+        const i = queue.pop()!; const cx = i % TILE_PX, cy = (i / TILE_PX) | 0;
         size++;
         for (const [nx, ny] of [[cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]] as const) {
-          if (nx < 0 || ny < 0 || nx > 15 || ny > 15) continue;
-          const j = nx + ny * 16;
+          if (nx < 0 || ny < 0 || nx >= TILE_PX || ny >= TILE_PX) continue;
+          const j = nx + ny * TILE_PX;
           if (seen[j] || tile[j * 4 + 3] !== 0) continue;
           seen[j] = 1; queue.push(j);
         }
       }
       holes.push(size); clear += size;
     }
-    const pct = (clear / 256) * 100;
+    const pct = (clear / (TILE_PX * TILE_PX)) * 100;
     const biggest = holes.length ? Math.max(...holes) : 0;
     ok(`${TILE_NAMES[t]} reads as a dense canopy`, pct < 16 && holes.length >= 4 && biggest <= 6,
       `${pct.toFixed(1)}% see-through in ${holes.length} cut-outs, largest ${biggest}px`);

@@ -6,6 +6,23 @@ const PLAYER_CUES = new Set(['hurt', 'death', 'eat', 'levelup', 'orb', 'pickup',
 
 interface PlayOpts { pos?: [number, number, number]; volume?: number; pitch?: number; bus?: Bus }
 
+export const JUKEBOX_TRACKS = ['FABLE', 'FABLE (1)', 'FABLE (2)', 'Driftwood Valleys', 'Driftwood Valleys (1)'] as const;
+export const JUKEBOX_PLAYLISTS = [
+  { name: 'Full Cycle', tracks: [...JUKEBOX_TRACKS] },
+  { name: 'FABLE Themes', tracks: ['FABLE', 'FABLE (1)', 'FABLE (2)'] },
+  { name: 'Driftwood', tracks: ['Driftwood Valleys', 'Driftwood Valleys (1)'] },
+] as const;
+
+export function jukeboxAttenuation(distance: number): number {
+  return Math.max(0, Math.min(1, 1 - Math.max(0, distance) / 32));
+}
+
+// Measured mining-hit envelope durations; placement scales these tails down.
+export const DIG_SOUND_SECONDS: Readonly<Record<string, number>> = {
+  grass: 0.5, plant: 0.5, stone: 0.49, wood: 0.49, sand: 0.31, snow: 0.31,
+  gravel: 0.49, glass: 0.2, cloth: 0.2, liquid: 0.25, metal: 0.25, leaves: 0.2,
+};
+
 export class AudioEngine {
   ctx: AudioContext | null = null;
   private master!: GainNode;
@@ -20,18 +37,23 @@ export class AudioEngine {
   private waterLfo: OscillatorNode | null = null;
   private musicTimer = 0;
   private musicPlaying = false;
+  private generatedGain: GainNode | null = null;
+  jukeboxPlaying = false;
   private musicEndsAt = 0;
   private nextMusic = 420 + Math.random() * 480; // first track lands 7-15 min in, like the reference
   // File-backed soundtrack: the deployed game ships music/*.mp3 next to index.html.
   // Tracks play back-to-back (with a gap, like Minecraft) and the generative pieces
   // in playMusicPiece() remain as the fallback whenever files are unavailable.
-  private static TRACKS = ['FABLE', 'FABLE (1)', 'FABLE (2)', 'Driftwood Valleys', 'Driftwood Valleys (1)'];
+  private static TRACKS = [...JUKEBOX_TRACKS];
   private static FILE_VOLUME = 0.5; // mastered tracks are louder than the generative pads
   private fileEl: HTMLAudioElement | null = null;
   private fileReady = false;
   private fileFailAt = 0;
   private fileDead = false; // a file attempt failed: use generative pieces for the rest of this session
   private trackI = -1;
+  private playlistTracks: string[] = [];
+  private jukeboxPosition: [number, number, number] | null = null;
+  private jukeboxLevel = 1;
   private caveTimer = 10;
   private windPhase = 0;
   private duckLevel = 1;
@@ -88,7 +110,7 @@ export class AudioEngine {
     this.buses.blocks.gain.value = s.blockVolume * this.duckLevel;
     this.buses.ui.gain.value = s.uiVolume;
     this.buses.player.gain.value = s.playerVolume * this.duckLevel;
-    if (this.fileEl) this.fileEl.volume = AudioEngine.FILE_VOLUME * s.musicVolume * s.masterVolume;
+    if (this.fileEl) this.fileEl.volume = AudioEngine.FILE_VOLUME * s.musicVolume * s.masterVolume * this.jukeboxLevel;
   }
 
   setListener(x: number, y: number, z: number, fx: number, fy: number, fz: number): void {
@@ -158,8 +180,8 @@ export class AudioEngine {
     switch (kind) {
       case 'step': this.stepSound(d, t, mat, p * r()); break;
       case 'dig': this.digSound(d, t, mat, p * r(), 0.5); break;
-      case 'break': this.digSound(d, t, mat, p * r() * 0.8, 1.2); this.noise(d, t, 0.25, 'lowpass', 900 * p, 0.7, 0.5); break;
-      case 'place': this.digSound(d, t, mat, p * r() * 0.9, 0.9); break;
+      case 'break': this.digSound(d, t, mat, p * r() * 0.8, 1.2, 0.8); this.noise(d, t, 0.25, 'lowpass', 900 * p, 0.7, 0.5); break;
+      case 'place': this.digSound(d, t, mat, p * r() * 0.9, 0.9, 0.55); break;
       case 'ui': this.tone(d, t, 0.06, 'square', 900, 700, 0.12); this.tone(d, t + 0.03, 0.05, 'square', 1200, 1000, 0.08); break;
       case 'click': this.tone(d, t, 0.05, 'sine', 2000, 1400, 0.2, 0.001); this.noise(d, t, 0.03, 'highpass', 4500, 1, 0.1, 0.001); break;
       case 'inv': this.noise(d, t, 0.05, 'bandpass', 2200, 2, 0.12, 0.002); this.tone(d, t, 0.04, 'triangle', 600, 500, 0.06); break;
@@ -281,20 +303,21 @@ export class AudioEngine {
    * Note the direction that surprised me: vanilla WOOD is brighter than vanilla STONE. Bark
    * scrapes; stone is dull. The old synth had that relationship backwards.
    */
-  private digSound(d: AudioNode, t: number, mat: string, p: number, amp: number): void {
+  private digSound(d: AudioNode, t: number, mat: string, p: number, amp: number, durationScale = 1): void {
+    const duration = (DIG_SOUND_SECONDS[mat] ?? 0.25) * durationScale;
     switch (mat) {
-      case 'stone': this.noise(d, t, 0.11, 'bandpass', 1350 * p, 1.2, 0.34 * amp, 0.002); this.tone(d, t, 0.06, 'square', 360 * p, 180, 0.07 * amp); break;
-      case 'wood': this.tone(d, t, 0.12, 'triangle', 300 * p, 150, 0.34 * amp, 0.002); this.noise(d, t, 0.10, 'bandpass', 1900 * p, 0.9, 0.30 * amp); break;
-      case 'grass': case 'plant': this.noise(d, t, 0.16, 'bandpass', 2550 * p, 0.7, 0.34 * amp, 0.004); this.noise(d, t + 0.02, 0.10, 'highpass', 5000, 1, 0.12 * amp); break;
+      case 'stone': this.noise(d, t, duration, 'bandpass', 1350 * p, 1.2, 0.34 * amp, 0.002); this.tone(d, t, duration * 0.55, 'square', 360 * p, 180, 0.07 * amp); break;
+      case 'wood': this.tone(d, t, duration, 'triangle', 300 * p, 150, 0.34 * amp, 0.002); this.noise(d, t, duration * 0.8, 'bandpass', 1900 * p, 0.9, 0.30 * amp); break;
+      case 'grass': case 'plant': this.noise(d, t, duration, 'bandpass', 2550 * p, 0.7, 0.34 * amp, 0.004); this.noise(d, t + 0.02, duration * 0.6, 'highpass', 5000, 1, 0.12 * amp); break;
       // sand is a bright hiss, barely low at all
-      case 'sand': case 'snow': this.noise(d, t, 0.17, 'highpass', 4200 * p, 0.7, 0.32 * amp, 0.006); this.noise(d, t, 0.15, 'bandpass', 4900 * p, 0.6, 0.18 * amp, 0.008); break;
-      case 'gravel': this.noise(d, t, 0.16, 'bandpass', 1900 * p, 0.7, 0.38 * amp, 0.003); this.noise(d, t + 0.02, 0.09, 'highpass', 3600, 1, 0.14 * amp); break;
-      case 'glass': this.noise(d, t, 0.2, 'highpass', 2500 * p, 1, 0.4 * amp, 0.002); this.tone(d, t, 0.1, 'sine', 2200 * p, 1800, 0.15 * amp); break;
-      case 'cloth': this.noise(d, t, 0.12, 'lowpass', 500 * p, 0.8, 0.3 * amp, 0.01); break;
-      case 'liquid': this.noise(d, t, 0.25, 'lowpass', 900, 0.7, 0.3 * amp, 0.03, 300); break;
-      case 'metal': this.tone(d, t, 0.18, 'triangle', 900 * p, 700, 0.25 * amp, 0.002); this.tone(d, t, 0.25, 'sine', 2200 * p, 2100, 0.08 * amp, 0.002); this.noise(d, t, 0.06, 'highpass', 2000, 1, 0.2 * amp); break;
-      case 'leaves': this.noise(d, t, 0.16, 'bandpass', 1300 * p, 0.6, 0.3 * amp, 0.01); this.noise(d, t + 0.04, 0.12, 'highpass', 3000, 1, 0.1 * amp); break;
-      default: this.noise(d, t, 0.1, 'bandpass', 1200 * p, 1, 0.3 * amp);
+      case 'sand': case 'snow': this.noise(d, t, duration, 'highpass', 4200 * p, 0.7, 0.32 * amp, 0.006); this.noise(d, t, duration * 0.85, 'bandpass', 4900 * p, 0.6, 0.18 * amp, 0.008); break;
+      case 'gravel': this.noise(d, t, duration, 'bandpass', 1900 * p, 0.7, 0.38 * amp, 0.003); this.noise(d, t + 0.02, duration * 0.55, 'highpass', 3600, 1, 0.14 * amp); break;
+      case 'glass': this.noise(d, t, duration, 'highpass', 2500 * p, 1, 0.4 * amp, 0.002); this.tone(d, t, duration * 0.5, 'sine', 2200 * p, 1800, 0.15 * amp); break;
+      case 'cloth': this.noise(d, t, duration, 'lowpass', 500 * p, 0.8, 0.3 * amp, 0.01); break;
+      case 'liquid': this.noise(d, t, duration, 'lowpass', 900, 0.7, 0.3 * amp, 0.03, 300); break;
+      case 'metal': this.tone(d, t, duration * 0.75, 'triangle', 900 * p, 700, 0.25 * amp, 0.002); this.tone(d, t, duration, 'sine', 2200 * p, 2100, 0.08 * amp, 0.002); this.noise(d, t, duration * 0.35, 'highpass', 2000, 1, 0.2 * amp); break;
+      case 'leaves': this.noise(d, t, duration, 'bandpass', 1300 * p, 0.6, 0.3 * amp, 0.01); this.noise(d, t + 0.04, duration * 0.6, 'highpass', 3000, 1, 0.1 * amp); break;
+      default: this.noise(d, t, duration, 'bandpass', 1200 * p, 1, 0.3 * amp);
     }
   }
 
@@ -379,6 +402,18 @@ export class AudioEngine {
   update(dt: number, rainIntensity: number, underground: boolean, night: boolean, inVoid: boolean, wind = 0, underwater = false): void {
     if (!this.ctx || !this.enabled) return;
     const ctx = this.ctx;
+    const level = this.jukeboxPlaying && this.jukeboxPosition
+      ? jukeboxAttenuation(Math.hypot(
+        this.jukeboxPosition[0] - this.listenerPos[0],
+        this.jukeboxPosition[1] - this.listenerPos[1],
+        this.jukeboxPosition[2] - this.listenerPos[2],
+      ))
+      : 1;
+    if (Math.abs(level - this.jukeboxLevel) > 0.01) {
+      this.jukeboxLevel = level;
+      if (this.fileEl) this.fileEl.volume = AudioEngine.FILE_VOLUME * settings.value.musicVolume * settings.value.masterVolume * level;
+      if (this.generatedGain) this.generatedGain.gain.setTargetAtTime(level, ctx.currentTime, 0.12);
+    }
     // wind bed: filtered noise whose cutoff wanders slowly; silent underground, swells with storms
     if (!this.windGain) {
       const src = ctx.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true; src.playbackRate.value = 0.5;
@@ -437,9 +472,13 @@ export class AudioEngine {
     // - a ready-but-paused file track usually means play() was blocked: retry each frame until allowed
     if (this.fileEl && this.fileReady && this.fileEl.paused && !this.fileEl.ended) { const p = this.fileEl.play(); if (p) p.catch(() => { /* keep retrying */ }); }
     // - generative pieces end on a schedule; file tracks end via their 'ended' event
-    if (this.musicPlaying && !this.fileEl && ctx.currentTime >= this.musicEndsAt) { this.musicPlaying = false; this.nextMusic = 420 + Math.random() * 480; }
+    if (this.musicPlaying && !this.fileEl && ctx.currentTime >= this.musicEndsAt) {
+      this.musicPlaying = false;
+      this.generatedGain = null;
+      if (!this.jukeboxPlaying) this.nextMusic = 420 + Math.random() * 480;
+    }
     this.musicTimer += dt;
-    if (!this.musicPlaying && this.musicTimer > this.nextMusic) {
+    if (!this.musicPlaying && (this.jukeboxPlaying || this.musicTimer > this.nextMusic)) {
       this.musicTimer = 0;
       this.startMusic();
     }
@@ -457,11 +496,46 @@ export class AudioEngine {
   /** Stop whatever is playing (called when leaving a world / quitting to the title). */
   stopMusic(): void {
     if (this.fileEl) { try { this.fileEl.pause(); } catch { /* ignore */ } this.fileEl = null; }
+    this.fadeGeneratedMusic();
     this.fileReady = false;
     this.musicPlaying = false;
+    this.jukeboxPlaying = false;
+    this.jukeboxPosition = null;
+    this.jukeboxLevel = 1;
+    this.playlistTracks = [];
     this.musicTimer = 0;
     this.nextMusic = 420 + Math.random() * 480;
     this.trackI = -1;
+  }
+
+  startJukeboxPlaylist(playlist: readonly string[] = [], position?: [number, number, number]): void {
+    const allowed = new Set<string>(JUKEBOX_TRACKS);
+    const requested = Array.isArray(playlist) ? playlist : [];
+    this.playlistTracks = requested.filter((track): track is string => typeof track === 'string' && allowed.has(track));
+    if (this.playlistTracks.length === 0) this.playlistTracks = [...AudioEngine.TRACKS];
+    this.jukeboxPlaying = true;
+    this.jukeboxPosition = position ?? null;
+    this.musicTimer = this.nextMusic;
+    this.nextMusic = 0;
+  }
+
+  stopJukeboxPlaylist(): void {
+    this.jukeboxPlaying = false;
+    this.jukeboxPosition = null;
+    this.jukeboxLevel = 1;
+    if (this.fileEl) { try { this.fileEl.pause(); } catch { /* ignore */ } this.fileEl = null; }
+    this.fadeGeneratedMusic();
+    this.fileReady = false;
+    this.musicPlaying = false;
+    this.playlistTracks = [];
+    this.musicTimer = 0;
+    this.nextMusic = 420 + Math.random() * 480;
+  }
+
+  private fadeGeneratedMusic(): void {
+    if (!this.generatedGain || !this.ctx) return;
+    this.generatedGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
+    this.generatedGain = null;
   }
 
   /** Start the next piece: repository track when files work, otherwise a generative piece. */
@@ -475,15 +549,16 @@ export class AudioEngine {
     const ctx = this.ctx!;
     let url: string;
     try {
-      this.trackI = (this.trackI + 1) % AudioEngine.TRACKS.length;
+      const tracks = this.jukeboxPlaying && this.playlistTracks.length ? this.playlistTracks : AudioEngine.TRACKS;
+      this.trackI = (this.trackI + 1) % tracks.length;
       // Relative to the page, so it works wherever the game is deployed next to its music/ folder.
-      url = new URL('music/' + encodeURIComponent(AudioEngine.TRACKS[this.trackI]) + '.mp3', document.baseURI).href;
+      url = new URL('music/' + encodeURIComponent(tracks[this.trackI]) + '.mp3', document.baseURI).href;
     } catch { this.fileDead = true; return false; }
     let el: HTMLAudioElement;
     try { el = new Audio(url); } catch { this.fileDead = true; return false; }
     el.preload = 'auto';
     const s = settings.value;
-    el.volume = AudioEngine.FILE_VOLUME * s.musicVolume * s.masterVolume;
+    el.volume = AudioEngine.FILE_VOLUME * s.musicVolume * s.masterVolume * this.jukeboxLevel;
     el.addEventListener('canplay', () => {
       if (this.fileEl !== el) return; // abandoned (failed/stalled while loading)
       this.fileReady = true;
@@ -494,6 +569,7 @@ export class AudioEngine {
     el.addEventListener('ended', () => {
       if (this.fileEl !== el) return;
       this.fileEl = null; this.fileReady = false; this.musicPlaying = false;
+      if (this.jukeboxPlaying) { this.musicTimer = 0; this.nextMusic = 0; return; }
       // Silence between tracks. This was 20-80 s, which meant music was playing for most of a
       // session -- the opposite of how the reference game uses it. Vanilla's music is a rare event:
       // roughly 10-20 minutes between pieces, so the world is usually just its own ambience and a
@@ -522,7 +598,12 @@ export class AudioEngine {
     const root = mood === 'cave' || mood === 'void' ? 110 : mood === 'night' ? 146.83 : 196;
     const length = 55 + Math.random() * 40;
     const start = ctx.currentTime + 0.5;
-    const bus = this.buses.music;
+    this.fadeGeneratedMusic();
+    const output = ctx.createGain();
+    output.gain.value = this.jukeboxPlaying ? this.jukeboxLevel : 1;
+    output.connect(this.buses.music);
+    output.connect(this.reverb);
+    this.generatedGain = output;
     const freq = (deg: number, oct = 0) => root * Math.pow(2, (scale[((deg % scale.length) + scale.length) % scale.length] + 12 * (oct + Math.floor(deg / scale.length))) / 12);
     // pads: chords every ~8s
     let tt = start;
@@ -535,7 +616,7 @@ export class AudioEngine {
         const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900;
         const g = ctx.createGain();
         g.gain.setValueAtTime(0, tt); g.gain.linearRampToValueAtTime(0.045, tt + dur * 0.4); g.gain.linearRampToValueAtTime(0, tt + dur);
-        o.connect(f); f.connect(g); g.connect(bus); g.connect(this.reverb);
+        o.connect(f); f.connect(g); g.connect(output);
         o.start(tt); o.stop(tt + dur + 0.1);
       });
       tt += dur * 0.85;
@@ -552,7 +633,7 @@ export class AudioEngine {
         o.frequency.value = freq(deg, mood === 'cave' ? 0 : 1);
         const g = ctx.createGain();
         g.gain.setValueAtTime(0, tt); g.gain.linearRampToValueAtTime(0.08, tt + 0.08); g.gain.exponentialRampToValueAtTime(0.001, tt + dur * 1.4);
-        o.connect(g); g.connect(bus); g.connect(this.reverb);
+        o.connect(g); g.connect(output);
         o.start(tt); o.stop(tt + dur * 1.5);
       }
       tt += dur;

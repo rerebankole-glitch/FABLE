@@ -15,7 +15,7 @@ import type { Player } from '../player/Player';
 import type { World } from '../world/World';
 import type { ParticleSystem } from '../particles/Particles';
 import { audio } from '../audio/Audio';
-import { BIOMES } from '../world/Biomes';
+import { BIOME, BIOMES } from '../world/Biomes';
 import { entityPalette, packedColor, packGeneration, type EntityPalette, type PartRole } from '../core/PackEntities';
 import { boxTexture, plainTexture, remapFaceUV, type BoxSkin, type FaceArt } from './MobArt';
 import {
@@ -274,6 +274,9 @@ export const MOBS: Record<string, MobDef> = {
     drops: [{ item: 'fable_flesh', min: 0, max: 2, chance: 1 }, { item: 'iron_ingot', min: 0, max: 1, chance: 0.02 }],
     // the reference zombie is a player-proportioned humanoid: 8x12x4 limbs, 8x12x4 body, 8x8x8 head
     build: humanoid(0x4a7a52, 0x2fa3a0, 0x4a3f8c, 0x1a2a1a, undefined, { face: ZOMBIE_FACE }) },
+  frostbite_zombie: { type: 'frostbite_zombie', name: 'Frostbite Zombie', w: 0.6, h: 1.95, speed: 1.45, health: 22, damage: 3, hostile: true, xp: 6, sound: 'zombie', burnsInSun: true,
+    drops: [{ item: 'fable_flesh', min: 0, max: 2, chance: 1 }, { item: 'ice', min: 0, max: 2, chance: 0.5 }],
+    build: humanoid(0x547b9a, 0x78a9c5, 0x536d8f, 0x172b3a, undefined, { face: ZOMBIE_FACE }) },
   skeleton: { type: 'skeleton', name: 'Skeleton', w: 0.6, h: 1.95, speed: 1.7, health: 20, damage: 2, hostile: true, xp: 5, sound: 'skeleton', burnsInSun: true, ranged: true, attackRange: 14,
     drops: [{ item: 'bone', min: 0, max: 2, chance: 1 }, { item: 'arrow', min: 0, max: 2, chance: 1 }],
     build: humanoid(0xe8e8e0, 0xf2f2ea, 0xe8e8e0, 0x141414, undefined, { face: SKELETON_FACE, cloth: SKELETON_BONES, legCloth: SKELETON_LEGS }) },
@@ -354,6 +357,14 @@ export const MOBS: Record<string, MobDef> = {
       m.group.add(head);
       void inner;
       return { head, legs: [], arms: [], wings: [], body };
+    } },
+  sulfur_cube: { type: 'sulfur_cube', name: 'Sulfur Cube', w: 0.9, h: 0.9, speed: 1.35, health: 18, damage: 3, hostile: true, xp: 5, sound: 'slime',
+    drops: [{ item: 'sulfur', min: 1, max: 3, chance: 1 }],
+    build: (m) => {
+      const body = m.box(14, 14, 14, 0xd4c83a, 0, 7, 0, false, 0, 'body');
+      m.box(2, 2, 1, 0x2a2810, -2.5, 9, -7.6, false, 0, 'head');
+      m.box(2, 2, 1, 0x2a2810, 2.5, 9, -7.6, false, 0, 'head');
+      return { legs: [], arms: [], wings: [], body, head: new THREE.Group() };
     } },
   keeper: { type: 'keeper', name: 'Keeper', w: 0.3, h: 1.9, speed: 1.4, health: 20, damage: 0, hostile: false, xp: 0, sound: 'keeper', trader: true, drops: [],
     build: keeperBuild },
@@ -590,6 +601,8 @@ export class Mob extends Entity {
   private poofed = false;
   baby = false;
   growTimer = 0;
+  growthPaused = false;
+  customName = '';
   love = 0;
   breedCooldown = 0;
   lastAttacker: 'player' | null = null;
@@ -637,7 +650,10 @@ export class Mob extends Entity {
     this.modelGroup = mb.group;
     this.packGen = packGeneration();
     this.obj.add(mb.group);
-    if (this.baby) this.obj.scale.setScalar(0.5);
+    if (this.baby) {
+      this.obj.scale.setScalar(0.5);
+      this.parts.head?.scale.setScalar(1.2);
+    }
   }
 
   constructor(def: MobDef, x: number, y: number, z: number) {
@@ -659,6 +675,8 @@ export class Mob extends Entity {
 
   setBaby(b: boolean): void {
     this.baby = b;
+    if (!b) this.growthPaused = false;
+    this.parts.head?.scale.setScalar(b ? 1.2 : 1);
     this.obj.scale.setScalar(b ? 0.5 : 1);
     this.body.h = this.def.h * (b ? 0.5 : 1);
     this.body.w = this.def.w * (b ? 0.5 : 1);
@@ -736,7 +754,7 @@ export class Mob extends Entity {
     this.jumpCooldown -= dt;
     if (this.breedCooldown > 0) this.breedCooldown -= dt;
     if (this.love > 0) { this.love -= dt; if (Math.random() < dt * 3) ctx.particles.magic(b.x, b.y + b.h, b.z, 1, [1, 0.3, 0.4]); }
-    if (this.baby) { this.growTimer -= dt; if (this.growTimer <= 0) this.setBaby(false); }
+    if (this.baby && !this.growthPaused) { this.growTimer -= dt; if (this.growTimer <= 0) this.setBaby(false); }
     if (this.def.boss) this.updateBoss(dt, ctx, dist, dx, dy, dz);
     else if (this.def.hostile) this.hostileAI(dt, ctx, dist, dx, dz, dy);
     else this.passiveAI(dt, ctx, dist, dx, dz);
@@ -756,6 +774,10 @@ export class Mob extends Entity {
       b.vx += (tx - b.vx) * Math.min(1, acc * dt); b.vz += (tz - b.vz) * Math.min(1, acc * dt);
       if (b.inWater) { b.vy += (1.5 - b.vy) * Math.min(1, 3 * dt); }
       else { b.vy -= 28 * dt; if (b.vy < -50) b.vy = -50; }
+      if (this.def.type === 'sulfur_cube' && b.onGround && this.jumpCooldown <= 0) {
+        b.vy = 5.2;
+        this.jumpCooldown = 0.9;
+      }
       // obstacle: jump
       if (wantMove && b.collidedH && b.onGround && this.jumpCooldown <= 0) { b.vy = 8.4; this.jumpCooldown = 0.5; }
       if (wantMove && b.collidedH) { this.stuckTimer += dt; if (this.stuckTimer > 1.5) { this.turnRandom(); this.stuckTimer = 0; } } else this.stuckTimer = 0;
@@ -1050,6 +1072,7 @@ export class Mob extends Entity {
           // short hop towards the player so the hit reads visually
           if (this.body.onGround) { this.body.vx += (dx / l) * 2.5; this.body.vz += (dz / l) * 2.5; this.body.vy = Math.max(this.body.vy, 2.5); }
           ctx.damagePlayer(this.def.damage, 'mob', this.body.x, this.body.z);
+          if (this.def.type === 'frostbite_zombie') p.effects.slowness = Math.max(p.effects.slowness ?? 0, 4);
           audio.play('hit', { pos: [p.body.x, p.body.y, p.body.z] });
           this.parts.arms.forEach((a) => (a.rotation.x = -2.2));
         }
@@ -1130,7 +1153,10 @@ export class Mob extends Entity {
   }
 
   serialize(): EntitySave {
-    return { type: this.def.type, pos: [this.x, this.y, this.z], yaw: this.yaw, health: this.health, data: { baby: this.baby, persistent: this.persistent } };
+    return {
+      type: this.def.type, pos: [this.x, this.y, this.z], yaw: this.yaw, health: this.health,
+      data: { baby: this.baby, growthPaused: this.growthPaused, customName: this.customName, persistent: this.persistent },
+    };
   }
 }
 const mobsNear: Mob[] = [];
@@ -1865,7 +1891,18 @@ export class EntityManager {
       if (ctx.dimension === 'void') type = rr < 0.45 ? 'shadow_flyer' : rr < 0.8 ? 'void_archer' : 'stone_guardian';
       // Classic hostiles take a share of the same roll, so a night surface no longer spawns only
       // FABLE's own creatures: creepers and zombies on the surface, skeletons and spiders below.
-      else if (cave) type = rr < 0.28 ? 'cave_crawler' : rr < 0.46 ? 'spider' : rr < 0.60 ? 'skeleton' : rr < 0.74 ? 'night_stalker' : rr < 0.92 || y > 30 ? 'void_archer' : 'stone_guardian';
+      else if (cave) {
+        const biome = BIOMES[ctx.world.getBiome(x, z)];
+        const coldCave = biome?.temperature < 0.2 && y < 44;
+        const sulfurNearby = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]
+          .some(([dx, dy, dz]) => {
+            const block = ctx.world.getBlock(x + dx, y + dy, z + dz);
+            return block === B.SULFUR_BLOCK || block === B.SULFUR_ORE;
+          });
+        type = sulfurNearby && rr < 0.3 ? 'sulfur_cube'
+          : coldCave && rr < 0.38 ? 'frostbite_zombie'
+            : rr < 0.28 ? 'cave_crawler' : rr < 0.46 ? 'spider' : rr < 0.60 ? 'skeleton' : rr < 0.74 ? 'night_stalker' : rr < 0.92 || y > 30 ? 'void_archer' : 'stone_guardian';
+      }
       else if (rr < 0.22) type = 'zombie';
       else if (rr < 0.40) type = 'creeper';
       else if (rr < 0.55) type = 'skeleton';
@@ -1916,6 +1953,8 @@ export class EntityManager {
       if (m) {
         m.health = s.health; m.yaw = s.yaw;
         if (s.data?.baby) m.setBaby(true);
+        m.growthPaused = s.data?.growthPaused === true;
+        m.customName = typeof s.data?.customName === 'string' ? s.data.customName : '';
         if (s.data?.persistent) m.persistent = true;
       }
     }

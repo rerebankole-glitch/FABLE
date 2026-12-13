@@ -29,9 +29,12 @@ export interface Chunk {
 }
 
 export interface BlockEntity {
-  type: 'chest' | 'furnace' | 'barrel' | 'altar' | 'hearth';
+  type: 'chest' | 'furnace' | 'barrel' | 'altar' | 'hearth' | 'jukebox';
   items: (ItemStack | null)[];
   burn?: number; burnMax?: number; cook?: number; lit?: boolean;
+  playing?: boolean;
+  playlist?: string[];
+  playlistIndex?: number;
   loot?: string;
 }
 
@@ -419,4 +422,4 @@ export class World {
   }
 }
 
-export const BLOCK_ENTITY_BLOCKS = new Set<number>([B.CHEST, B.FURNACE, B.FURNACE_LIT, B.BARREL, B.RUNE_ALTAR, B.BREWING_HEARTH]);
+export const BLOCK_ENTITY_BLOCKS = new Set<number>([B.CHEST, B.FURNACE, B.FURNACE_LIT, B.BARREL, B.RUNE_ALTAR, B.BREWING_HEARTH, B.JUKEBOX]);

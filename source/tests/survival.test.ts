@@ -69,6 +69,35 @@ for (const diff of ['easy', 'normal', 'hard'] as Difficulty[]) {
 }
 ok(0.075 < 0.1, 'normal sprint cost must be below the old flat hard cost');
 
+console.log('=== footstep cadence follows distance and resets after stopping');
+{
+  const p = mk('normal');
+  p.setPosition(0, 64, 0);
+  p.body.onGround = true;
+  p.body.vz = -4.317;
+  p.input.forward = true;
+  let steps = 0;
+  p.events.on('sound', (name) => { if (name === 'step') steps++; });
+
+  p.update(0.5, world, 1);
+  p.update(0.4, world, 1);
+  ok(steps === 2, `long frames preserve traveled-distance remainder, got ${steps} steps`);
+
+  const stopped = mk('normal');
+  stopped.setPosition(0, 64, 0);
+  stopped.body.onGround = true;
+  stopped.body.vz = -4.317;
+  stopped.input.forward = true;
+  let stoppedSteps = 0;
+  stopped.events.on('sound', (name) => { if (name === 'step') stoppedSteps++; });
+  stopped.update(0.8, world, 1);
+  stopped.input.forward = false;
+  stopped.update(0.8, world, 1);
+  stopped.input.forward = true;
+  stopped.update(0.2, world, 1);
+  ok(stoppedSteps === 1, `restarting movement does not inherit a stale step distance, got ${stoppedSteps} steps`);
+}
+
 // ---- getting-started checklist -------------------------------------------------------------
 import { CHECKLIST, evaluateChecklist, checklistProgress } from '../src/game/crafting/Checklist';
 import { ITEMS } from '../src/game/items/Items';

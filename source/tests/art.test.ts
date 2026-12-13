@@ -21,6 +21,7 @@
  * Reference (vanilla, 16px): stone mean 0.49 std 0.042 ndelta 0.038; dirt mean 0.41 std 0.091
  * ndelta 0.104.
  */
+import { NearestFilter, NearestMipmapLinearFilter } from 'three';
 import { TextureAtlas } from '../src/game/blocks/TextureAtlas';
 import { TILE_NAMES, TILE_PX } from '../src/game/blocks/Tiles';
 
@@ -84,12 +85,45 @@ console.log('=== sand is flat and clean, with no dark specks');
   ok(s.tones >= 6, `sand uses only ${s.tones} tones; it will band`);
 }
 
+console.log('=== foliage has transparent, compact canopy gaps');
+for (const name of ['oak_leaves', 'birch_leaves', 'spruce_leaves', 'dark_leaves']) {
+  const tile = atlas.tiles[TILE_NAMES.indexOf(name as never)];
+  const seen = new Uint8Array(N * N);
+  const holes: number[] = [];
+  let clear = 0;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const start = y * N + x;
+    if (seen[start] || tile[start * 4 + 3] !== 0) continue;
+    let size = 0;
+    const queue = [start];
+    seen[start] = 1;
+    while (queue.length) {
+      const i = queue.pop()!;
+      const cx = i % N, cy = (i / N) | 0;
+      size++;
+      for (const [nx, ny] of [[cx - 1, cy], [cx + 1, cy], [cx, cy - 1], [cx, cy + 1]] as const) {
+        if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+        const j = ny * N + nx;
+        if (seen[j] || tile[j * 4 + 3] !== 0) continue;
+        seen[j] = 1;
+        queue.push(j);
+      }
+    }
+    holes.push(size);
+    clear += size;
+  }
+  const pct = clear / (N * N) * 100;
+  const biggest = holes.length ? Math.max(...holes) : 0;
+  ok(pct > 0 && pct < 16 && holes.length >= 4 && biggest <= 6,
+    `${name} has ${pct.toFixed(1)}% transparency in ${holes.length} gaps, largest ${biggest}px`);
+}
+
 console.log('=== the atlas is a valid mipmap source');
 {
   ok(atlas.width === 512 && atlas.height === 512, `atlas is ${atlas.width}x${atlas.height}; mipmaps need power-of-two dimensions`);
   ok(atlas.texture.generateMipmaps === true, 'mipmaps are off; distant terrain will alias and shimmer');
-  ok(atlas.texture.minFilter !== 0 && atlas.texture.anisotropy >= 4, 'minification needs a mipmapped filter and anisotropy');
-  ok(atlas.texture.magFilter === 1003, `magnification filter is ${atlas.texture.magFilter}; blocks must stay NEAREST up close`);
+  ok(atlas.texture.minFilter === NearestMipmapLinearFilter && atlas.texture.anisotropy >= 4, 'minification needs a mipmapped filter and anisotropy');
+  ok(atlas.texture.magFilter === NearestFilter, `magnification filter is ${atlas.texture.magFilter}; blocks must stay NEAREST up close`);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

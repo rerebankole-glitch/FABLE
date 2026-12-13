@@ -1,6 +1,6 @@
 import { B } from '../blocks/Blocks';
 
-export type TreeType = 'oak' | 'birch' | 'spruce' | 'dark' | 'jungle' | 'acacia' | 'swamp' | 'none';
+export type TreeType = 'oak' | 'birch' | 'spruce' | 'dark' | 'poplar' | 'jungle' | 'acacia' | 'swamp' | 'none';
 
 export interface BiomeDef {
   id: number;
@@ -40,7 +40,7 @@ const c = (hex: number): [number, number, number] => [((hex >> 16) & 255) / 255,
 export const BIOME = {
   OCEAN: 0, BEACH: 1, RIVER: 2, PLAINS: 3, FOREST: 4, BIRCH_FOREST: 5, TAIGA: 6, SNOWY_PLAINS: 7, DESERT: 8,
   SAVANNA: 9, JUNGLE: 10, SWAMP: 11, MOUNTAINS: 12, SNOWY_MOUNTAINS: 13, MUSHROOM_ISLE: 14, DEEP_OCEAN: 15,
-  FROZEN_OCEAN: 16, SNOWY_TAIGA: 17, DARK_FOREST: 18, BADLANDS: 19,
+  FROZEN_OCEAN: 16, SNOWY_TAIGA: 17, DARK_FOREST: 18, BADLANDS: 19, DAPPLED_FOREST: 20,
 } as const;
 
 export const BIOMES: BiomeDef[] = [];
@@ -72,6 +72,7 @@ def({ id: BIOME.MOUNTAINS, name: 'Mountains', grass: c(0x8ab689), foliage: c(0x6
 def({ id: BIOME.SNOWY_MOUNTAINS, name: 'Snowy Peaks', grass: c(0x80b497), foliage: c(0x60a17b), top: B.SNOW_BLOCK, filler: B.STONE, treeDensity: 0.002, trees: ['spruce'], grassDensity: 0, flowerDensity: 0, temperature: 0.05, humidity: 0.4 });
 def({ id: BIOME.MUSHROOM_ISLE, name: 'Mushroom Isle', grass: c(0x55c93f), foliage: c(0x2bbb0f), top: B.MUD, filler: B.DIRT, treeDensity: 0, trees: ['none'], grassDensity: 0, flowerDensity: 0, temperature: 0.7, humidity: 0.9, mushrooms: true, fog: [0.7, 0.62, 0.72] });
 def({ id: BIOME.BADLANDS, name: 'Badlands', grass: c(0x90814d), foliage: c(0x9e814d), top: B.RED_SAND, filler: B.TERRACOTTA, treeDensity: 0, trees: ['none'], grassDensity: 0.02, flowerDensity: 0, temperature: 0.95, humidity: 0.1, rain: false, deadBush: true });
+def({ id: BIOME.DAPPLED_FOREST, name: 'Dappled Forest', grass: c(0x89b85f), foliage: c(0x6da84b), top: B.GRASS, filler: B.DIRT, treeDensity: 0.062, trees: ['poplar', 'poplar', 'oak'], grassDensity: 0.19, flowerDensity: 0.035, temperature: 0.55, humidity: 0.58, animals: ['bovin', 'woolly', 'clucker'], mushrooms: true, reeds: true });
 
 // Any biome id that is not defined falls back to plains (keeps the mesher / HUD safe).
 for (let i = 0; i < BIOMES.length; i++) if (!BIOMES[i]) BIOMES[i] = BIOMES[BIOME.PLAINS];
