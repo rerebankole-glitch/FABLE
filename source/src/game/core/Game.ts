@@ -1723,6 +1723,11 @@ export class Game {
       this.handKick = 1; // viewmodel digs into the connected hit
       audio.play(crit ? 'crit' : 'hit', { pos: [m.x, m.y + 1, m.z] });
       if (crit) this.particles.hit(m.x, m.y + 1, m.z, true);
+      // The swing arc and the shove puff fire on every hit, not just crits: a hit with no direction
+      // reads as subtracting a number, which is the single biggest way combat feels weightless.
+      const toTarget = Math.atan2(m.x - p.body.x, m.z - p.body.z);
+      this.particles.attackSweep(p.body.x, p.eyeY - 0.35, p.body.z, toTarget, crit);
+      this.particles.knockbackDust(m.x, m.y, m.z, m.x - p.body.x, m.z - p.body.z);
       this.damagePopups.push({ x: m.x, y: m.y + m.body.h + 0.3, z: m.z, text: (crit ? '*' : '') + (Math.round(dmg * 10) / 10), t: 0 });
       if (held && tool) this.damageItem(held, tool.kind === 'sword' ? 1 : 2);
       this.attackCooldown = tool?.kind === 'sword' ? 0.55 : tool?.kind === 'axe' ? 0.9 : 0.45;

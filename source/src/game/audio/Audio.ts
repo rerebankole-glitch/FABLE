@@ -334,6 +334,26 @@ export class AudioEngine {
       case 'stone_guardian_hurt': this.noise(d, t, 0.3, 'bandpass', 800, 1, 0.5); voice('sawtooth', 80, 50, 0.4, 0.4, 0, 0, 400); break;
       case 'keeper': voice('triangle', 240, 200, 0.35, 0.25, 6, 8, 1500); voice('triangle', 300, 280, 0.3, 0.15, 6, 8, 1500); break;
       case 'keeper_hurt': voice('triangle', 300, 180, 0.3, 0.3, 0, 0, 1500); break;
+      // ---- classic hostiles ------------------------------------------------------------------
+      // Each of these is built around the one feature that makes the real call identifiable: the
+      // creeper's hiss is filtered noise and nothing else, the skeleton's rattle is short high
+      // clicks, and the zombie is a low formant-heavy moan.
+      case 'creeper': this.noise(d, t, 1.3, 'highpass', 2600, 0.6, 0.30, 0.25, 900); this.noise(d, t + 0.1, 1.1, 'bandpass', 4200, 1.5, 0.12, 0.3); break;
+      case 'creeper_hurt': this.noise(d, t, 0.3, 'highpass', 3000, 1, 0.35, 0.01); break;
+      case 'fuse': this.noise(d, t, 1.5, 'highpass', 3200, 0.8, 0.22, 0.35, 1400); this.noise(d, t, 1.5, 'bandpass', 6000, 2, 0.08, 0.5); break;
+      case 'zombie': voice('sawtooth', 95, 68, 1.0, 0.34, 4, 5, 620); voice('square', 143, 96, 0.9, 0.13, 4, 5, 700); this.noise(d, t, 0.9, 'lowpass', 700, 1, 0.1, 0.2); break;
+      case 'zombie_hurt': voice('sawtooth', 130, 78, 0.4, 0.38, 0, 0, 800); break;
+      case 'skeleton': for (let i = 0; i < 4; i++) this.noise(d, t + i * 0.075, 0.05, 'bandpass', 2400 + Math.random() * 1400, 3, 0.22, 0.004); voice('square', 520, 380, 0.16, 0.05, 0, 0, 2200); break;
+      case 'skeleton_hurt': this.noise(d, t, 0.22, 'bandpass', 3000, 3, 0.3, 0.005); break;
+      case 'skeleton_shoot': voice('square', 700, 400, 0.12, 0.18, 0, 0, 3000); this.noise(d, t, 0.14, 'highpass', 3600, 1, 0.2, 0.004); break;
+      case 'spider': this.noise(d, t, 0.45, 'bandpass', 2600, 4, 0.30, 0.03); voice('square', 68, 52, 0.4, 0.09, 18, 40, 500); break;
+      case 'spider_hurt': this.noise(d, t, 0.3, 'bandpass', 3200, 4, 0.35, 0.01); break;
+      // Enderman: a deep warped growl that slides *up* at the end, which is what makes the sound
+      // unsettling rather than merely low. Slime: pitch-dropping wet blips.
+      case 'enderman': voice('sine', 60, 130, 1.2, 0.32, 3, 12, 700); voice('triangle', 90, 190, 1.1, 0.12, 3, 12, 900); this.noise(d, t, 1.0, 'lowpass', 500, 1, 0.08, 0.3); break;
+      case 'enderman_hurt': voice('sine', 180, 90, 0.35, 0.3, 20, 40, 900); break;
+      case 'slime': voice('sine', 420, 180, 0.18, 0.22, 0, 0, 1200); voice('sine', 300, 140, 0.2, 0.14, 0, 0, 1000); break;
+      case 'slime_hurt': voice('sine', 300, 110, 0.22, 0.26, 0, 0, 900); break;
       case 'boss': voice('sawtooth', 70, 45, 2, 0.6, 2, 5, 400); voice('sawtooth', 105, 68, 2, 0.3, 3, 5, 400); this.noise(d, t, 1.5, 'lowpass', 300, 1, 0.4, 0.3); break;
       default: voice('triangle', 300, 200, 0.3, 0.2);
     }

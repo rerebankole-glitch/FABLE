@@ -320,6 +320,59 @@ export class ParticleSystem {
     }
   }
 
+  /**
+   * The arc a sword leaves when it connects. Minecraft draws this as a short crescent of white sparks
+   * that follow the swing direction; the point of it is that the hit *has a direction*, which is what
+   * makes melee feel like it is landing on something rather than subtracting a number.
+   */
+  attackSweep(x: number, y: number, z: number, yaw: number, crit = false): void {
+    const n = crit ? 26 : 18;
+    for (let i = 0; i < n; i++) {
+      // Spread the sparks across a 140-degree arc, biased towards the middle of the swing.
+      const t = i / (n - 1) - 0.5;
+      const a = yaw + t * 2.2;
+      // The radius bulges in the middle of the arc, which is what turns a fan of dots into a crescent.
+      const r = 0.5 + Math.cos(t * Math.PI) * 0.3;
+      const sp = 1.6 + Math.random() * 1.2;
+      this.add({
+        x: x + Math.sin(a) * r, y: y + (Math.random() - 0.25) * 0.35, z: z + Math.cos(a) * r,
+        vx: Math.sin(a) * sp, vy: 0.5 + Math.random() * 0.9, vz: Math.cos(a) * sp,
+        life: 0, maxLife: 0.2 + Math.random() * 0.14, size: crit ? 0.16 : 0.12,
+        u: 0.25, v: 0.25, uvSize: 0.5, tile: T.white,
+        r: 1, g: crit ? 0.92 : 1, b: crit ? 0.55 : 0.95,
+        gravity: 1.5, collide: false, fade: true, drag: 5,
+      });
+    }
+  }
+
+  /**
+   * The puff a body kicks up when it is knocked back: a flat ring of dust at foot height, moving
+   * outwards and slightly up. It communicates the knockback distance before the target has even
+   * finished sliding.
+   */
+  knockbackDust(x: number, y: number, z: number, dirX: number, dirZ: number): void {
+    const l = Math.hypot(dirX, dirZ) || 1;
+    const nx = dirX / l, nz = dirZ / l;
+    // A ring of puffs *starting already spread out*, rather than all at the centre. Spawning them
+    // together means they overlap into a single blob until they separate, which is well after the
+    // moment the effect is meant to read.
+    for (let i = 0; i < 13; i++) {
+      const fan = (i / 13) * Math.PI * 2;
+      // Biased along the shove direction so it reads as a push rather than an even pop.
+      const a = Math.atan2(nx, nz) + Math.cos(fan) * 1.15;
+      const startR = 0.22 + Math.random() * 0.3;
+      const sp = 1.9 + Math.random() * 1.6;
+      this.add({
+        x: x + Math.sin(a) * startR, y: y + 0.06 + Math.random() * 0.2, z: z + Math.cos(a) * startR,
+        vx: Math.sin(a) * sp, vy: 0.35 + Math.random() * 0.55, vz: Math.cos(a) * sp,
+        life: 0, maxLife: 0.34 + Math.random() * 0.24, size: 0.2 + Math.random() * 0.12,
+        u: 0.25, v: 0.25, uvSize: 0.5, tile: T.white,
+        r: 0.62, g: 0.58, b: 0.52,
+        gravity: 0.6, collide: false, fade: true, drag: 2.4,
+      });
+    }
+  }
+
   explosion(x: number, y: number, z: number, radius = 3): void {
     for (let i = 0; i < 60; i++) {
       const dx = Math.random() - 0.5, dy = Math.random() - 0.5, dz = Math.random() - 0.5;

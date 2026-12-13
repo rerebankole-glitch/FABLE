@@ -74,6 +74,10 @@ mat('iron_ingot', 'Iron Ingot', 'ingot', { A: '#d8d8d8', B: '#909090', C: '#ffff
 mat('raw_gold', 'Raw Gold', 'lump', { A: '#f2d243', B: '#b89a20', C: '#fff0a0' });
 mat('gold_ingot', 'Gold Ingot', 'ingot', { A: '#f6d64a', B: '#c0a020', C: '#fff6b0' });
 mat('ember_dust', 'Ember Dust', 'dust', { A: '#f04a20', B: '#a02a10', C: '#ffa060' });
+// Creeper gunpowder, using the same dust sprite as every other powder so the icon set stays coherent.
+mat('gunpowder', 'Gunpowder', 'dust', { A: '#8a8a84', B: '#5a5a56', C: '#b8b8b0' });
+mat('ender_pearl', 'Ender Pearl', 'orb', { A: '#5ac8a8', B: '#2a7a68', C: '#a0f0d8' });
+mat('slimeball', 'Slimeball', 'orb', { A: '#8ad86a', B: '#4a9a30', C: '#c0f0a0' });
 mat('sky_crystal', 'Sky Crystal', 'gem', { A: '#5fe8e0', B: '#2aa8a0', C: '#d0fffc' });
 mat('lumen_shard', 'Lumen Shard', 'dust', { A: '#f6e27a', B: '#c0a030', C: '#fff8c0' });
 mat('flint', 'Flint', 'lump', { A: '#3a3a3a', B: '#202020', C: '#5a5a5a' });
@@ -125,6 +129,7 @@ food('potato', 'Potato', 'potato', { A: '#d8b060', B: '#a88040' }, 1, 0.6);
 food('baked_potato', 'Baked Potato', 'potato', { A: '#c89040', B: '#8a6020' }, 5, 6);
 food('melon_slice', 'Melon Slice', 'melon', { A: '#e04040', B: '#6fae4a', C: '#202020' }, 2, 1.2);
 food('raw_beef', 'Raw Bovin Steak', 'meat', { A: '#d04848', B: '#902828', C: '#f0a0a0' }, 3, 1.8);
+food('fable_flesh', 'Fable Flesh', 'meat', { A: '#6a8a4a', B: '#3e5a28', C: '#9ab070' }, 3, 1.8);
 food('cooked_beef', 'Cooked Steak', 'meat', { A: '#8a5030', B: '#5a3018', C: '#b07850' }, 8, 12.8);
 food('raw_mutton', 'Raw Mutton', 'meat', { A: '#d86060', B: '#a03838', C: '#f0b0b0' }, 2, 1.2);
 food('cooked_mutton', 'Cooked Mutton', 'meat', { A: '#9a6038', B: '#6a3a1c', C: '#c08a60' }, 6, 9.6);

@@ -22,6 +22,8 @@ import {
   KEEPER_PROFESSIONS, keeperSkins, KEEPER_HEAD_SKIN, KEEPER_NOSE_SKIN, KEEPER_ARMS_SKIN,
   KEEPER_SLEEVE_SKIN, KEEPER_LEG_SKIN, KEEPER_COLLAR,
   BOVIN_FACE, BOVIN_HIDE, BOVIN_MUZZLE, SNOUTER_FACE, SNOUTER_SNOUT, SNOUTER_HIDE,
+  CREEPER_FACE, CREEPER_HIDE, ZOMBIE_FACE, SKELETON_FACE, SKELETON_BONES, SPIDER_FACE,
+  ENDERMAN_FACE, SLIME_BODY,
   WOOLLY_FACE, WOOLLY_WOOL, CLUCKER_FACE, CLUCKER_WING, STALKER_FACE, ARCHER_FACE,
   GUARDIAN_FACE, GUARDIAN_HIDE, WYRM_FACE, WYRM_SCALES, WYRM_BELLY, HOOF,
 } from './MobSkins';
@@ -172,6 +174,8 @@ export interface MobDef {
   type: string; name: string; w: number; h: number; speed: number; health: number; damage: number; hostile: boolean;
   drops: Drop[]; xp: number; flying?: boolean; ranged?: boolean; burnsInSun?: boolean; food?: string[]; sound: string;
   build: Builder; eyeColor?: number; attackRange?: number; sightRange?: number; boss?: boolean; trader?: boolean;
+  /** Creeper only: detonates on contact instead of dealing melee damage. */
+  explodes?: boolean;
 }
 
 export const MOBS: Record<string, MobDef> = {
@@ -220,6 +224,101 @@ export const MOBS: Record<string, MobDef> = {
         m.box(1, 4, 6, 0xe8e8e8, 3.5, 9, 0, false, 0, 'body', { res: [6, 4], all: CLUCKER_WING }),
       ];
       return { head, legs, arms: [], wings, body };
+    } },
+  // ---- the four classic hostiles -------------------------------------------------------------
+  //
+  // These are modelled to reference Minecraft's own box dimensions in its pixel units rather than
+  // to our own mob proportions, because the silhouettes are what make them recognisable: a creeper
+  // is an 8x12x4 body under an 8x8x8 head on four 4x6x4 legs, and that ratio is the whole joke.
+  // Health, damage and speed follow the reference too, scaled to our numbers.
+  creeper: { type: 'creeper', name: 'Creeper', w: 0.6, h: 1.7, speed: 1.7, health: 20, damage: 0, hostile: true, xp: 5, sound: 'creeper', explodes: true,
+    drops: [{ item: 'gunpowder', min: 0, max: 2, chance: 1 }],
+    build: (m) => {
+      // body 8x12x4 sitting at y=8, head 8x8x8 at y=18, four legs 4x6x4 -- creeper's exact layout
+      // Standing 1.7 blocks tall in the reference. Our boxes are centred on their own coordinates,
+      // so: legs span y 0..8 (pivotTop puts the pivot at the top), the body spans 8..20 as a 12-tall
+      // box centred at 14, and the head sits on top of that at 20..28.
+      const body = m.box(8, 12, 4, 0x6bc04a, 0, 12, 0, false, 0, 'body', { res: [8, 12], all: CREEPER_HIDE });
+      const head = new THREE.Group(); head.position.set(0, 18 / 16, 0);
+      const hb = m.box(8, 8, 8, 0x74cc50, 0, 4, 0, false, 0, 'head', { res: [8, 8], front: CREEPER_FACE, all: CREEPER_HIDE });
+      head.add(hb); m.group.remove(hb); m.group.add(head);
+      const legs = [];
+      for (const [lx, lz] of [[-2, -1], [2, -1], [-2, 1], [2, 1]] as const) {
+        legs.push(m.box(4, 6, 4, 0x5aa83e, lx, 6, lz, true, 0, 'legs', { res: [4, 6], all: CREEPER_HIDE }));
+      }
+      return { head, legs, arms: [], wings: [], body };
+    } },
+  zombie: { type: 'zombie', name: 'Zombie', w: 0.6, h: 1.95, speed: 1.5, health: 20, damage: 3, hostile: true, xp: 5, sound: 'zombie', burnsInSun: true,
+    drops: [{ item: 'fable_flesh', min: 0, max: 2, chance: 1 }, { item: 'iron_ingot', min: 0, max: 1, chance: 0.02 }],
+    // the reference zombie is a player-proportioned humanoid: 8x12x4 limbs, 8x12x4 body, 8x8x8 head
+    build: humanoid(0x3e6b3e, 0x2f4f6f, 0x2a3a5a, 0x1a1a1a, undefined, { face: ZOMBIE_FACE }) },
+  skeleton: { type: 'skeleton', name: 'Skeleton', w: 0.6, h: 1.95, speed: 1.7, health: 20, damage: 2, hostile: true, xp: 5, sound: 'skeleton', burnsInSun: true, ranged: true, attackRange: 14,
+    drops: [{ item: 'bone', min: 0, max: 2, chance: 1 }, { item: 'arrow', min: 0, max: 2, chance: 1 }],
+    build: humanoid(0xc8c8c0, 0xdcdcd4, 0xc8c8c0, 0x0a0a0a, undefined, { face: SKELETON_FACE, cloth: SKELETON_BONES }) },
+  spider: { type: 'spider', name: 'Spider', w: 1.4, h: 0.9, speed: 2.6, health: 16, damage: 2, hostile: true, xp: 5, sound: 'cave_crawler',
+    drops: [{ item: 'string', min: 0, max: 2, chance: 1 }, { item: 'spider_silk', min: 0, max: 1, chance: 1 }],
+    build: (m) => {
+      // A spider is two masses, not one: a low abdomen behind and a smaller head/thorax in front,
+      // with eight thin legs fanning out sideways. That two-box silhouette is what makes it read.
+      const abdomen = m.box(10, 8, 10, 0x2a2624, 0, 7, 4, false, 0, 'body');
+      const torso = m.box(8, 7, 8, 0x332e2b, 0, 7, -3, false, 0, 'body');
+      const head = new THREE.Group(); head.position.set(0, 7 / 16, -7 / 16);
+      const hb = m.box(8, 6, 7, 0x3a3430, 0, 0.5, -1, false, 0, 'head', { res: [8, 6], front: SPIDER_FACE });
+      head.add(hb); m.group.remove(hb); m.group.add(head);
+      // Eight legs in four pairs. Each is a thin bar running *sideways* (long in x) and pivoted at
+      // the body, then rotated down about z, which is what makes a spider's legs splay and bend
+      // rather than hang. Rotating a z-long leg about z would only spin it on its own axis.
+      const legs: THREE.Mesh[] = [];
+      for (let i = 0; i < 4; i++) for (const sx of [-1, 1]) {
+        const leg = m.box(12, 1, 1, 0x161311, sx * 7, 6, -6 + i * 3.4, true);
+        leg.rotation.z = sx * 0.62;   // splay down and out from the body
+        leg.rotation.y = sx * (i - 1.5) * 0.42; // fan the four pairs forwards and back
+        legs.push(leg);
+      }
+      // Two small red eyes on the face plane, glowing slightly.
+      for (const ex of [-2.4, 2.4]) {
+        const eye = m.box(1.6, 1.6, 1, 0xc01d1d, ex, 2.6, -4.6, false, 1.5);
+        head.add(eye); m.group.remove(eye);
+      }
+      return { head, legs, arms: [], wings: [], body: abdomen };
+    } },
+  // Enderman and slime are the two remaining silhouettes that are unmistakably Minecraft: a 2.9-block
+  // lanky black figure with two bright eyes, and a cube that is simply a cube.
+  enderman: { type: 'enderman', name: 'Enderman', w: 0.6, h: 2.9, speed: 2.2, health: 40, damage: 7, hostile: true, xp: 5, sound: 'enderman', sightRange: 32,
+    drops: [{ item: 'ender_pearl', min: 0, max: 1, chance: 1 }],
+    build: (m) => {
+      // The reference enderman is the humanoid skeleton stretched: long thin limbs, a small head.
+      const legs = [m.box(2, 27, 2, 0x131313, -2, 27, 0, true, 0, 'legs'), m.box(2, 27, 2, 0x131313, 2, 27, 0, true, 0, 'legs')];
+      const body = m.box(6, 12, 3, 0x161616, 0, 33, 0, false, 0, 'body');
+      const arms = [m.box(2, 28, 2, 0x131313, -5, 44, 0, true, 0, 'body'), m.box(2, 28, 2, 0x131313, 5, 44, 0, true, 0, 'body')];
+      const head = new THREE.Group(); head.position.set(0, 39 / 16, 0);
+      const hb = m.box(7, 8, 7, 0x1a1a1a, 0, 4, 0, false, 0, 'head', { res: [8, 8], front: ENDERMAN_FACE, all: ENDERMAN_FACE });
+      head.add(hb); m.group.remove(hb); m.group.add(head);
+      // The eyes are emissive in the game -- two purple bars that stay lit in total darkness.
+      for (const ex of [-1.8, 1.8]) {
+        const eye = m.box(1.6, 2.4, 1, 0xb040e0, ex, 5, -3.6, false, 1.6);
+        head.add(eye); m.group.remove(eye);
+      }
+      return { head, legs, arms, wings: [], body };
+    } },
+  slime: { type: 'slime', name: 'Slime', w: 0.9, h: 0.9, speed: 1.2, health: 16, damage: 2, hostile: true, xp: 4, sound: 'slime',
+    drops: [{ item: 'slimeball', min: 0, max: 2, chance: 1 }],
+    build: (m) => {
+      // A slime is a 16-cube with a smaller inner cube visible through it, plus two dot eyes.
+      const body = m.box(16, 16, 16, 0x6ac04a, 0, 8, 0, false, 0, 'body', { res: [8, 8], all: SLIME_BODY });
+      // The face is two eyes and a blocky smile, drawn proud of the front surface. A slime has no
+      // head part to turn, so these ride on a body-height group that the animation can squash.
+      const head = new THREE.Group(); head.position.set(0, 8 / 16, -8 / 16);
+      for (const ex of [-2.6, 2.6]) {
+        const eye = m.box(2, 2, 1, 0x0e2a08, ex, 1.6, -0.5, false, 0, 'head');
+        head.add(eye); m.group.remove(eye);
+      }
+      const mouth = m.box(5, 1, 1, 0x0e2a08, 0, -1.4, -0.5, false, 0, 'head');
+      head.add(mouth); m.group.remove(mouth);
+      m.group.add(head);
+      // A fainter inner core, so the cube is not a flat green brick.
+      m.box(9, 9, 9, 0x4a9a30, 0, 7, 0, false, 0.18, 'body');
+      return { head, legs: [], arms: [], wings: [], body };
     } },
   keeper: { type: 'keeper', name: 'Keeper', w: 0.3, h: 1.9, speed: 1.4, health: 20, damage: 0, hostile: false, xp: 0, sound: 'keeper', trader: true, drops: [],
     build: keeperBuild },
@@ -361,6 +460,8 @@ export class Mob extends Entity {
   moveDirX = 0; moveDirZ = 0;
   hurtFlash = 0;
   attackCooldown = 0;
+  /** Creeper fuse in seconds; negative means not lit. */
+  fuse = -1;
   soundTimer = 5 + Math.random() * 10;
   fireTicks = 0;
   fireTimer = 0;
@@ -571,9 +672,32 @@ export class Mob extends Entity {
     this.legPhase += dt * (this.def.flying ? 12 : hs * 3.5);
     const amp = Math.min(1, hs / 2) * 0.8;
     this.parts.legs.forEach((l, i) => {
+      // The spider's legs are horizontal bars; swinging them about x would lift them like arms. They
+      // step by rotating about z instead, with the four pairs phase-offset into a scuttle.
+      if (this.def.type === 'spider') {
+        const side = l.position.x >= 0 ? 1 : -1;
+        l.rotation.z += ((side * 0.62 + Math.sin(this.legPhase * 1.6 + i * 0.9) * 0.16 * Math.min(1, hs + 0.25)) - l.rotation.z) * Math.min(1, dt * 12);
+        return;
+      }
+      // The creeper's four legs sit at alternating x and z. An `i >= 2` phase flip assumes they are
+      // stored as a quadruped (front pair then back pair), which phases one diagonal pair together
+      // instead of opposite -- so drive its diagonal pairs explicitly.
+      if (this.def.type === 'creeper') {
+        const front = l.position.z < 0 ? 0 : Math.PI;
+        const left = l.position.x < 0 ? 0 : Math.PI;
+        l.rotation.x = Math.sin(this.legPhase + front + left) * amp * 0.7;
+        return;
+      }
       if (this.def.type === 'cave_crawler') { l.rotation.y = Math.sin(this.legPhase + i * 1.3) * 0.3 * Math.min(1, hs); return; }
       l.rotation.x = Math.sin(this.legPhase + (i % 2 ? Math.PI : 0) + (i >= 2 ? Math.PI : 0)) * amp;
     });
+    // A slime has no limbs at all: it hops, so the whole cube squashes and stretches with its
+    // vertical speed instead of stepping.
+    if (this.def.type === 'slime' && this.parts.body) {
+      const vy = b.vy;
+      const squash = Math.max(0.6, Math.min(1.5, 1 + vy * 0.05));
+      this.parts.body.scale.set(1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash));
+    }
     // The Keeper's arms are folded across its chest (a separate box carries them) — swinging two
     // empty sleeves would read as a bug, so it only shuffles its legs.
     const foldedArms = this.def.trader === true;
@@ -707,8 +831,27 @@ export class Mob extends Entity {
         const swoop = Math.sin(this.age * 1.5) > 0.3;
         this.targetY = swoop ? p.body.y + 1 : p.body.y + 7 + Math.sin(this.age) * 2;
         if (dist < range + 0.4 && this.attackCooldown <= 0) { this.attackCooldown = 1.5; this.lunge = 1; ctx.damagePlayer(this.def.damage, 'mob', this.body.x, this.body.z); audio.play('hit', { pos: [p.body.x, p.body.y, p.body.z] }); }
-      } else {
+      } else if (this.def.explodes) {
+        // Creeper: close in, then swell for a second and a half and detonate. Standing still while
+        // the fuse burns is what makes the sound cue a real escape window instead of a formality.
         this.moveDirX = dx / l; this.moveDirZ = dz / l;
+        if (dist < 2.6 && Math.abs(dy) < 2.5) {
+          this.moveDirX = 0; this.moveDirZ = 0;
+          if (this.fuse < 0) { this.fuse = 1.5; audio.play('fuse', { pos: [this.body.x, this.body.y + 1, this.body.z], volume: 0.7 }); }
+        } else if (this.fuse >= 0 && dist > 4) {
+          this.fuse = -1; // the player got away: the fuse resets
+        }
+        if (this.fuse >= 0) {
+          this.fuse -= dt;
+          // swell towards 1 as the fuse runs out, so the model visibly grows before it goes
+          const swell = 1 + (1 - Math.max(0, this.fuse) / 1.5) * 0.18;
+          this.parts.body?.scale.setScalar(swell);
+          if (this.fuse <= 0) {
+            ctx.explode(this.body.x, this.body.y + 0.6, this.body.z, 3, ctx.dimension !== 'overworld');
+            this.removed = true;
+            this.dead = true;
+          }
+        }
         if (dist < range + 0.3 && this.attackCooldown <= 0 && Math.abs(dy) < 2) {
           this.attackCooldown = this.def.type === 'stone_guardian' ? 1.8 : 1.1;
           this.lunge = 1;
@@ -1506,8 +1649,17 @@ export class EntityManager {
       let type: string;
       const rr = Math.random();
       if (ctx.dimension === 'void') type = rr < 0.45 ? 'shadow_flyer' : rr < 0.8 ? 'void_archer' : 'stone_guardian';
-      else if (cave) type = rr < 0.5 ? 'cave_crawler' : rr < 0.8 ? 'night_stalker' : rr < 0.95 || y > 30 ? 'void_archer' : 'stone_guardian';
-      else type = rr < 0.55 ? 'night_stalker' : rr < 0.75 ? 'void_archer' : rr < 0.9 ? 'cave_crawler' : 'shadow_flyer';
+      // Classic hostiles take a share of the same roll, so a night surface no longer spawns only
+      // FABLE's own creatures: creepers and zombies on the surface, skeletons and spiders below.
+      else if (cave) type = rr < 0.28 ? 'cave_crawler' : rr < 0.46 ? 'spider' : rr < 0.60 ? 'skeleton' : rr < 0.74 ? 'night_stalker' : rr < 0.92 || y > 30 ? 'void_archer' : 'stone_guardian';
+      else if (rr < 0.22) type = 'zombie';
+      else if (rr < 0.40) type = 'creeper';
+      else if (rr < 0.55) type = 'skeleton';
+      else if (rr < 0.68) type = 'spider';
+      else if (rr < 0.85) type = 'night_stalker';
+      else if (rr < 0.90) type = 'void_archer';
+      else if (rr < 0.96) type = 'enderman';
+      else type = 'cave_crawler';
       const m = this.spawnMob(type, x + 0.5, y + (type === 'shadow_flyer' ? 6 : 0), z + 0.5);
       if (m && type === 'shadow_flyer') m.targetY = y + 8;
       break;
