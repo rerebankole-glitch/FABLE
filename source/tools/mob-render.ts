@@ -49,8 +49,21 @@ function textureOf(mesh: THREE.Mesh): { data: Uint8ClampedArray; w: number; h: n
   return { data: new Uint8ClampedArray(d.data), w: img.width, h: img.height };
 }
 
-function renderMob(type: string): ReturnType<typeof createCanvas> {
-  const { group } = buildMobModel(type);
+function renderMob(type: string, phase = 0, yawDeg = 0): ReturnType<typeof createCanvas> {
+  const { group, parts } = buildMobModel(type);
+  // Pose the walk cycle at `phase` so animation can be checked frame by frame, not just assumed.
+  if (phase) {
+    const swing = Math.sin(phase);
+    parts.legs.forEach((l) => {
+      if (type === 'creeper') {
+        const front = l.position.z < 0 ? 0 : Math.PI, left = l.position.x < 0 ? 0 : Math.PI;
+        l.rotation.x = Math.sin(phase + front + left) * 0.55;
+      } else if (type === 'spider') {
+        l.rotation.z = (l.position.x >= 0 ? 1 : -1) * 0.62 + swing * 0.16;
+      } else l.rotation.x = swing * 0.5;
+    });
+  }
+  if (yawDeg) group.rotation.y = (yawDeg * Math.PI) / 180;
   group.updateMatrixWorld(true);
 
   const canvas = createCanvas(CELL, CELL);
@@ -168,7 +181,12 @@ function renderMob(type: string): ReturnType<typeof createCanvas> {
 }
 
 async function main() {
-  const [outPath, ...types] = process.argv.slice(2);
+  const raw = process.argv.slice(2);
+  const yawArg = raw.find((a) => a.startsWith('--yaw='));
+  const yaw = yawArg ? Number(yawArg.slice(6)) : 0;
+  const phaseArg = raw.find((a) => a.startsWith('--phase='));
+  const phase = phaseArg ? Number(phaseArg.slice(8)) : 0;
+  const [outPath, ...types] = raw.filter((a) => !a.startsWith('--'));
   if (!outPath || !types.length) {
     console.error('usage: mob-render.mjs out.png <mob>...');
     process.exit(1);
@@ -178,7 +196,7 @@ async function main() {
   const sheet = createCanvas(cols * CELL, rows * CELL);
   const sctx = sheet.getContext('2d');
   types.forEach((t, i) => {
-    const c = renderMob(t);
+    const c = renderMob(t, phase, yaw);
     sctx.drawImage(c, (i % cols) * CELL, Math.floor(i / cols) * CELL);
   });
   const { writeFileSync } = await import('node:fs');

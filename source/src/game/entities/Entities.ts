@@ -238,13 +238,13 @@ export const MOBS: Record<string, MobDef> = {
       // Standing 1.7 blocks tall in the reference. Our boxes are centred on their own coordinates,
       // so: legs span y 0..8 (pivotTop puts the pivot at the top), the body spans 8..20 as a 12-tall
       // box centred at 14, and the head sits on top of that at 20..28.
-      const body = m.box(8, 12, 4, 0x4c9a3c, 0, 12, 0, false, 0, 'body', { res: [8, 12], all: CREEPER_HIDE });
+      const body = m.box(8, 12, 4, 0x6bc04a, 0, 12, 0, false, 0, 'body', { res: [8, 12], all: CREEPER_HIDE });
       const head = new THREE.Group(); head.position.set(0, 18 / 16, 0);
-      const hb = m.box(8, 8, 8, 0x579a3f, 0, 4, 0, false, 0, 'head', { res: [8, 8], front: CREEPER_FACE, all: CREEPER_HIDE });
+      const hb = m.box(8, 8, 8, 0x74cc50, 0, 4, 0, false, 0, 'head', { res: [8, 8], front: CREEPER_FACE, all: CREEPER_HIDE });
       head.add(hb); m.group.remove(hb); m.group.add(head);
       const legs = [];
       for (const [lx, lz] of [[-2, -1], [2, -1], [-2, 1], [2, 1]] as const) {
-        legs.push(m.box(4, 6, 4, 0x3f7a33, lx, 6, lz, true, 0, 'legs', { res: [4, 6], all: CREEPER_HIDE }));
+        legs.push(m.box(4, 6, 4, 0x5aa83e, lx, 6, lz, true, 0, 'legs', { res: [4, 6], all: CREEPER_HIDE }));
       }
       return { head, legs, arms: [], wings: [], body };
     } },
@@ -270,14 +270,14 @@ export const MOBS: Record<string, MobDef> = {
       // rather than hang. Rotating a z-long leg about z would only spin it on its own axis.
       const legs: THREE.Mesh[] = [];
       for (let i = 0; i < 4; i++) for (const sx of [-1, 1]) {
-        const leg = m.box(12, 1, 1, 0x1e1a18, sx * 7, 6, -5.5 + i * 3, true);
+        const leg = m.box(12, 1, 1, 0x161311, sx * 7, 6, -6 + i * 3.4, true);
         leg.rotation.z = sx * 0.62;   // splay down and out from the body
-        leg.rotation.y = sx * (i - 1.5) * 0.28; // fan the four pairs forwards and back
+        leg.rotation.y = sx * (i - 1.5) * 0.42; // fan the four pairs forwards and back
         legs.push(leg);
       }
       // Two small red eyes on the face plane, glowing slightly.
-      for (const ex of [-2.5, 2.5]) {
-        const eye = m.box(1.5, 1.5, 1, 0xc01d1d, ex, 1.6, -4.6, false, 1.5);
+      for (const ex of [-2.4, 2.4]) {
+        const eye = m.box(1.6, 1.6, 1, 0xc01d1d, ex, 2.6, -4.6, false, 1.5);
         head.add(eye); m.group.remove(eye);
       }
       return { head, legs, arms: [], wings: [], body: abdomen };
@@ -672,9 +672,32 @@ export class Mob extends Entity {
     this.legPhase += dt * (this.def.flying ? 12 : hs * 3.5);
     const amp = Math.min(1, hs / 2) * 0.8;
     this.parts.legs.forEach((l, i) => {
+      // The spider's legs are horizontal bars; swinging them about x would lift them like arms. They
+      // step by rotating about z instead, with the four pairs phase-offset into a scuttle.
+      if (this.def.type === 'spider') {
+        const side = l.position.x >= 0 ? 1 : -1;
+        l.rotation.z += ((side * 0.62 + Math.sin(this.legPhase * 1.6 + i * 0.9) * 0.16 * Math.min(1, hs + 0.25)) - l.rotation.z) * Math.min(1, dt * 12);
+        return;
+      }
+      // The creeper's four legs sit at alternating x and z. An `i >= 2` phase flip assumes they are
+      // stored as a quadruped (front pair then back pair), which phases one diagonal pair together
+      // instead of opposite -- so drive its diagonal pairs explicitly.
+      if (this.def.type === 'creeper') {
+        const front = l.position.z < 0 ? 0 : Math.PI;
+        const left = l.position.x < 0 ? 0 : Math.PI;
+        l.rotation.x = Math.sin(this.legPhase + front + left) * amp * 0.7;
+        return;
+      }
       if (this.def.type === 'cave_crawler') { l.rotation.y = Math.sin(this.legPhase + i * 1.3) * 0.3 * Math.min(1, hs); return; }
       l.rotation.x = Math.sin(this.legPhase + (i % 2 ? Math.PI : 0) + (i >= 2 ? Math.PI : 0)) * amp;
     });
+    // A slime has no limbs at all: it hops, so the whole cube squashes and stretches with its
+    // vertical speed instead of stepping.
+    if (this.def.type === 'slime' && this.parts.body) {
+      const vy = b.vy;
+      const squash = Math.max(0.6, Math.min(1.5, 1 + vy * 0.05));
+      this.parts.body.scale.set(1 / Math.sqrt(squash), squash, 1 / Math.sqrt(squash));
+    }
     // The Keeper's arms are folded across its chest (a separate box carries them) — swinging two
     // empty sleeves would read as a bug, so it only shuffles its legs.
     const foldedArms = this.def.trader === true;

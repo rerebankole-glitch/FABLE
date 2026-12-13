@@ -574,20 +574,24 @@ export const CREEPER_FACE: FaceArt = art(`
   ...11...
 `);
 
-/** Creeper hide: near-flat dark green with a little tonal drift, as the real skin is. */
+/**
+ * Creeper hide: the reference skin is a *bright* mottled green with strong light speckle, not a flat
+ * dark forest green. The tone characters below span the full ramp (1 darkest .. 4 lightest) so the
+ * body reads as a pixelated texture at a distance; a narrow ramp is what made it look like a green box.
+ */
 export const CREEPER_HIDE: FaceArt = art(`
-  .2..222.
-  2..2..2.
-  ..2..2..
-  2.2..2.2
-  .2.2.2..
-  2..22..2
-  .22..2.2
-  ..2.2..2
-  2.2..2.2
-  .2..2..2
-  22..2.2.
-  .2.2..2.
+  3.2..42.
+  .4.3..2.
+  2..4.3.4
+  .2.3..2.
+  4..2.4..
+  .3.4..3.
+  2..3.2.4
+  .4..2.3.
+  3.2.4..2
+  .2.4..3.
+  4..3.2..
+  .3.2..4.
 `);
 
 /** Zombie face: heavy brow, sunken eyes, a dark open mouth. */
