@@ -1,5 +1,5 @@
-// Publish the built site into this repository's branch-root GitHub Pages source.
-// Run from the source package with `npm run publish:pages` after the build succeeds.
+// Sync the built site into the repository's legacy branch-root Pages output.
+// When Pages is switched to Actions, the deploy workflow publishes source/site-dist directly instead.
 import { cpSync, existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -18,12 +18,13 @@ const archivedSite = join(repoRoot, 'site-dist');
 rmSync(archivedSite, { recursive: true, force: true });
 cpSync(builtSite, archivedSite, { recursive: true });
 
-// GitHub Pages is configured to publish the repository root on main. Replace only generated public
-// output; preserve source/, music/, packages, reports and other repository files.
+// Replace only the legacy branch-root public output; preserve source/, music/, packages, reports and
+// other repository files. The Actions deployment publishes site-dist/ directly, not this root copy.
 for (const name of ['assets', 'game']) rmSync(join(repoRoot, name), { recursive: true, force: true });
 for (const name of readdirSync(builtSite)) {
   cpSync(join(builtSite, name), join(repoRoot, name), { recursive: true, force: true });
 }
 
-console.log(`Published ${readdirSync(builtSite).length} site entries into the GitHub Pages branch root.`);
-console.log('GitHub Pages will update after this branch is merged into main and its Pages deployment succeeds.');
+console.log(`Copied ${readdirSync(builtSite).length} site entries into the legacy branch-root output.`);
+console.log('Include these generated root files in the publishing PR while Pages uses its branch-root source.');
+console.log('When Pages uses GitHub Actions, .github/workflows/deploy-pages.yml publishes source/site-dist on main pushes.');

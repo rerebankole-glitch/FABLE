@@ -1,14 +1,12 @@
 /**
  * Release-layout integrity.
  *
- * The live site is assembled by `npm run publish:pages` (build -> single-file build -> site-dist ->
- * branch root). That last step is manual enough that it shipped a service worker which precached
- * the PREVIOUS release's hashed bundle and stylesheet. `caches.addAll()` rejects if any URL 404s,
- * so the worker never installed and the advertised offline/PWA mode was silently dead.
+ * The Pages workflow builds the deployable site into `source/site-dist/` and uploads that exact directory.
+ * Set `FABLE_SITE_DIR=site-dist` (from the source package) to validate the built artifact; without it, the test
+ * falls back to the checked-in legacy branch-root output so `npm test` still works on a clean checkout.
  *
- * These checks pin the things that were wrong: every precached URL exists, the game page's hashed
- * assets exist, the downloadable single-file build is present, and every version string agrees.
- * They run against the repository root, i.e. exactly what GitHub Pages serves.
+ * These checks pin the important release invariants: every precached URL exists, the game's hashed assets exist,
+ * the downloadable single-file build is present, and every version string agrees.
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -23,10 +21,14 @@ const ok = (cond: boolean, message: string): void => {
 const repo = resolve(process.cwd(), '..');
 const at = (p: string): string => resolve(repo, p);
 const read = (p: string): string => readFileSync(at(p), 'utf8');
+const siteRoot = process.env.FABLE_SITE_DIR ? resolve(process.cwd(), process.env.FABLE_SITE_DIR) : repo;
+const siteAt = (p: string): string => resolve(siteRoot, p);
+const readSite = (p: string): string => readFileSync(siteAt(p), 'utf8');
+const siteExists = (p: string): boolean => existsSync(siteAt(p));
 
 console.log('=== service worker precaches only files that exist');
 {
-  const sw = read('sw.js');
+  const sw = readSite('sw.js');
   ok(!sw.includes('__BUILD_ID__'), 'service worker has a generated cache id');
   ok(!/const (?:SITE|GAME)_ASSETS = \[\];/.test(sw), 'service worker asset lists were generated');
 
@@ -44,11 +46,11 @@ console.log('=== service worker precaches only files that exist');
   const entryVersion = /const GAME_ENTRY = '\.\/game\/index\.html\?v=([^']+)'/.exec(sw)?.[1];
   ok(!!entryVersion, 'service worker precaches the versioned game entry');
   ok(sw.includes('GAME_ENTRY, ...SITE_ASSETS'), 'service worker installs the versioned game entry');
-  if (entryVersion) ok(read('play.html').includes(`frame.src = 'game/index.html?v=${entryVersion}'`), 'play page opens the matching current game build');
+  if (entryVersion) ok(readSite('play.html').includes(`frame.src = 'game/index.html?v=${entryVersion}'`), 'play page opens the matching current game build');
 
   for (const url of [...siteAssets, ...gameAssets]) {
     const p = url.replace(/^\.\//, '');
-    ok(existsSync(at(p)), `precached file exists: ${p}`);
+    ok(siteExists(p), `precached file exists: ${p}`);
   }
 
   // The literal CORE entries in sw.js are part of the install too.
@@ -56,17 +58,17 @@ console.log('=== service worker precaches only files that exist');
     'index.html', 'play.html', 'privacy.html', 'style.css', 'font.css',
     'manifest.webmanifest', 'assets/logo.svg', 'assets/icon.svg', 'game/index.html',
   ]) {
-    ok(existsSync(at(p)), `precache core file exists: ${p}`);
+    ok(siteExists(p), `precache core file exists: ${p}`);
   }
 
   // The current game page must reference current, existing hashed assets.
-  const gameIndex = read('game/index.html');
+  const gameIndex = readSite('game/index.html');
   const refs = [...gameIndex.matchAll(/(?:src|href)="([^"]+)"/g)]
     .map((m) => m[1])
     .filter((u) => !u.startsWith('http') && !u.startsWith('#') && !u.startsWith('data:'));
   ok(refs.length > 0, 'game page references at least one local asset');
   for (const u of refs) {
-    const p = resolve(repo, 'game', u);
+    const p = resolve(siteRoot, 'game', u);
     ok(existsSync(p), `game page asset exists: ${u}`);
   }
 
@@ -80,24 +82,26 @@ console.log('=== service worker precaches only files that exist');
 
 console.log('=== downloadable single-file build');
 {
-  ok(existsSync(at('game/fable.html')), 'game/fable.html exists');
-  if (existsSync(at('game/fable.html'))) {
-    const html = read('game/fable.html');
+  ok(siteExists('game/fable.html'), 'game/fable.html exists');
+  if (siteExists('game/fable.html')) {
+    const html = readSite('game/fable.html');
     ok(html.includes('<script type="module">'), 'single-file build keeps module semantics');
     ok(html.length > 1_000_000, `single-file build is self-contained (${(html.length / 1024 / 1024).toFixed(2)} MB)`);
     ok(!/(?:src|href)="\.?\/?assets\//.test(html), 'single-file build does not reference ./assets/');
   }
-  const landing = read('index.html');
+  const landing = readSite('index.html');
   ok(/href="game\/fable\.html" download="fable\.html"/.test(landing), 'deployed landing page links directly to the named single-file download');
   const sourceLanding = read('source/site/index.html');
   ok((sourceLanding.match(/href="game\/fable\.html" download="fable\.html"/g) ?? []).length >= 2, 'source landing page exposes the download in its header and hero');
+  ok(!sourceLanding.includes('assets/shot-title.webp'), 'source gallery does not show the stale title-screen capture');
+  if (process.env.FABLE_SITE_DIR) ok(!landing.includes('assets/shot-title.webp'), 'deployed gallery does not show the stale title-screen capture');
 }
 
 console.log('=== manifest icons exist');
 {
-  const manifest = JSON.parse(read('manifest.webmanifest')) as { icons?: { src: string }[] };
+  const manifest = JSON.parse(readSite('manifest.webmanifest')) as { icons?: { src: string }[] };
   ok(!!manifest.icons && manifest.icons.length > 0, 'manifest declares icons');
-  for (const icon of manifest.icons ?? []) ok(existsSync(at(icon.src)), `manifest icon exists: ${icon.src}`);
+  for (const icon of manifest.icons ?? []) ok(siteExists(icon.src), `manifest icon exists: ${icon.src}`);
 }
 
 console.log('=== one version everywhere');
@@ -111,9 +115,8 @@ console.log('=== one version everywhere');
   ok(lock.packages['']?.version === expected, `package-lock root package is ${expected}`);
   ok(desktop.version === expected, `desktop package is ${expected} (got ${desktop.version})`);
 
-  for (const page of ['source/site/index.html', 'index.html']) {
-    ok(read(page).includes(`FABLE ${GAME_VERSION}`), `${page} footer says FABLE ${GAME_VERSION}`);
-  }
+  ok(read('source/site/index.html').includes(`FABLE ${GAME_VERSION}`), 'source/site/index.html footer says current version');
+  ok(readSite('index.html').includes(`FABLE ${GAME_VERSION}`), 'deployed landing page footer says current version');
   ok(read('README.md').startsWith(`# FABLE ${GAME_VERSION}`), `README title says FABLE ${GAME_VERSION}`);
   ok(read('source/README.md').startsWith(`# FABLE ${GAME_VERSION}`), `source README title says FABLE ${GAME_VERSION}`);
 }

@@ -131,19 +131,13 @@ renderer with its own data model.
 
 ## Deploying
 
-The site is static and serves from `main`. One command rebuilds the split bundle, the single-file
-download, the deployable site and the service worker, then synchronizes every generated root file
-(`game/`, `assets/`, `index.html`, `play.html`, `sw.js`):
+`.github/workflows/deploy-pages.yml` builds and verifies `source/site-dist/` after every push to `main`.
+The repository currently uses GitHub Pages' legacy `main`-branch root, so include generated root files in a
+publishing PR with `cd source && npm run publish:pages`; merging that output updates the live site. To have the
+workflow deploy the built artifact directly on every merge, switch **Settings → Pages → Build and deployment →
+Source** to **GitHub Actions**. Check the **Deploy GitHub Pages** run under Actions after that switch.
 
-```bash
-cd source
-npm run typecheck && npm test     # includes test:site, which verifies every precached file exists
-npm run publish:pages
-```
-
-`publish:pages` is the only supported deploy path: hand-copying individual files is what left a
-service worker pointing at the previous release's asset hashes. Superseded `game/assets/index-*.js`
-files are removed automatically because the whole directory is replaced.
+For a local build or another static host, run `cd source && npm run build:site`.
 
 ---
 

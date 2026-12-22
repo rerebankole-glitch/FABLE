@@ -152,7 +152,7 @@ npm run art:preview  # render every Keeper profession, creature and ore tile to 
 npm run test         # logic, physics, inventory, UI and content regression suites
 npm run playtest      # headless gameplay probes and progression measurements
 npm run build:site   # game + website -> site-dist/ (gitignored), dist/fable-site.zip, dist/fable-web-portal.zip
-npm run publish:pages # build + copy current static site into this repo's root Pages source
+npm run publish:pages # sync generated output into the legacy branch root
 npm run preview:site # serve site-dist/ on :8080
 npm run desktop      # run the Electron desktop shell (after node tools/build-desktop.mjs)
 ```
@@ -161,9 +161,13 @@ npm run desktop      # run the Electron desktop shell (after node tools/build-de
 
 `site/` is the public website (landing page, `play.html` fullscreen player, PWA manifest + offline service worker,
 privacy page). `npm run build:site` assembles `site-dist/` plus `dist/fable-web-portal.zip` for itch.io-style uploads.
-The GitHub Pages source for this repository is the branch root; run `npm run publish:pages` to update the root
-output before opening a PR. The PWA build precaches the hashed game assets so an installed/cached copy works offline. `desktop/` wraps the same build in Electron for Steam / Microsoft Store / DMG /
-AppImage (`node tools/build-desktop.mjs`, then `cd desktop && npm install && npm run dist`).
+`.github/workflows/deploy-pages.yml` builds and verifies `site-dist/` after every push to `main`. Pages currently
+serves the legacy `main`-branch root, so include generated root output in a publishing PR by running
+`npm run publish:pages`. If Pages is switched to **Settings → Pages → Build and deployment → Source → GitHub Actions**,
+the workflow deploys the built artifact directly on each merge. The PWA build precaches the hashed game assets so an
+installed/cached copy works offline.
+`desktop/` wraps the same build in Electron for Steam / Microsoft Store / DMG / AppImage
+(`node tools/build-desktop.mjs`, then `cd desktop && npm install && npm run dist`).
 See **PUBLISHING.md** for the store copy, ratings answers, requirements and the launch checklist.
 
 In the game itself, F11, the corner button on the title screen and Options → Video → Fullscreen all toggle

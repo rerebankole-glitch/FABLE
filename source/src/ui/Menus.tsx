@@ -8,6 +8,7 @@ import { MARKET_LANGUAGES, MARKET_LANGUAGE_CODES, mt } from './market-i18n';
 import type { Difficulty, GameMode, WorldType } from '../game/core/types';
 import { createWorld, joinServer, loadWorld } from './session';
 import { Logo } from './Logo';
+import { fullscreenSupported, toggleFullscreen } from './fullscreen';
 import { GAME_TITLE, GAME_VERSION } from '../game/core/brand';
 
 export const GAME_NAME = GAME_TITLE;
@@ -48,7 +49,6 @@ function writeFriends(friends: SavedFriendServer[]): boolean {
 }
 
 export function MainMenu() {
-  const splash = useStore((s) => s.splash);
   const error = useStore((s) => s.error);
   return (
     <div className="menu-screen title-menu-screen">
@@ -56,7 +56,6 @@ export function MainMenu() {
         <div className="title-logo-wrap">
           <Logo text="FABLE" className="logo fable-wordmark" animated />
           <span className="logo-sub">BROWSER EDITION</span>
-          <span className="splash">{splash}</span>
         </div>
         {error && <div className="menu-error" onClick={() => store.set({ error: null })}>{error}</div>}
         <nav className="main-menu-actions" aria-label="Primary menu">
@@ -65,7 +64,7 @@ export function MainMenu() {
           <Btn onClick={() => store.goto('realms')}>{t('realms')}</Btn>
           <Btn onClick={() => store.goto('marketplace')}>{mt('marketplace')}</Btn>
         </nav>
-        <nav className="main-menu-shortcuts" aria-label="Quick settings and social">
+        <nav className="main-menu-shortcuts" aria-label="Quick settings, social, and display">
           <Btn className="mc-btn-icon" onClick={() => store.gotoSettings('character')} aria-label="Character" title="Character">
             <CharacterIcon />
           </Btn>
@@ -78,6 +77,11 @@ export function MainMenu() {
           <Btn className="mc-btn-icon" onClick={() => store.goto('friends')} aria-label={t('friends')} title={t('friends')}>
             <FriendsIcon />
           </Btn>
+          {fullscreenSupported() && (
+            <Btn className="mc-btn-icon" onClick={() => { void toggleFullscreen(); }} aria-label="Fullscreen" title="Fullscreen">
+              <FullscreenIcon />
+            </Btn>
+          )}
         </nav>
         <div className="main-menu-bottom">
           <Btn onClick={() => store.gotoSettings('main')}>{t('options')}</Btn>
@@ -95,6 +99,14 @@ function quitGame(): void {
   window.setTimeout(() => {
     if (!window.closed) store.set({ error: 'Your browser blocked closing this tab. Close the tab to quit the game.' });
   }, 150);
+}
+
+function FullscreenIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 16 16" shapeRendering="crispEdges" aria-hidden="true">
+      <path d="M2 6V2h4 M10 2h4v4 M14 10v4h-4 M6 14H2v-4" fill="none" stroke="#e8e8e8" strokeWidth="2" />
+    </svg>
+  );
 }
 
 function CharacterIcon() {
