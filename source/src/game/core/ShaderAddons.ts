@@ -218,26 +218,30 @@ export function currentSettingsAsAddon(name = 'My Custom Shaders'): ShaderAddon 
     },
     tuning: {
       colorTemp: s.shaderColorTemp,
-      bloomStrength: 0.28,
-      vignetteStrength: 0.24,
+      bloomStrength: s.bloomStrength / 100,
+      vignetteStrength: s.shaderVignetteStrength / 100,
       brightness: s.brightness,
     },
   };
 }
 
 export function applyShaderAddon(addon: ShaderAddon, game?: { applySettings(): void } | null): void {
-  settings.set('shaders', true);
-  settings.set('shaderWaving', addon.features.waving);
-  settings.set('shaderWater', addon.features.water);
-  settings.set('shaderGrade', addon.features.grade);
-  settings.set('shaderSunlight', addon.features.sunlight);
-  settings.set('shaderGodrays', addon.features.godrays);
-  settings.set('shaderBloom', addon.features.bloom);
-  settings.set('shaderVignette', addon.features.vignette);
-  settings.set('shaderSunshafts', addon.features.sunshafts);
-  settings.set('shaderVolumetrics', addon.features.volumetrics);
-  settings.set('shaderGrade2', addon.features.filmic);
-  settings.set('shaderColorTemp', addon.tuning.colorTemp);
-  settings.set('brightness', addon.tuning.brightness);
+  settings.setMany({
+    shaders: true,
+    shaderWaving: addon.features.waving,
+    shaderWater: addon.features.water,
+    shaderGrade: addon.features.grade,
+    shaderSunlight: addon.features.sunlight,
+    shaderGodrays: addon.features.godrays,
+    shaderBloom: addon.features.bloom,
+    shaderVignette: addon.features.vignette,
+    shaderSunshafts: addon.features.sunshafts,
+    shaderVolumetrics: addon.features.volumetrics,
+    shaderGrade2: addon.features.filmic,
+    shaderColorTemp: addon.tuning.colorTemp,
+    bloomStrength: Math.round(addon.tuning.bloomStrength * 100),
+    shaderVignetteStrength: Math.round(addon.tuning.vignetteStrength * 100),
+    brightness: addon.tuning.brightness,
+  });
   if (game) game.applySettings();
 }

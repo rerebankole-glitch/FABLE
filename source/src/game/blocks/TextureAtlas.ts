@@ -20,7 +20,13 @@ interface PaintCtx {
 }
 
 const TINT_A = 128;
-const N = TILE_PX;
+// The hand-drawn painters below (and mcTiles) are authored on a 16x16 grid. They used to run
+// with N = TILE_PX (32), so every feature drawn with literal 15-based coordinates (door window,
+// chest latch, furnace mouth, glass border...) landed in the top-left quarter of the tile while
+// the noise fills covered the rest. N is the painters' logical size; the atlas assembly below
+// upscales their 16x16 result 2x nearest into the 32px tile, like the 16px art it is.
+const N = 16;
+const PX = TILE_PX;
 
 function hex(h: number, a = 255): RGBA {
   return [(h >> 16) & 255, (h >> 8) & 255, h & 255, a];
@@ -560,137 +566,13 @@ const baseStoneBricksPainter: Painter = brickPattern(hex(0x8a8a8a), hex(0x565656
 // here and a `stony` there) with different maths is the worst version of that -- editing the one
 // that does not run produces no effect and wastes a debugging cycle. `tests/painters.test.ts` now
 // fails if a tile is claimed twice.
+// Every tile except `white` is now claimed by painters.ts (native TILE_PX painters). This record
+// survives only as the last-resort fallback for names no painter claims.
 const PAINTERS: Record<string, Painter> = {
-  // Sand: fine grain, almost no structure. The old version scattered six `shade(pal[0], 0.92)`
-  // pixels, which on a 6-entry ramp near its dark end is a near-black dot -- at 32px that read as
-  // fly specks across the beach. Real sand's darkest grain is only a few percent below the mean.
-  // Sand is one of the flattest materials in Minecraft: a beach is a single warm tone with a little
-  // grain. Measured on our own tile, the ramp ran from luminance 146 to 201 -- a 45% spread -- and
-  // because `q()` scatters across the whole ramp a third of all pixels landed on the dark end, which
-  // is what read as fly specks. Narrowed to a ~10% spread, with the black dots removed entirely.
-  // NOTE: this tile is dead code -- `paintTile` in painters.ts claims `sand`, so this painter never
-  // runs. It is left reachable for tiles painters.ts does not cover, but do not tune sand here; the
-  // live painter is in painters.ts. (This cost a full edit cycle: sand was edited here and the
-  // output did not change at all.)
-  // Water: deep blue base with soft tileable swells. Two wrapping sine bands at shallow angles give the
-  // rolling wave shape, value noise breaks up the banding, and sparse foam pixels sit only on the crests.
-  // Lava: dark basalt crust plates dominate, with thin bright molten cracks running along the plate seams
-  // (seamless worley) and a hot glow bleeding a pixel or two out of each crack. A few ember specks on top.
-  oak_sapling: (c) => { cross((x, y, cc) => (x >= 7 && x <= 8 && y >= 9 ? hex(0x6a4f2c) : (Math.abs(x - 7.5) + Math.abs(y - 6) < 5 && cc.hash(x, y) > 0.2 ? shade(hex(0x4d9a34), 0.8 + cc.hash(x, y) * 0.4) : null)))(c); spriteShade(c); },
-  birch_sapling: (c) => { cross((x, y, cc) => (x >= 7 && x <= 8 && y >= 9 ? hex(0xd8d0c0) : (Math.abs(x - 7.5) + Math.abs(y - 6) < 5 && cc.hash(x, y) > 0.2 ? shade(hex(0x74b34a), 0.8 + cc.hash(x, y) * 0.4) : null)))(c); spriteShade(c); },
-  spruce_sapling: (c) => { cross((x, y, cc) => (x >= 7 && x <= 8 && y >= 10 ? hex(0x4a3320) : (Math.abs(x - 7.5) < (y - 1) / 2.2 && y >= 2 && y < 12 && cc.hash(x, y) > 0.25 ? shade(hex(0x2f6b3a), 0.8 + cc.hash(x, y) * 0.4) : null)))(c); spriteShade(c); },
-  glass: (c) => c.each((x, y) => (x === 0 || y === 0 || x === 15 || y === 15 ? hex(0xe6f3fc) : (x + y === 5 || x + y === 6 || x + y === 19 || x + y === 20) ? [255, 255, 255, 110] : [255, 255, 255, 0])),
-  // Wool, stained glass and carpet. Each family is one painter with a colour argument, so the 16
-  // variants of a family share a pattern and differ only in hue -- which is how vanilla's sets read.
-  wool: (c) => woolWeave(c, hex(0xe0e6ec)),
-  lumen: (c) => {
-    const pal = ramp(hex(0xb8862c), 0.72, 1.04, 5); blobFill(c, pal, 3);
-    for (let i = 0; i < 6; i++) { const x = ri(c, N), y = ri(c, N); lump(c, x, y, 1.5 + c.rnd(), 1.2 + c.rnd() * 0.6, [hex(0xd8a83a), hex(0xf2cc5a), hex(0xfff0a8), hex(0xfffbe0), hex(0xffffff)], 2); c.set(x, y, hex(0xfffbe0)); }
-  },
-  crafting_table_top: (c) => { planks(OAK)(c); c.each((x, y) => (x % 5 === 2 || y % 5 === 2 ? hex(0x4a3320) : (x < 2 || y < 2 || x > 13 || y > 13) ? shade(OAK, 0.72) : null)); c.each((x, y) => ((x % 5 === 3 || y % 5 === 3) && !(x % 5 === 2 || y % 5 === 2) ? shade(c.get(x, y), 1.1) : null)); },
-  crafting_table_side: (c) => { planks(OAK)(c); c.rect(0, 0, 15, 1, shade(OAK, 0.72)); c.rect(0, 2, 15, 2, shade(OAK, 1.1)); c.rect(3, 4, 5, 6, hex(0x9a9a9a)); c.rect(3, 4, 5, 4, hex(0xc4c4c4)); c.rect(4, 7, 4, 12, hex(0x4a3320)); c.rect(10, 4, 12, 5, hex(0xc0c0c0)); c.rect(10, 4, 12, 4, hex(0xe8e8e8)); c.rect(11, 6, 11, 12, hex(0x4a3320)); },
-  furnace_side: (c) => { cobble(false)(c); c.each((x, y) => shade(c.get(x, y), 0.82)); },
-  furnace_front: (c) => { cobble(false)(c); c.each((x, y) => shade(c.get(x, y), 0.82)); c.rect(4, 8, 11, 14, gray(26)); c.rect(4, 8, 11, 8, gray(60)); c.rect(4, 8, 4, 14, gray(48)); c.rect(3, 7, 12, 7, gray(110)); c.rect(3, 7, 3, 15, gray(110)); },
-  furnace_front_lit: (c) => { cobble(false)(c); c.each((x, y) => shade(c.get(x, y), 0.82)); c.rect(4, 8, 11, 14, gray(26)); c.rect(3, 7, 12, 7, gray(110)); c.rect(3, 7, 3, 15, gray(110)); c.each((x, y) => (x >= 5 && x <= 10 && y >= 10 && y <= 14 && c.hash(x, y) > 0.25 ? mix(hex(0xff6a00), hex(0xffe066), Math.min(1, c.hash(x, y + 9) + (14 - y) * 0.1)) : null)); },
-  chest_top: (c) => { planks(hex(0x8a5a2c))(c); c.rect(0, 0, 15, 0, hex(0x4a3320)); c.rect(0, 15, 15, 15, hex(0x4a3320)); c.rect(0, 0, 0, 15, hex(0x4a3320)); c.rect(15, 0, 15, 15, hex(0x4a3320)); c.rect(1, 1, 14, 1, hex(0xb08050)); c.rect(1, 1, 1, 14, hex(0xb08050)); },
-  chest_side: (c) => { planks(hex(0x8a5a2c))(c); c.rect(0, 5, 15, 5, hex(0x3a2818)); c.rect(0, 6, 15, 6, hex(0xb08050)); c.rect(0, 0, 0, 15, hex(0x4a3320)); c.rect(15, 0, 15, 15, hex(0x4a3320)); c.rect(0, 15, 15, 15, hex(0x4a3320)); c.rect(0, 0, 15, 0, hex(0x4a3320)); },
-  chest_front: (c) => { planks(hex(0x8a5a2c))(c); c.rect(0, 5, 15, 5, hex(0x3a2818)); c.rect(0, 6, 15, 6, hex(0xb08050)); c.rect(0, 0, 0, 15, hex(0x4a3320)); c.rect(15, 0, 15, 15, hex(0x4a3320)); c.rect(0, 15, 15, 15, hex(0x4a3320)); c.rect(0, 0, 15, 0, hex(0x4a3320)); c.rect(7, 3, 8, 7, hex(0xb8b8b8)); c.rect(7, 3, 7, 7, hex(0xe0e0e0)); c.rect(7, 5, 8, 6, hex(0x505050)); },
-  torch: (c) => { c.fill([0, 0, 0, 0]); c.rect(7, 8, 8, 15, hex(0x8a6a3a)); c.rect(7, 8, 7, 15, hex(0xa8824c)); c.rect(8, 9, 8, 15, hex(0x6a4a24)); c.each((x, y) => (y >= 10 && c.hash(x, y) > 0.7 ? shade(c.get(x, y), 0.85) : null)); c.rect(7, 5, 8, 7, hex(0xffd23a)); c.rect(6, 7, 9, 7, hex(0xff9a1a)); c.set(7, 5, hex(0xfff6c0)); c.set(8, 5, hex(0xffe27a)); c.set(6, 7, hex(0xffb84a)); c.set(9, 7, hex(0xd87818)); },
-  lantern: (c) => { c.fill([0, 0, 0, 0]); c.rect(5, 7, 10, 15, hex(0xffd870)); c.rect(6, 8, 9, 14, hex(0xfff0b0)); c.rect(5, 7, 10, 7, hex(0x3a3a44)); c.rect(5, 15, 10, 15, hex(0x3a3a44)); c.rect(5, 7, 5, 15, hex(0x3a3a44)); c.rect(10, 7, 10, 15, hex(0x3a3a44)); c.rect(5, 11, 10, 11, hex(0x3a3a44)); c.rect(7, 4, 8, 6, hex(0x3a3a44)); c.rect(7, 12, 8, 13, hex(0xffffff)); },
-  ladder: (c) => { c.fill([0, 0, 0, 0]); c.rect(1, 0, 2, 15, hex(0x8a6a3a)); c.rect(13, 0, 14, 15, hex(0x8a6a3a)); c.rect(1, 0, 1, 15, hex(0xa48050)); c.rect(13, 0, 13, 15, hex(0xa48050)); for (let y = 1; y < 16; y += 4) { c.rect(1, y, 14, y + 1, hex(0xa07a44)); c.rect(1, y, 14, y, hex(0xb89058)); } },
-  door_top: (c) => { planks(OAK)(c); c.rect(0, 0, 15, 0, shade(OAK, 0.6)); c.rect(0, 0, 0, 15, shade(OAK, 0.6)); c.rect(15, 0, 15, 15, shade(OAK, 0.6)); c.rect(5, 3, 10, 8, shade(OAK, 0.6)); c.rect(6, 4, 9, 7, hex(0xbfe8ff)); c.set(7, 4, hex(0xffffff)); c.set(6, 5, hex(0xe8f8ff)); },
-  door_bottom: (c) => { planks(OAK)(c); c.rect(0, 15, 15, 15, shade(OAK, 0.6)); c.rect(0, 0, 0, 15, shade(OAK, 0.6)); c.rect(15, 0, 15, 15, shade(OAK, 0.6)); c.rect(5, 3, 10, 9, shade(OAK, 0.75)); c.rect(6, 4, 9, 8, shade(OAK, 0.95)); c.rect(12, 2, 13, 3, hex(0xb0b0b0)); c.set(12, 2, hex(0xe0e0e0)); },
-  bed_top: (c) => { c.each((x, y) => (y < 5 ? gray(226 + c.hash(x, y) * 24) : shade(hex(0xb03030), 0.88 + c.hash(x, y) * 0.16))); c.rect(0, 5, 15, 5, hex(0x8a2020)); c.rect(0, 4, 15, 4, gray(200)); c.rect(0, 0, 15, 0, hex(0x5a3a1a)); c.rect(0, 15, 15, 15, hex(0x5a3a1a)); c.rect(0, 0, 0, 15, hex(0x5a3a1a)); c.rect(15, 0, 15, 15, hex(0x5a3a1a)); },
-  bed_side: (c) => { planks(OAK)(c); c.rect(0, 7, 15, 10, hex(0xb03030)); c.rect(0, 7, 15, 7, hex(0xc84848)); c.rect(0, 10, 15, 10, hex(0x8a2020)); },
-  altar_top: (c) => { baseVoidStonePainter(c); c.rect(3, 3, 12, 12, hex(0x2a1e44)); c.each((x, y) => ((x === 7 || x === 8) && y >= 4 && y <= 11 || (y === 7 || y === 8) && x >= 4 && x <= 11 ? hex(0x5fe8e0) : null)); bevel(c, (x, y) => x >= 3 && x <= 12 && y >= 3 && y <= 12, 1.3, 0.7); },
-  altar_side: (c) => { baseVoidStonePainter(c); c.rect(0, 4, 15, 5, hex(0x5fe8e0)); c.rect(0, 4, 15, 4, hex(0x9ff4ee)); c.rect(0, 0, 15, 1, hex(0x3a2a5a)); },
-  barrel_side: (c) => { c.each((x, y) => shade(hex(0x8a6a3a), 0.85 + (x % 3 === 0 ? -0.18 : x % 3 === 1 ? 0.08 : 0) + c.hash(x, y) * 0.1)); c.rect(0, 2, 15, 3, hex(0x4a4a50)); c.rect(0, 2, 15, 2, hex(0x6a6a72)); c.rect(0, 12, 15, 13, hex(0x4a4a50)); c.rect(0, 12, 15, 12, hex(0x6a6a72)); },
-  barrel_top: (c) => { planks(hex(0x8a6a3a))(c); c.each((x, y) => { const d = Math.hypot(x - 7.5, y - 7.5); return d > 6.5 && d < 7.6 ? hex(0x4a4a50) : null; }); },
-  // ---- Spark circuitry. Unpowered parts are a dull verdigris; powered parts light to a hot
-  // cyan-white, so a live wire reads at a glance in a dark corridor.
-  spark_dust: (c) => { c.fill([0, 0, 0, 0]); c.rect(0, 7, 15, 8, hex(0x2a6a66)); c.rect(0, 7, 15, 7, hex(0x3a8a84)); c.rect(7, 0, 8, 15, hex(0x2a6a66)); c.rect(7, 0, 7, 15, hex(0x3a8a84)); c.each((x, y) => (c.hash(x, y) > 0.86 && ((y >= 6 && y <= 9) || (x >= 6 && x <= 9)) ? hex(0x1a4a46) : null)); },
-  spark_dust_on: (c) => { c.fill([0, 0, 0, 0]); c.rect(0, 7, 15, 8, hex(0x5fe8e0)); c.rect(0, 7, 15, 7, hex(0xb0fff8)); c.rect(7, 0, 8, 15, hex(0x5fe8e0)); c.rect(7, 0, 7, 15, hex(0xb0fff8)); c.each((x, y) => (c.hash(x, y) > 0.88 && ((y >= 6 && y <= 9) || (x >= 6 && x <= 9)) ? hex(0xe8fffc) : null)); },
-  spark_torch: (c) => { c.fill([0, 0, 0, 0]); c.rect(7, 8, 8, 15, hex(0x8a6a3a)); c.rect(7, 8, 7, 15, hex(0xa8824c)); c.rect(8, 9, 8, 15, hex(0x6a4a24)); c.rect(7, 5, 8, 7, hex(0x5fe8e0)); c.rect(6, 6, 9, 6, hex(0x9ff4ee)); c.set(7, 5, hex(0xe8fffc)); c.set(8, 6, hex(0xb0fff8)); },
-  spark_torch_off: (c) => { c.fill([0, 0, 0, 0]); c.rect(7, 8, 8, 15, hex(0x6a5230)); c.rect(7, 8, 7, 15, hex(0x84663c)); c.rect(7, 5, 8, 7, hex(0x2a4a48)); c.rect(6, 6, 9, 6, hex(0x35605c)); },
-  spark_lever: (c) => { cobble(false)(c); c.rect(6, 10, 9, 14, hex(0x4a4a52)); c.rect(6, 10, 9, 10, hex(0x6a6a74)); c.rect(9, 4, 10, 10, hex(0x8a6a3a)); c.set(9, 3, hex(0x2a6a66)); c.set(10, 3, hex(0x2a6a66)); },
-  spark_lever_on: (c) => { cobble(false)(c); c.rect(6, 10, 9, 14, hex(0x4a4a52)); c.rect(6, 10, 9, 10, hex(0x6a6a74)); c.rect(5, 4, 6, 10, hex(0x8a6a3a)); c.set(5, 3, hex(0x5fe8e0)); c.set(6, 3, hex(0xb0fff8)); },
-  spark_plate: (c) => { c.fill([0, 0, 0, 0]); c.rect(1, 1, 14, 14, hex(0x6a6a74)); c.rect(1, 1, 14, 1, hex(0x8a8a94)); c.rect(1, 14, 14, 14, hex(0x3a3a42)); c.rect(1, 1, 1, 14, hex(0x8a8a94)); c.rect(14, 1, 14, 14, hex(0x3a3a42)); },
-  spark_plate_on: (c) => { c.fill([0, 0, 0, 0]); c.rect(1, 1, 14, 14, hex(0x5a7a7c)); c.rect(1, 1, 14, 1, hex(0x9ff4ee)); c.rect(1, 14, 14, 14, hex(0x2a4a48)); c.rect(1, 1, 1, 14, hex(0x7fd8d2)); c.rect(14, 1, 14, 14, hex(0x2a4a48)); },
-  shunt_side: (c) => { planks(hex(0x9a7a4a))(c); c.rect(0, 0, 15, 2, hex(0x6a6a74)); c.rect(0, 0, 15, 0, hex(0x8a8a94)); c.rect(0, 13, 15, 15, hex(0x4a4a52)); c.each((x, y) => (c.hash(x, y) > 0.93 ? shade(c.get(x, y), 0.8) : null)); },
-  shunt_face: (c) => { c.each(() => hex(0x8a8a94)); c.rect(2, 2, 13, 13, hex(0x6a6a74)); c.rect(2, 2, 13, 2, hex(0xa0a0aa)); c.rect(2, 13, 13, 13, hex(0x3a3a42)); c.rect(6, 6, 9, 9, hex(0x2a6a66)); },
-  shunt_head: (c) => { c.each(() => hex(0xa8824c)); c.rect(0, 0, 15, 1, hex(0xc8a06a)); c.rect(0, 14, 15, 15, hex(0x7a5a30)); c.rect(5, 5, 10, 10, hex(0x8a6a3a)); bevel(c, (x, y) => x >= 5 && x <= 10 && y >= 5 && y <= 10, 1.2, 0.75); },
-  // ---- Brewing Hearth: a squat stone basin with a cyan steep glowing in the bowl.
-  hearth_top: (c) => { baseStoneBricksPainter(c); c.each((x, y) => { const d = Math.hypot(x - 7.5, y - 7.5); return d < 5 ? hex(0x2a4a48) : d < 6 ? hex(0x4a4a52) : null; }); c.each((x, y) => { const d = Math.hypot(x - 7.5, y - 7.5); return d < 3.4 ? shade(hex(0x5fe8e0), 0.8 + c.hash(x, y) * 0.5) : null; }); c.set(6, 6, hex(0xe8fffc)); bevel(c, (x, y) => Math.hypot(x - 7.5, y - 7.5) < 6, 1.25, 0.72); },
-  hearth_side: (c) => { baseStoneBricksPainter(c); c.rect(3, 5, 12, 11, hex(0x4a4a52)); c.rect(3, 5, 12, 5, hex(0x6a6a74)); c.rect(4, 6, 11, 10, hex(0x2a4a48)); c.rect(5, 8, 10, 9, hex(0x5fe8e0)); c.rect(5, 8, 10, 8, hex(0x9ff4ee)); },
-  // ---- Trackway: two iron rails on dark sleepers. The curve tile bends the rails through the
-  // tile so a corner reads as a corner, and the slope tile adds a shadow gradient up the ramp.
-  track_straight: (c) => {
-    c.fill([0, 0, 0, 0]);
-    for (let y = 1; y < 16; y += 5) c.rect(1, y, 14, y + 1, hex(0x5a4630));       // sleepers
-    for (let y = 1; y < 16; y += 5) c.rect(1, y, 14, y, hex(0x74593c));
-    c.rect(3, 0, 4, 15, hex(0xb8bcc4)); c.rect(3, 0, 3, 15, hex(0xe0e4ec));       // left rail
-    c.rect(11, 0, 12, 15, hex(0xb8bcc4)); c.rect(11, 0, 11, 15, hex(0xe0e4ec));   // right rail
-  },
-  track_curve: (c) => {
-    c.fill([0, 0, 0, 0]);
-    // sleepers fanned around the corner
-    for (let i = 0; i < 4; i++) { const o = 1 + i * 4; c.rect(o, o, o + 3, o + 1, hex(0x5a4630)); }
-    // two quarter-arcs of rail
-    c.each((x, y) => { const d = Math.hypot(x - 15.5, y - 15.5); return d > 10.5 && d < 12.0 ? hex(0xb8bcc4) : null; });
-    c.each((x, y) => { const d = Math.hypot(x - 15.5, y - 15.5); return d > 3.0 && d < 4.5 ? hex(0xb8bcc4) : null; });
-    c.each((x, y) => { const d = Math.hypot(x - 15.5, y - 15.5); return d > 10.5 && d < 11.2 ? hex(0xe0e4ec) : null; });
-  },
-  track_slope: (c) => {
-    c.fill([0, 0, 0, 0]);
-    for (let y = 1; y < 16; y += 5) c.rect(1, y, 14, y + 1, hex(0x5a4630));
-    for (let y = 1; y < 16; y += 5) c.rect(1, y, 14, y, hex(0x74593c));
-    c.rect(3, 0, 4, 15, hex(0xb8bcc4)); c.rect(11, 0, 12, 15, hex(0xb8bcc4));
-    // a gradient so the ramp reads as climbing even from directly above
-    c.each((x, y) => shade(c.get(x, y), 0.72 + (15 - y) / 15 * 0.45));
-  },
-  // ---- Mending Stone: a stone block with an iron face plate and a worn hammer mark.
-  mending_top: (c) => {
-    baseStoneBricksPainter(c);
-    c.rect(2, 2, 13, 13, hex(0x6a6a74)); c.rect(2, 2, 13, 2, hex(0x9a9aa6)); c.rect(2, 13, 13, 13, hex(0x3a3a42));
-    c.rect(5, 5, 10, 10, hex(0x55555e));
-    c.each((x, y) => (c.hash(x, y) > 0.9 && x > 4 && x < 11 && y > 4 && y < 11 ? hex(0x84848e) : null));
-    bevel(c, (x, y) => x >= 2 && x <= 13 && y >= 2 && y <= 13, 1.25, 0.72);
-  },
-  mending_side: (c) => {
-    baseStoneBricksPainter(c);
-    c.rect(0, 3, 15, 6, hex(0x6a6a74)); c.rect(0, 3, 15, 3, hex(0x9a9aa6)); c.rect(0, 6, 15, 6, hex(0x3a3a42));
-    c.rect(4, 8, 11, 12, hex(0x55555e)); c.rect(4, 8, 11, 8, hex(0x7c7c88));
-  },
-  tall_grass: tallGrass,
-  fern: (c) => { c.fill([0, 0, 0, 0]); for (let i = 0; i < 4; i++) { const dir = i % 2 ? 1 : -1; for (let s = 0; s < 8; s++) { const x = 7 + dir * s, y = 14 - i * 2 - Math.floor(s * 0.7); c.set(x, y, gray(130 + c.rnd() * 70, TINT_A)); if (s % 2) c.set(x, y - 1, gray(170, TINT_A)); } } c.rect(7, 4, 8, 15, gray(120, TINT_A)); c.rect(7, 4, 7, 15, gray(150, TINT_A)); },
-  flower_red: flower(hex(0xd83030), hex(0x2a2a2a)), flower_yellow: flower(hex(0xf2d843), hex(0xc88a20)), flower_blue: flower(hex(0x4a70e0), hex(0xf0e060)),
-  mushroom_brown: mushroom(hex(0x8a6a4a), false), mushroom_red: mushroom(hex(0xd03030), true),
-  dead_bush: (c) => { cross((x, y, cc) => (x >= 7 && x <= 8 && y >= 8 ? hex(0x7a5a2a) : (Math.abs(x - 7.5) < (14 - y) * 0.9 && y > 2 && y < 12 && cc.hash(x, y) > 0.72 ? hex(0x8a6a3a) : null)))(c); spriteShade(c); },
-  cactus_side: (c) => c.each((x, y) => (x === 0 || x === 15 ? [0, 0, 0, 0] : shade(hex(0x5f9e3a), (x % 4 === 2 ? 0.78 : x % 4 === 3 ? 1.08 : 1) + (c.hash(x, y) > 0.92 ? 0.3 : 0) + c.hash(x, y) * 0.06))),
-  cactus_top: (c) => c.each((x, y) => (x === 0 || x === 15 || y === 0 || y === 15 ? hex(0x4a7a2a) : shade(hex(0x6fae4a), 0.9 + c.hash(x, y) * 0.15))),
-  reeds: (c) => { cross((x, y, cc) => (x >= 6 && x <= 9 ? shade(hex(0x9ac86a), (y % 5 === 0 ? 0.75 : 1) + cc.hash(x, y) * 0.1) : null))(c); spriteShade(c); },
-  wheat_0: crop(0, 3, hex(0x6fbf4a)), wheat_1: crop(1, 3, hex(0x7fc04a)), wheat_2: crop(2, 3, hex(0xa8b848)), wheat_3: crop(3, 3, hex(0xc8a840), hex(0xe8c860)),
-  carrot_0: crop(0, 2, hex(0x4faa3a)), carrot_1: crop(1, 2, hex(0x4faa3a)), carrot_2: (c) => { crop(2, 2, hex(0x3f9a30))(c); for (let x = 2; x < 15; x += 4) { c.rect(x, 14, x + 1, 15, hex(0xf08030)); c.set(x, 14, hex(0xffa050)); } },
-  potato_0: crop(0, 2, hex(0x5fa04a)), potato_1: crop(1, 2, hex(0x5fa04a)), potato_2: (c) => { crop(2, 2, hex(0x4f9040))(c); for (let x = 3; x < 15; x += 5) { c.rect(x, 13, x + 1, 14, hex(0xd8b060)); c.set(x, 13, hex(0xe8c880)); } },
-  pumpkin_side: (c) => { c.each((x, y) => shade(hex(0xd67a1a), (x % 5 === 0 ? 0.72 : x % 5 === 1 ? 1.1 : 1) + c.hash(x, y) * 0.08)); c.rect(0, 0, 15, 0, hex(0xa85a10)); c.rect(0, 15, 15, 15, hex(0xa85a10)); },
-  pumpkin_top: (c) => c.each((x, y) => (Math.abs(x - 7.5) < 1.5 && Math.abs(y - 7.5) < 1.5 ? hex(0x5a8a2a) : shade(hex(0xd67a1a), (Math.hypot(x - 7.5, y - 7.5) > 7 ? 0.78 : 1) + c.hash(x, y) * 0.08))),
-  melon_side: (c) => c.each((x, y) => shade(hex(0x6fae4a), (c.vn(x, y, 3) > 0.5 ? 0.66 : 1.06) + c.hash(x, y) * 0.08)),
-  melon_top: (c) => c.each((x, y) => shade(hex(0x6fae4a), (c.vn(y, x, 3) > 0.5 ? 0.66 : 1.06) + c.hash(x, y) * 0.08)),
-  crack_0: cracks(0), crack_1: cracks(1), crack_2: cracks(2), crack_3: cracks(3), crack_4: cracks(4), crack_5: cracks(5), crack_6: cracks(6), crack_7: cracks(7), crack_8: cracks(8), crack_9: cracks(9),
   white: (c) => c.fill([255, 255, 255, 255]),
-  sun: (c) => c.each((x, y) => { const d = Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5)); return d > 6 ? [0, 0, 0, 0] : d > 4.5 ? hex(0xffe89a, 230) : hex(0xfff6d0); }),
-  moon: (c) => c.each((x, y) => { const d = Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5)); if (d > 5) return [0, 0, 0, 0]; const cr = c.vn(x, y, 3) > 0.62; return cr ? hex(0xa8b0c0) : hex(0xdde4f0); }),
-  portal: (c) => c.each((x, y) => mix(hex(0x5a1a9a, 200), hex(0xc06aff, 200), c.vn(x, y, 4))),
 };
 
-// The 16-colour families are generated rather than written out 48 times. `PAINTERS` is declared
-// with `Object.assign` here so the table stays a single const and TypeScript keeps the TileName
-// key type.
-Object.assign(PAINTERS as Record<TileName, Painter>, Object.fromEntries([
-  ...Object.entries(DYE_RGB).map(([k, rgb]) => ['wool_' + k, (c: PaintCtx) => woolWeave(c, hex(rgb))]),
-  ...Object.entries(DYE_RGB).map(([k, rgb]) => ['stained_glass_' + k, (c: PaintCtx) => stainedGlass(c, hex(rgb))]),
-  ...Object.entries(DYE_RGB).map(([k, rgb]) => ['carpet_' + k, (c: PaintCtx) => carpetWeave(c, hex(rgb))]),
-]));
+
 
 export class TextureAtlas {
   readonly width = ATLAS_COLS * TILE_PX;
@@ -698,27 +580,44 @@ export class TextureAtlas {
   readonly data: Uint8Array;
   readonly tiles: Uint8ClampedArray[] = [];
   readonly avg: Float32Array;
-  readonly texture: THREE.DataTexture;
+  texture: THREE.DataTexture;
+  /** texels per tile in the current GPU texture (TILE_PX divided by the mip/resolution downscale) */
+  effTilePx = TILE_PX;
+  private mipLevels = 4;
+  private texDivisor = 1;
+  private anisoReq = 4;
 
   constructor() {
     this.data = new Uint8Array(this.width * this.height * 4);
     this.avg = new Float32Array(TILE_NAMES.length * 3);
     TILE_NAMES.forEach((name, t) => {
-      const tile = new Uint8ClampedArray(N * N * 4);
+      const tile = new Uint8ClampedArray(PX * PX * 4);
       // Order matters. The new procedural painters carry the whole art system now: hard structure
       // (plank seams, stone cells, brick courses) with continuous surface tone, at TILE_PX
       // resolution. The older hand-drawn 16px maps still cover the furniture and sprites the
       // painters do not, and mcPaint() is the fallback for those.
       if (!paintTile(name, tile, 1000 + t * 7919)) {
-        const ctx = makeCtx(tile, 1000 + t * 7919);
+        // Fallback painters work in their authored 16x16 space; upscale the result 2x nearest
+        // into the physical tile so features land where they were drawn (this was the quarter-
+        // tile door/chest/furnace bug: 16-based rects in a 32px buffer).
+        const small = new Uint8ClampedArray(N * N * 4);
+        const ctx = makeCtx(small, 1000 + t * 7919);
         if (!mcPaint(name, ctx)) (PAINTERS[name] || PAINTERS.white)(ctx);
+        const k = PX / N;
+        for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+          const si = (y * N + x) * 4;
+          for (let dy = 0; dy < k; dy++) for (let dx = 0; dx < k; dx++) {
+            const di = ((y * k + dy) * PX + (x * k + dx)) * 4;
+            tile[di] = small[si]; tile[di + 1] = small[si + 1]; tile[di + 2] = small[si + 2]; tile[di + 3] = small[si + 3];
+          }
+        }
       }
       this.tiles[t] = tile;
       const col = t % ATLAS_COLS, row = Math.floor(t / ATLAS_COLS);
       let r = 0, g = 0, b = 0, n = 0;
-      for (let py = 0; py < N; py++) for (let px = 0; px < N; px++) {
-        const si = (py * N + px) * 4;
-        const ax = col * N + px, ay = row * N + (N - 1 - py);
+      for (let py = 0; py < PX; py++) for (let px = 0; px < PX; px++) {
+        const si = (py * PX + px) * 4;
+        const ax = col * PX + px, ay = row * PX + (PX - 1 - py);
         const di = (ay * this.width + ax) * 4;
         this.data[di] = tile[si]; this.data[di + 1] = tile[si + 1]; this.data[di + 2] = tile[si + 2]; this.data[di + 3] = tile[si + 3];
         if (tile[si + 3] > 0) { r += tile[si]; g += tile[si + 1]; b += tile[si + 2]; n++; }
@@ -738,10 +637,12 @@ export class TextureAtlas {
     // the colour is carried through unchanged: hue and saturation are untouched, so nothing shifts
     // colour, and every tile converges on the reference's spread.
     //
-    // 0.72 is the measured ratio (0.042/0.071 for stone, 0.046/0.106 for grass averages to ~0.7).
+    // 0.92 is deliberately near-unity: this normalisation was first tuned against a flat
+    // reference set (stone std 0.042) and produced washed-out tiles; vanilla stone measures
+    // 0.103, so the painters now carry their own contrast and this only tames the outliers.
     // Tiles that are already flatter than the reference are lifted by the same factor, which keeps
     // the relationship between surfaces intact instead of over-flattening the quiet ones.
-    const CONTRAST = 0.72;
+    const CONTRAST = 0.92;
     for (const tile of this.tiles) {
       let sum = 0, n = 0;
       for (let i = 0; i < tile.length; i += 4) {
@@ -767,35 +668,99 @@ export class TextureAtlas {
     TILE_NAMES.forEach((_name, t) => {
       const tile = this.tiles[t];
       const col = t % ATLAS_COLS, row = Math.floor(t / ATLAS_COLS);
-      for (let py = 0; py < N; py++) for (let px = 0; px < N; px++) {
-        const si = (py * N + px) * 4;
-        const di = ((row * N + (N - 1 - py)) * this.width + col * N + px) * 4;
+      for (let py = 0; py < PX; py++) for (let px = 0; px < PX; px++) {
+        const si = (py * PX + px) * 4;
+        const di = ((row * PX + (PX - 1 - py)) * this.width + col * PX + px) * 4;
         this.data[di] = tile[si]; this.data[di + 1] = tile[si + 1]; this.data[di + 2] = tile[si + 2]; this.data[di + 3] = tile[si + 3];
       }
     });
-    this.texture = new THREE.DataTexture(this.data, this.width, this.height, THREE.RGBAFormat);
-    // Magnification stays NEAREST: blocks are pixel art and must stay crisp up close. That is the
-    // one place nearest filtering is right, and it is what Jappa means when he says the tiles
-    // should read flat and crisp rather than blurred.
-    this.texture.magFilter = THREE.NearestFilter;
-    // Minification is the opposite case. With NEAREST and no mipmaps, a block 200 metres away is
-    // sampled through a 512px atlas that has no smaller levels, so the per-texel noise in stone and
-    // gravel aliases into crawling shimmer across every distant surface -- the single biggest
-    // "this looks cheap" tell in a wide shot, and the thing that makes a far hillside boil when the
-    // camera moves. Mipmaps fix it by averaging the texels the pixel actually covers.
-    //
-    // NEAREST_MIPMAP_LINEAR keeps the crisp block look at close range and blends between levels
-    // further out, which is the usual compromise for pixel-art in perspective. Mipmaps cannot be
-    // generated on a DataTexture by three.js automatically, so they are built below.
-    this.texture.minFilter = THREE.NearestMipmapLinearFilter;
-    this.texture.generateMipmaps = true;
-    // Anisotropic filtering: without it, mip selection is wrong on any surface seen at a grazing
-    // angle -- which is most of a ground plane. 4x is the point of diminishing returns and is
-    // within every listed device's capability.
-    this.texture.anisotropy = 4;
-    this.texture.colorSpace = THREE.SRGBColorSpace;
-    this.texture.flipY = false;
+    this.texture = this.buildTexture();
+  }
+
+  /**
+   * Build the GPU texture from the master tile data. Like the reference engine, Mipmap Levels below 4
+   * downscales the whole atlas image (level L starts from a 2^(4-L) smaller base, then a full mip
+   * chain is generated from it); Texture Resolution downscales further (64/32/16 px tiles). Level 0
+   * ships no mipmaps at all, which is the authentic distant shimmer players ask for.
+   */
+  private texturePixels(): { data: Uint8Array; width: number; height: number } {
+    const div = this.texDivisor * (this.mipLevels > 0 ? Math.pow(2, 4 - this.mipLevels) : 1);
+    const width = Math.max(1, Math.round(this.width / div)), height = Math.max(1, Math.round(this.height / div));
+    this.effTilePx = TILE_PX / div;
+    if (div === 1) return { data: this.data, width, height };
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      let r = 0, g = 0, b = 0, a = 0;
+      const x0 = x * div, y0 = y * div;
+      for (let dy = 0; dy < div; dy++) for (let dx = 0; dx < div; dx++) {
+        const si = ((y0 + dy) * this.width + x0 + dx) * 4;
+        r += this.data[si]; g += this.data[si + 1]; b += this.data[si + 2]; a += this.data[si + 3];
+      }
+      const di = (y * width + x) * 4, n = div * div;
+      data[di] = r / n; data[di + 1] = g / n; data[di + 2] = b / n; data[di + 3] = a / n;
+    }
+    return { data, width, height };
+  }
+
+  private buildTexture(): THREE.DataTexture {
+    const pixels = this.texturePixels();
+    const tex = new THREE.DataTexture(pixels.data, pixels.width, pixels.height, THREE.RGBAFormat);
+    // Magnification stays NEAREST: blocks are pixel art and must stay crisp up close.
+    tex.magFilter = THREE.NearestFilter;
+    if (this.mipLevels > 0) {
+      // Mipmaps fix distant aliasing (the "boiling hillside" tell); NEAREST_MIPMAP_LINEAR keeps the
+      // crisp block look at close range and blends between levels further out.
+      tex.minFilter = THREE.NearestMipmapLinearFilter;
+      tex.generateMipmaps = true;
+    } else {
+      tex.minFilter = THREE.NearestFilter;
+      tex.generateMipmaps = false;
+    }
+    // Anisotropic filtering fixes mip selection on grazing-angle surfaces (most ground planes).
+    tex.anisotropy = this.anisoReq;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.flipY = false;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  /** Refresh pixels in-place so existing material uniforms keep pointing at the live texture. */
+  private syncTexturePixels(): void {
+    const pixels = this.texturePixels();
+    this.texture.image = { data: pixels.data, width: pixels.width, height: pixels.height };
     this.texture.needsUpdate = true;
+  }
+
+  private rebuildTexture(): void {
+    const old = this.texture;
+    this.texture = this.buildTexture();
+    old?.dispose();
+  }
+
+  /** Mipmap Levels 0..4. Returns true when the texture was rebuilt (materials must rebind it). */
+  setMipmapLevels(n: number): boolean {
+    const v = Math.max(0, Math.min(4, n | 0));
+    if (v === this.mipLevels) return false;
+    this.mipLevels = v;
+    this.rebuildTexture();
+    return true;
+  }
+
+  /** Texture Resolution: tile texels 64 -> 32 -> 16. Returns true when rebuilt. */
+  setTextureResolution(r: 'high' | 'medium' | 'low'): boolean {
+    const d = r === 'low' ? 4 : r === 'medium' ? 2 : 1;
+    if (d === this.texDivisor) return false;
+    this.texDivisor = d;
+    this.rebuildTexture();
+    return true;
+  }
+
+  /** Anisotropic filtering request (Game clamps it to the device maximum before calling). */
+  setAnisotropy(n: number): void {
+    const v = Math.max(1, Math.min(16, n | 0));
+    if (v === this.anisoReq && this.texture?.anisotropy === v) return;
+    this.anisoReq = v;
+    if (this.texture) { this.texture.anisotropy = v; this.texture.needsUpdate = true; }
   }
 
   /** Draw a tile onto a 2D canvas context with an optional tint for tinted pixels. */
@@ -806,8 +771,8 @@ export class TextureAtlas {
    */
   drawTile(ctx: CanvasRenderingContext2D, t: number, x: number, y: number, size: number, tint?: [number, number, number], shadeF = 1, keepAlpha = false): void {
     const tile = this.tiles[t];
-    const img = ctx.createImageData(N, N);
-    for (let i = 0; i < N * N; i++) {
+    const img = ctx.createImageData(PX, PX);
+    for (let i = 0; i < PX * PX; i++) {
       let r = tile[i * 4], g = tile[i * 4 + 1], b = tile[i * 4 + 2];
       const a = tile[i * 4 + 3];
       if (a === 0) continue;
@@ -815,7 +780,7 @@ export class TextureAtlas {
       img.data[i * 4] = r * shadeF; img.data[i * 4 + 1] = g * shadeF; img.data[i * 4 + 2] = b * shadeF; img.data[i * 4 + 3] = keepAlpha ? a : 255;
     }
     const tmp = document.createElement('canvas');
-    tmp.width = N; tmp.height = N;
+    tmp.width = PX; tmp.height = PX;
     tmp.getContext('2d')!.putImageData(img, 0, 0);
     ctx.imageSmoothingEnabled = false;
     ctx.drawImage(tmp, x, y, size, size);
@@ -834,14 +799,14 @@ export class TextureAtlas {
       if (t < 0 || t >= this.tiles.length) continue;
       if (!this.originals.has(t)) this.originals.set(t, new Uint8ClampedArray(this.tiles[t]));
       const ctx2d = cv.getContext('2d')!;
-      const src = ctx2d.getImageData(0, 0, N, N).data;
+      const src = ctx2d.getImageData(0, 0, PX, PX).data;
       const tile = this.tiles[t];
       tile.set(src);
       const col = t % ATLAS_COLS, row = Math.floor(t / ATLAS_COLS);
       let r = 0, g = 0, b = 0, cnt = 0;
-      for (let py = 0; py < N; py++) for (let px = 0; px < N; px++) {
-        const si = (py * N + px) * 4;
-        const ax = col * N + px, ay = row * N + (N - 1 - py);
+      for (let py = 0; py < PX; py++) for (let px = 0; px < PX; px++) {
+        const si = (py * PX + px) * 4;
+        const ax = col * PX + px, ay = row * PX + (PX - 1 - py);
         const di = (ay * this.width + ax) * 4;
         this.data[di] = tile[si]; this.data[di + 1] = tile[si + 1]; this.data[di + 2] = tile[si + 2]; this.data[di + 3] = tile[si + 3];
         if (tile[si + 3] > 0) { r += tile[si]; g += tile[si + 1]; b += tile[si + 2]; cnt++; }
@@ -849,22 +814,20 @@ export class TextureAtlas {
       this.avg[t * 3] = cnt ? r / cnt / 255 : 0; this.avg[t * 3 + 1] = cnt ? g / cnt / 255 : 0; this.avg[t * 3 + 2] = cnt ? b / cnt / 255 : 0;
       n++;
     }
-    this.texture.needsUpdate = true;
+    this.syncTexturePixels();
     return n;
   }
 
   /** Restore every overridden tile to FABLE's built-in painted art. */
   resetTiles(): void {
     if (!this.originals.size) return;
-    const map = new Map<number, HTMLCanvasElement>();
-    this.applyTileOverrides(map); // no-op pass, just to keep texture flag symmetric
     for (const [t, original] of this.originals) {
       this.tiles[t].set(original);
       const col = t % ATLAS_COLS, row = Math.floor(t / ATLAS_COLS);
       let r = 0, g = 0, b = 0, cnt = 0;
-      for (let py = 0; py < N; py++) for (let px = 0; px < N; px++) {
-        const si = (py * N + px) * 4;
-        const ax = col * N + px, ay = row * N + (N - 1 - py);
+      for (let py = 0; py < PX; py++) for (let px = 0; px < PX; px++) {
+        const si = (py * PX + px) * 4;
+        const ax = col * PX + px, ay = row * PX + (PX - 1 - py);
         const di = (ay * this.width + ax) * 4;
         this.data[di] = original[si]; this.data[di + 1] = original[si + 1]; this.data[di + 2] = original[si + 2]; this.data[di + 3] = original[si + 3];
         if (original[si + 3] > 0) { r += original[si]; g += original[si + 1]; b += original[si + 2]; cnt++; }
@@ -872,7 +835,7 @@ export class TextureAtlas {
       this.avg[t * 3] = cnt ? r / cnt / 255 : 0; this.avg[t * 3 + 1] = cnt ? g / cnt / 255 : 0; this.avg[t * 3 + 2] = cnt ? b / cnt / 255 : 0;
     }
     this.originals.clear();
-    this.texture.needsUpdate = true;
+    this.syncTexturePixels();
   }
 
   tileColor(t: number): [number, number, number] {

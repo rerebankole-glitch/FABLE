@@ -3,12 +3,12 @@ import { DIMENSIONS } from '../game/world/Dimensions';
 import { Btn, TextInput, Cycle, Toggle, Confirm } from './components';
 import { store, useStore } from './store';
 import { SaveManager, type WorldSummary } from '../game/save/SaveManager';
-import { t, LANGUAGES, settings } from '../game/core/Settings';
+import { t, settings } from '../game/core/Settings';
 import { MARKET_LANGUAGES, MARKET_LANGUAGE_CODES, mt } from './market-i18n';
 import type { Difficulty, GameMode, WorldType } from '../game/core/types';
 import { createWorld, joinServer, loadWorld } from './session';
 import { Logo } from './Logo';
-import { GAME_TITLE, GAME_VERSION, GAME_TAGLINE } from '../game/core/brand';
+import { GAME_TITLE, GAME_VERSION } from '../game/core/brand';
 import { fullscreenSupported, isFullscreen, onFullscreenChange, toggleFullscreen } from './fullscreen';
 
 export const GAME_NAME = GAME_TITLE;
@@ -20,9 +20,13 @@ export const VERSION = `${GAME_TITLE} ${GAME_VERSION}`;
 // menu would throw during render and replace the UI with the error boundary.
 const LAST_SERVER_KEY = 'fable.lastServer';
 function readLastServer(): string {
+  // The canonical copy lives in Settings (Multiplayer Settings shows/edits it); the legacy
+  // localStorage key is only a fallback for profiles saved before the field existed.
+  if (settings.value.lastServer) return settings.value.lastServer;
   try { return localStorage.getItem(LAST_SERVER_KEY) ?? ''; } catch { return ''; }
 }
 function writeLastServer(value: string): void {
+  try { settings.set('lastServer', value); } catch { /* settings store guards its own storage */ }
   try { localStorage.setItem(LAST_SERVER_KEY, value); } catch { /* the address just is not remembered */ }
 }
 
@@ -36,16 +40,10 @@ export function MainMenu() {
       <div className="menu-center main-menu">
         <div className="logo-wrap">
           <Logo text="FABLE" className="logo" animated />
-          <div className="logo-sub">{GAME_TAGLINE}</div>
           <span className="splash">{splash}</span>
         </div>
         {error && <div className="menu-error" onClick={() => store.set({ error: null })}>{error}</div>}
         <div className="menu-list">
-          <Btn onClick={() => store.goto('singleplayer')}>{t('singleplayer')}</Btn>
-          <Btn onClick={() => store.goto('multiplayer')}>{t('multiplayer')}</Btn>
-          <Btn onClick={() => store.goto('marketplace')}>{mt('marketplace')}</Btn>
-          <Btn onClick={() => store.goto('credits')}>{t('credits')}</Btn>
-          <div className="menu-gap" />
           <div className="menu-row">
             <Btn className="mc-btn-icon" onClick={() => store.goto('language')} aria-label={t('language')} title={t('language')}>
               <GlobeIcon />
@@ -59,12 +57,12 @@ export function MainMenu() {
             )}
           </div>
         </div>
-        <div className="menu-footer">
-          <span>{VERSION}</span>
-          {/* The one-file download lives in Options -> Interface now; the title footer keeps the
-              version on the left and the build note on the right, as vanilla does. */}
-          <span>{fullscreenSupported() ? 'F11 fullscreen. Runs entirely in your browser.' : 'Runs entirely in your browser.'}</span>
-        </div>
+        <nav className="main-menu-actions" aria-label="Primary menu">
+          <Btn onClick={() => store.goto('singleplayer')}>{t('singleplayer')}</Btn>
+          <Btn onClick={() => store.goto('multiplayer')}>{t('multiplayer')}</Btn>
+          <Btn onClick={() => store.goto('marketplace')}>{mt('marketplace')}</Btn>
+        </nav>
+        <div className="menu-footer"><span>{VERSION}</span></div>
       </div>
     </div>
   );
@@ -295,9 +293,12 @@ function useForce(_initial: number): [number, () => void] {
 
 export function LanguageScreen() {
   const [, force] = useForce(0);
+  const [search, setSearch] = useState('');
   const cur = settings.value.language;
-  const full = Object.keys(LANGUAGES);
-  const extra = MARKET_LANGUAGE_CODES.filter((c) => !full.includes(c));
+  const visible = MARKET_LANGUAGE_CODES.filter((code) => {
+    const language = MARKET_LANGUAGES[code];
+    return `${language.native} ${language.name} ${code}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase());
+  });
   const pick = (code: string) => {
     settings.set('language', code);
     force();
@@ -305,27 +306,49 @@ export function LanguageScreen() {
   return (
     <div className="menu-screen dirt-bg">
       <div className="menu-header">{t('language')}</div>
-      <div className="menu-center menu-scroll">
-        <div className="lang-list">
-          {full.map((code) => (
-            <Btn key={code} className={code === cur ? 'mc-btn-active' : undefined} onClick={() => pick(code)}>{MARKET_LANGUAGES[code]?.native ?? LANGUAGES[code].name}</Btn>
-          ))}
+      <div className="menu-center menu-scroll language-screen-scroll">
+        <TextInput value={search} onChange={setSearch} placeholder="Search language or code" clearable />
+        <div className="lang-picker-grid">
+          {visible.map((code) => {
+            const language = MARKET_LANGUAGES[code];
+            return (
+              <Btn key={code} className={code === cur ? 'mc-btn-active' : undefined} title={`${language.name} · ${code}`} onClick={() => pick(code)}>
+                <span className="lang-native">{language.native}</span><span className="lang-tag">{code}</span>
+              </Btn>
+            );
+          })}
+          {!visible.length && <div className="menu-text small muted">No matching languages.</div>}
         </div>
-        <p className="menu-text small muted lang-note">
-          More interface languages — the store, cosmetics and options labels are translated; the world menus fall back to
-          English until a full dictionary lands.
-        </p>
-        <div className="lang-list lang-list-extra">
-          {extra.map((code) => (
-            <Btn key={code} className={code === cur ? 'mc-btn-active' : undefined} onClick={() => pick(code)}>
-              <span className="lang-native">{MARKET_LANGUAGES[code].native}</span>
-              <span className="lang-tag">UI</span>
-            </Btn>
-          ))}
-        </div>
+        <p className="menu-text small muted lang-note">Marketplace text is translated for all listed languages. Untranslated game text falls back to English.</p>
       </div>
       <div className="menu-bottom">
         <div className="menu-row"><Btn onClick={() => store.back()}>{t('done')}</Btn></div>
+      </div>
+    </div>
+  );
+}
+
+export function CreditsContent() {
+  return (
+    <div className="credits-scroll" role="region" aria-label={t('credits')}>
+      <div className="credits-roll">
+        <h2>{GAME_NAME}</h2>
+        <p className="credits-creator">Created by <strong>rere</strong></p>
+        <p>A voxel adventure for the browser.</p>
+        <p className="muted">An original open-source voxel game. Textures, sounds, fonts, and models are made for FABLE.</p>
+        <h3>Engine</h3>
+        <p>TypeScript · three.js · React · Vite</p>
+        <p>Procedural terrain, structures, items, textures, and sound.</p>
+        <h3>World</h3>
+        <p>Rivers, biomes, caves, ores, villages, temples, shipwrecks, and dungeons.</p>
+        <p>{DIMENSIONS.overworld.name} above; {DIMENSIONS.void.name} beyond the portal. Beware the Wyrm.</p>
+        <h3>Controls</h3>
+        <p>WASD move · Space jump · Ctrl sprint · Shift sneak · E inventory · Q drop · T chat · Esc pause</p>
+        <p>Double-tap Space to fly in Creative.</p>
+        <h3>Typeface</h3>
+        <p>Fable Pixel is an original 8-pixel typeface made for this game (SIL Open Font License 1.1).</p>
+        <h3>Thanks for playing!</h3>
+        <div className="credits-spacer" aria-hidden="true" />
       </div>
     </div>
   );
@@ -335,25 +358,7 @@ export function CreditsScreen() {
   return (
     <div className="menu-screen dirt-bg">
       <div className="menu-header">{t('credits')}</div>
-      <div className="menu-center credits">
-        <div className="credits-scroll">
-          <h2>{GAME_NAME}</h2>
-          <p>A voxel sandbox that runs entirely in your browser.</p>
-          <p className="muted">An original open-source voxel game. Every texture, sound, font and model is generated or drawn for this project.</p>
-          <h3>Engine</h3>
-          <p>TypeScript · three.js · React · Vite</p>
-          <p>Procedural textures, sounds, terrain, structures and items — no external assets.</p>
-          <h3>World</h3>
-          <p>Simplex-noise continents, rivers, 20 biomes, caves, ores, villages, temples, towers, shipwrecks and dungeons.</p>
-          <p>{DIMENSIONS.overworld.name} above, {DIMENSIONS.void.name} beyond the portal. Beware the Wyrm.</p>
-          <h3>Controls</h3>
-          <p>WASD move · Space jump · Ctrl sprint (or double-tap W) · Shift sneak · E inventory · Q drop · T chat · F3 debug · Esc pause</p>
-          <p>Double-tap Space to fly in Creative.</p>
-          <h3>Typeface</h3>
-          <p>Fable Pixel, an original 8-px pixel font made for this game (SIL Open Font License 1.1).</p>
-          <h3>Thanks for playing!</h3>
-        </div>
-      </div>
+      <div className="menu-center credits"><CreditsContent /></div>
       <div className="menu-bottom">
         <div className="menu-row"><Btn onClick={() => store.goto('menu')}>{t('back')}</Btn></div>
       </div>

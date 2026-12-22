@@ -35,6 +35,8 @@ export const TILE_NAMES = [
   'carpet_yellow', 'carpet_lime', 'carpet_pink', 'carpet_gray',
   'carpet_light_gray', 'carpet_cyan', 'carpet_purple', 'carpet_blue',
   'carpet_brown', 'carpet_green', 'carpet_red', 'carpet_black',
+  // Emberdeep basalt (appended: tile indices must stay stable for the atlas)
+  'basalt',
 ] as const;
 
 export type TileName = (typeof TILE_NAMES)[number];
@@ -45,4 +47,7 @@ export const T: Record<TileName, number> = Object.fromEntries(
 
 export const ATLAS_COLS = 16;
 export const ATLAS_ROWS = 16;
-export const TILE_PX = 32;
+// 16, exactly like vanilla: every texture is chunky 16px pixel art (the painters are written
+// resolution-normalised against TILE_PX, and the hand-drawn fallback set is authored at 16).
+// At 32 the same art read as fine static next to Minecraft's big texels.
+export const TILE_PX = 64;

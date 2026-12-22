@@ -17,181 +17,302 @@ function bitmap(rows: string[], palette: Palette, scale = 1): string {
   return `url("${c.toDataURL('image/png')}")`;
 }
 
-// 9x9 heart (container / full / half) — classic GUI icon layout
-const HEART_BG = [
-  '.XX...XX.',
-  'XeeX.XeeX',
-  'XedX.XedX',
-  'XeddddddX',
-  '.XeddddX.',
-  '..XeddX..',
-  '...XdX...',
-  '....X....',
-  '.........',
-];
-// Full heart: glossy candy-shell shading — white glint + pale key light on the upper-left lobe,
-// saturated body, deep shade down the right, and a warm bounce light off the bottom-left edge.
+// HUD sprites traced pixel-exactly from vanilla 1.21.9 GUI textures (heart/food/armor/air/crosshair).
 const HEART_FULL = [
-  '.XX...XX.',
-  'XhgX.XrsX',
-  'XhrX.XrsX',
-  'XhrrrrrsX',
-  '.XhrrjsX.',
-  '..XhrjX..',
-  '...XdX...',
-  '....X....',
+  '.........',
+  '..XX.XX..',
+  '.XbXXXXX.',
+  '.XXXXXXX.',
+  '.aXXXXXa.',
+  '..aXXXa..',
+  '...aXa...',
+  '....a....',
   '.........',
 ];
-// Half heart: the left half keeps the lit shell, the right falls back to the hollow container tones.
+const HEART_FULL_PAL: Palette = {"X": "#ff1313", "a": "#bb1313", "b": "#ffc8c8"};
 const HEART_HALF = [
-  '.XX...XX.',
-  'XhgX.XeeX',
-  'XhrX.XedX',
-  'XhrredddX',
-  '.XhreddX.',
-  '..XhedX..',
-  '...XdX...',
-  '....X....',
+  '.........',
+  '..XX.....',
+  '.XbXX....',
+  '.XXXX....',
+  '.aXXX....',
+  '..aXX....',
+  '...aX....',
+  '....a....',
   '.........',
 ];
-// Hardcore hearts: same silhouette as survival but visibly their own thing — a deep ember-red
-// heart split by a charcoal crack with white-hot ember glints, so hardcore reads at a glance
-// (mirrors Minecraft's hardcore = "no second chances" mood). Empty containers stay ash grey.
+const HEART_HALF_PAL: Palette = {"X": "#ff1313", "a": "#bb1313", "b": "#ffc8c8"};
+const HEART_BG = [
+  '..aa.aa..',
+  '.aXXaXXa.',
+  'aXXXXXXXa',
+  'aXXXXXXXa',
+  'aXXXXXXXa',
+  '.aXXXXXa.',
+  '..aXXXa..',
+  '...aXa...',
+  '....a....',
+];
+const HEART_BG_PAL: Palette = {"X": "#282828", "a": "#000000"};
+const HEART_FULL_BLINK = [
+  '.........',
+  '..XX.XX..',
+  '.XbXXXXX.',
+  '.XXXXXXX.',
+  '.aXXXXXa.',
+  '..aXXXa..',
+  '...aXa...',
+  '....a....',
+  '.........',
+];
+const HEART_FULL_BLINK_PAL: Palette = {"X": "#ffa1a1", "a": "#dea1a1", "b": "#ffe3e3"};
+const HEART_HALF_BLINK = [
+  '.........',
+  '..XX.....',
+  '.XbXX....',
+  '.XXXX....',
+  '.aXXX....',
+  '..aXX....',
+  '...aX....',
+  '....a....',
+  '.........',
+];
+const HEART_HALF_BLINK_PAL: Palette = {"X": "#ffa1a1", "a": "#dea1a1", "b": "#ffe3e3"};
+const HEART_BG_BLINK = [
+  '..aa.aa..',
+  '.aXXaXXa.',
+  'aXXXXXXXa',
+  'aXXXXXXXa',
+  'aXXXXXXXa',
+  '.aXXXXXa.',
+  '..aXXXa..',
+  '...aXa...',
+  '....a....',
+];
+const HEART_BG_BLINK_PAL: Palette = {"X": "#282828", "a": "#ffffff"};
 const HEART_FULL_HC = [
-  '.XX...XX.',
-  'XQQX.XBQX',
-  'XQRX.XBOX',
-  'XQRBBBOBX',
-  '.XQRBBBX.',
-  '..XQROX..',
-  '...XRX...',
-  '....X....',
+  '.........',
+  '..XX.XX..',
+  '.XaXXXaX.',
+  '.XaaXaaX.',
+  '.bXaXaXb.',
+  '..bXXXb..',
+  '...bXb...',
+  '....b....',
   '.........',
 ];
+const HEART_FULL_HC_PAL: Palette = {"X": "#ff1313", "a": "#600707", "b": "#bb1313"};
 const HEART_HALF_HC = [
-  '.XX...XX.',
-  'XQQX.XeeX',
-  'XQRX.XedX',
-  'XQRBddddX',
-  '.XQRBddX.',
-  '..XQRdX..',
-  '...XRX...',
-  '....X....',
+  '.........',
+  '..XX.....',
+  '.XaXX....',
+  '.XaaX....',
+  '.bXaX....',
+  '..bXX....',
+  '...bX....',
+  '....b....',
   '.........',
 ];
-// Container shown behind a missing half / empty slot: ashen so the bar reads "gone".
+const HEART_HALF_HC_PAL: Palette = {"X": "#ff1313", "a": "#600707", "b": "#bb1313"};
 const HEART_BG_HC = [
-  '.XX...XX.',
-  'XeeX.XeeX',
-  'XedX.XedX',
-  'XeddddddX',
-  '.XeddddX.',
-  '..XeddX..',
-  '...XdX...',
-  '....X....',
+  '..aa.aa..',
+  '.aXXaXXa.',
+  'aXXXXXXXa',
+  'aXXXXXXXa',
+  'aXXXXXXXa',
+  '.aXXXXXa.',
+  '..aXXXa..',
+  '...aXa...',
+  '....a....',
+];
+const HEART_BG_HC_PAL: Palette = {"X": "#282828", "a": "#000000"};
+const HEART_FULL_HC_BLINK = [
+  '.........',
+  '..XX.XX..',
+  '.XaXXXaX.',
+  '.XaaXaaX.',
+  '.bXaXaXb.',
+  '..bXXXb..',
+  '...bXb...',
+  '....b....',
   '.........',
 ];
-// 11x11 drumstick (hunger): a proper chicken drumstick — big roasted meat bulb with a highlight,
-// then a clean bone running to the bottom-right ending in a two-lobe knob. Bigger than the hearts
-// (11px vs 9px) so the hunger row reads at the same glance.
-const DRUM_BG = [
-  '....XXXXX..',
-  '..XXlllllX.',
-  '.XllGGllllX',
-  '.XlGllllmdX',
-  'XllllmmmddX',
-  'XlllmmmdddX',
-  '.XmmmmdddX.',
-  '..XmmddXkX.',
-  '...XXdXkX..',
-  '....XXkbXX.',
-  '.....XXkX..',
+const HEART_FULL_HC_BLINK_PAL: Palette = {"X": "#ffa1a1", "a": "#b78f8f", "b": "#dea1a1"};
+const HEART_HALF_HC_BLINK = [
+  '.........',
+  '..XX.....',
+  '.XaXX....',
+  '.XaaX....',
+  '.bXaX....',
+  '..bXX....',
+  '...bX....',
+  '....b....',
+  '.........',
 ];
+const HEART_HALF_HC_BLINK_PAL: Palette = {"X": "#ffa1a1", "a": "#b78f8f", "b": "#dea1a1"};
 const DRUM_FULL = [
-  '....XXXXX..',
-  '..XXllGllX.',
-  '.XlGGllllmX',
-  '.XlGllllmdX',
-  'XllllmmmtdX',
-  'XlllmmmtddX',
-  '.XmmmmdddX.',
-  '..XmmddXkX.',
-  '...XXdXbX..',
-  '....XXkbXX.',
-  '.....XXkX..',
+  '.........',
+  '..Xd.....',
+  '.XfXa....',
+  '.dXaba...',
+  '..ecbb...',
+  '...ecc...',
+  '......g..',
+  '.......h.',
+  '.........',
 ];
-// Half = the right side of the same silhouette painted with the empty tones (q/w/e/r/t mirror
-// the drumBgPal colours), so a half drum reads as "that half is gone" like the half hearts.
+const DRUM_FULL_PAL: Palette = {"X": "#d42a2a", "a": "#b88458", "b": "#9d6d43", "c": "#7b512d", "d": "#b21818", "e": "#613c1b", "f": "#dfb18f", "g": "#e2d5aa", "h": "#fff7dc"};
 const DRUM_HALF = [
-  '....XXXXX..',
-  '..XXllGqqX.',
-  '.XlGGllqqqX',
-  '.XlGllqqweX',
-  'XllllmwweeX',
-  'XlllmmweeeX',
-  '.XmmmmeeeX.',
-  '..XmmddXrX.',
-  '...XXdXrX..',
-  '....XXrtXX.',
-  '.....XXrX..',
-];
-// 9x9 chestplate (armor)
-const ARMOR_BG = [
-  'XXX...XXX',
-  'XddX.XddX',
-  'XdddXdddX',
-  'XdddddddX',
-  '.XdddddX.',
-  '.XdddddX.',
-  '.XdddddX.',
-  '.XXXXXXX.',
+  '.........',
+  '...X.....',
+  '..baX....',
+  '...cad...',
+  '...XXe...',
+  '....fg...',
+  '......h..',
+  '.......i.',
   '.........',
 ];
+const DRUM_HALF_PAL: Palette = {"X": "#b21818", "a": "#d42a2a", "b": "#e8c4a4", "c": "#d7977a", "d": "#b88458", "e": "#9d6d43", "f": "#613c1b", "g": "#7b512d", "h": "#e2d5aa", "i": "#fff7dc"};
+const DRUM_BG = [
+  '..XX.....',
+  '.XaaX....',
+  'XaaaaX...',
+  'XaaaaaX..',
+  '.XaaaaX..',
+  '..XaaaX..',
+  '...XXXaXX',
+  '......XaX',
+  '......XX.',
+];
+const DRUM_BG_PAL: Palette = {"X": "#000000", "a": "#282828"};
+const DRUM_FULL_HUNGER = [
+  '.........',
+  '..Xb.....',
+  '.XeXc....',
+  '.bXfdc...',
+  '..gahd...',
+  '...iaa...',
+  '......j..',
+  '.......k.',
+  '.........',
+];
+const DRUM_FULL_HUNGER_PAL: Palette = {"X": "#5f0d0d", "a": "#946e32", "b": "#2d0202", "c": "#748458", "d": "#5f6d43", "e": "#dfb67d", "f": "#928458", "g": "#805e25", "h": "#ad8343", "i": "#403c1b", "j": "#e2c945", "k": "#ffeb7e"};
+const DRUM_HALF_HUNGER = [
+  '.........',
+  '...X.....',
+  '..caX....',
+  '...bad...',
+  '...XXe...',
+  '....fg...',
+  '......b..',
+  '.......h.',
+  '.........',
+];
+const DRUM_HALF_HUNGER_PAL: Palette = {"X": "#2d0202", "a": "#5f0d0d", "b": "#e2c945", "c": "#dfb67d", "d": "#748458", "e": "#5f6d43", "f": "#403c1b", "g": "#7b512d", "h": "#ffeb7e"};
+const DRUM_BG_HUNGER = [
+  '..XX.....',
+  '.XaaX....',
+  'XaaaaX...',
+  'XaaaaaX..',
+  '.XaaaaX..',
+  '..XaaaX..',
+  '...XXXaXX',
+  '......XaX',
+  '......XX.',
+];
+const DRUM_BG_HUNGER_PAL: Palette = {"X": "#12410b", "a": "#282828"};
 const ARMOR_FULL = [
-  'XXX...XXX',
-  'XssX.XssX',
-  'XsssXsssX',
-  'XsssssssX',
-  '.XsssssX.',
-  '.XsshssX.',
-  '.XsssssX.',
-  '.XXXXXXX.',
-  '.........',
+  '.aa...aa.',
+  'acXa.acXa',
+  'aXXXaXXXa',
+  'abXXXXXba',
+  '.aXXXXXa.',
+  '.aXXXXXa.',
+  '.aXXXXXa.',
+  '.abbbbba.',
+  '..aaaaa..',
 ];
+const ARMOR_FULL_PAL: Palette = {"X": "#b8b9c4", "a": "#000000", "b": "#696a70", "c": "#e6e7f2"};
 const ARMOR_HALF = [
-  'XXX...XXX',
-  'XssX.XddX',
-  'XsssXdddX',
-  'XssssdddX',
-  '.XsssddX.',
-  '.XsshddX.',
-  '.XsssddX.',
-  '.XXXXXXX.',
-  '.........',
+  '.XX...XX.',
+  'XdbX.XaaX',
+  'XbbbXaaaX',
+  'XcbbXaaaX',
+  '.XbbXaaX.',
+  '.XbbXaaX.',
+  '.XbbXaaX.',
+  '.XccXaaX.',
+  '..XXXXX..',
 ];
-// 9x9 air bubble
+const ARMOR_HALF_PAL: Palette = {"X": "#000000", "a": "#3d3d3d", "b": "#b8b9c4", "c": "#696a70", "d": "#e6e7f2"};
+const ARMOR_BG = [
+  '.aa...aa.',
+  'aXXa.aXXa',
+  'aXXXaXXXa',
+  'aXXXXXXXa',
+  '.aXXXXXa.',
+  '.aXXXXXa.',
+  '.aXXXXXa.',
+  '.aXXXXXa.',
+  '..aaaaa..',
+];
+const ARMOR_BG_PAL: Palette = {"X": "#3d3d3d", "a": "#000000"};
 const BUBBLE = [
-  '..XXXXX..',
-  '.XwwwwbX.',
-  'XwwbbbbbX',
-  'XwbbbbbbX',
-  'XbbbbbbbX',
-  'XbbbbbbbX',
-  'XbbbbbbwX',
-  '.XbbbbwX.',
-  '..XXXXX..',
+  '...XXX...',
+  '..XaaaX..',
+  '.Xa...aX.',
+  'Xa.cc..bX',
+  'Xa.c...bX',
+  'Xa.....bX',
+  '.Xa...bX.',
+  '..XbbbX..',
+  '...XXX...',
 ];
+const BUBBLE_PAL: Palette = {"X": "#000000", "a": "#0094ff", "b": "#56b8ff", "c": "#d1ebff"};
+const BUBBLE_BURST = [
+  '....X....',
+  'X...X..X.',
+  'aX..a.Xa.',
+  '.a....a..',
+  '.........',
+  'X......XX',
+  'a.X....aa',
+  '.Xa...X..',
+  '.a....a..',
+];
+const BUBBLE_BURST_PAL: Palette = {"X": "#0094ff", "a": "#000000"};
 const BUBBLE_POP = [
   '.........',
-  '..X...X..',
   '.........',
-  '....X....',
-  '.X.....X.',
-  '....X....',
+  '...XXX...',
+  '..XbbaX..',
+  '..XbaaX..',
+  '..XaaaX..',
+  '...XXX...',
   '.........',
-  '..X...X..',
   '.........',
 ];
+const BUBBLE_POP_PAL: Palette = {"X": "#000000", "a": "#282828", "b": "#406580"};
+const CROSSHAIR = [
+  '...............',
+  '...............',
+  '...............',
+  '.......X.......',
+  '.......X.......',
+  '.......X.......',
+  '.......X.......',
+  '...XXXXXXXXX...',
+  '.......X.......',
+  '.......X.......',
+  '.......X.......',
+  '.......X.......',
+  '...............',
+  '...............',
+  '...............',
+];
+const CROSSHAIR_PAL: Palette = {"X": "#ffffff"};
+
 // 22x15 crafting arrow
 const ARROW = [
   '..............XX......',
@@ -227,9 +348,10 @@ const FIRE = [
   '..XffyyyyffX..',
   '...XXXXXXXX...',
 ];
-// 16x16 dirt tile for menu backgrounds (4 shades, deterministic noise)
+// 16x16 dirt tile for menu backgrounds (vanilla dirt tones, deterministic noise): #79553a base
+// with the lighter/darker flecks vanilla's dirt.png carries, instead of the old muddy browns.
 function dirtTile(): string {
-  const shades = ['#5b3f27', '#6a4a2e', '#4c3420', '#755433', '#3e2a19'];
+  const shades = ['#79553a', '#866043', '#5d4129', '#95755b', '#6e4c34'];
   const rows: string[] = [];
   let s = 1337;
   const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
@@ -254,7 +376,7 @@ function worldIconTile(): string {
     }
     rows.push(r);
   }
-  return bitmap(rows, { g: '#7cbd4a', G: '#5f9a35', a: '#5b3f27', b: '#6a4a2e', c: '#4c3420', d: '#755433' }, 4);
+  return bitmap(rows, { g: '#91bd59', G: '#7fae4c', a: '#79553a', b: '#866043', c: '#5d4129', d: '#95755b' }, 4);
 }
 
 // 16x16 empty-slot silhouettes (armour pieces, shield, off-hand) drawn as a slightly darker grey on the slot
@@ -375,37 +497,36 @@ export function installSprites(): void {
   if (installed || typeof document === 'undefined') return;
   installed = true;
   const root = document.documentElement.style;
-  const X = '#000000';
-  // Hearts: outline, hollow rim, hollow body, highlight, body, shadow, glint.
-  const heartPal = { X, e: '#5a5a62', d: '#26262c', h: '#ff8f8f', r: '#e8281e', s: '#8f0d12', g: '#ffffff', j: '#ff7d5a', b: '#c9b890' };
-  // Hunger: a proper drumstick - meat (light/main/dark + glint) over a bone (light/main).
-  // q/w/e/r/t are the "eaten away" tones (mirroring drumBgPal) used by the half sprite.
-  const drumPal = { X, l: '#f0b070', m: '#c8703a', d: '#8a4a22', G: '#ffe9c0', k: '#f8eed8', b: '#cbb994', q: '#4a3a2a', w: '#382b20', e: '#2a2018', r: '#6a5a48', t: '#a85a28' };
-  // Empty hunger pips keep the drumstick silhouette so the row lines up, painted dark.
-  const drumBgPal = { X, l: '#4a3a2a', m: '#382b20', d: '#2a2018', G: '#4a3a2a', k: '#6a5a48', b: '#524434', x: '#3a3028' };
-  const armorPal = { X, d: '#4d4d4d', s: '#c8c8c8', h: '#ffffff' };
-  const bubblePal = { X: '#1f3f6f', w: '#ffffff', b: '#4f8ff0' };
+  // Hearts/hunger/armour/bubbles: pixel-exact vanilla 1.21.9 sprites (9x9), incl. the blinking
+  // variants vanilla swaps in at low health and the hunger variants it uses while starving.
   const set = (k: string, v: string) => root.setProperty(k, v);
-  // HUD icons are displayed at 18 CSS px; render them at (at least) the panel's device pixel
-  // ratio so a 1080p screen shows exact pixels instead of a resampled blur.
   const dpr = Math.max(1, Math.min(typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1, 3));
   const hud = Math.max(1, Math.round(dpr));
-  set('--spr-heart-bg', bitmap(HEART_BG, heartPal, hud));
-  set('--spr-heart-full', bitmap(HEART_FULL, heartPal, hud));
-  set('--spr-heart-half', bitmap(HEART_HALF, heartPal, hud));
-  const hcPal = { X, e: '#5a5a62', d: '#33333a', Q: '#5a0f14', R: '#9e1420', B: '#170406', O: '#ff7a2a' };
-  set('--spr-heart-hc-bg', bitmap(HEART_BG_HC, hcPal, hud));
-  set('--spr-heart-hc-full', bitmap(HEART_FULL_HC, hcPal, hud));
-  set('--spr-heart-hc-half', bitmap(HEART_HALF_HC, hcPal, hud));
-  set('--spr-drum-bg', bitmap(DRUM_BG, drumBgPal, hud));
-  set('--spr-drum-full', bitmap(DRUM_FULL, drumPal, hud));
-  set('--spr-drum-half', bitmap(DRUM_HALF, drumPal, hud));
-  set('--spr-armor-bg', bitmap(ARMOR_BG, armorPal, hud));
-  set('--spr-armor-full', bitmap(ARMOR_FULL, armorPal, hud));
-  set('--spr-armor-half', bitmap(ARMOR_HALF, armorPal, hud));
-  set('--spr-bubble', bitmap(BUBBLE, bubblePal, hud));
-  set('--spr-bubble-pop', bitmap(BUBBLE_POP, { X: '#9fd0ff' }, hud));
-  set('--spr-arrow', bitmap(ARROW, { X: '#000000', a: '#8b8b8b' }, 1));
+  set('--spr-heart-bg', bitmap(HEART_BG, HEART_BG_PAL, hud));
+  set('--spr-heart-full', bitmap(HEART_FULL, HEART_FULL_PAL, hud));
+  set('--spr-heart-half', bitmap(HEART_HALF, HEART_HALF_PAL, hud));
+  set('--spr-heart-full-blink', bitmap(HEART_FULL_BLINK, HEART_FULL_BLINK_PAL, hud));
+  set('--spr-heart-half-blink', bitmap(HEART_HALF_BLINK, HEART_HALF_BLINK_PAL, hud));
+  set('--spr-heart-bg-blink', bitmap(HEART_BG_BLINK, HEART_BG_BLINK_PAL, hud));
+  set('--spr-heart-hc-bg', bitmap(HEART_BG_HC, HEART_BG_HC_PAL, hud));
+  set('--spr-heart-hc-full', bitmap(HEART_FULL_HC, HEART_FULL_HC_PAL, hud));
+  set('--spr-heart-hc-half', bitmap(HEART_HALF_HC, HEART_HALF_HC_PAL, hud));
+  set('--spr-heart-hc-full-blink', bitmap(HEART_FULL_HC_BLINK, HEART_FULL_HC_BLINK_PAL, hud));
+  set('--spr-heart-hc-half-blink', bitmap(HEART_HALF_HC_BLINK, HEART_HALF_HC_BLINK_PAL, hud));
+  set('--spr-drum-bg', bitmap(DRUM_BG, DRUM_BG_PAL, hud));
+  set('--spr-drum-full', bitmap(DRUM_FULL, DRUM_FULL_PAL, hud));
+  set('--spr-drum-half', bitmap(DRUM_HALF, DRUM_HALF_PAL, hud));
+  set('--spr-drum-bg-hunger', bitmap(DRUM_BG_HUNGER, DRUM_BG_HUNGER_PAL, hud));
+  set('--spr-drum-full-hunger', bitmap(DRUM_FULL_HUNGER, DRUM_FULL_HUNGER_PAL, hud));
+  set('--spr-drum-half-hunger', bitmap(DRUM_HALF_HUNGER, DRUM_HALF_HUNGER_PAL, hud));
+  set('--spr-armor-bg', bitmap(ARMOR_BG, ARMOR_BG_PAL, hud));
+  set('--spr-armor-full', bitmap(ARMOR_FULL, ARMOR_FULL_PAL, hud));
+  set('--spr-armor-half', bitmap(ARMOR_HALF, ARMOR_HALF_PAL, hud));
+  set('--spr-bubble', bitmap(BUBBLE, BUBBLE_PAL, hud));
+  set('--spr-bubble-burst', bitmap(BUBBLE_BURST, BUBBLE_BURST_PAL, hud));
+  set('--spr-bubble-pop', bitmap(BUBBLE_POP, BUBBLE_POP_PAL, hud));
+  set('--spr-crosshair', bitmap(CROSSHAIR, CROSSHAIR_PAL, hud));
+  set('--spr-arrow', bitmap(ARROW, { X: '#4c4c4c', a: '#8b8b8b' }, 1));
   set('--spr-arrow-big-off', bitmap(ARROW, { X: '#3f3f3f', a: '#8b8b8b' }, 2));
   set('--spr-arrow-big-on', bitmap(ARROW, { X: '#3f3f3f', a: '#ffffff' }, 2));
   set('--spr-fire-off', bitmap(FIRE, { X: '#3f3f3f', f: '#6f6f6f', y: '#8b8b8b', w: '#a0a0a0' }, 2));

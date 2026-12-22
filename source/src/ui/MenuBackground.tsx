@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { getAtlas } from '../game/blocks/TextureAtlas';
 import { World } from '../game/world/World';
 import { Environment } from '../game/renderer/Environment';
-import { settings } from '../game/core/Settings';
+import { settings, mesherParamsOf } from '../game/core/Settings';
 
 /** Slowly panning 3D world behind the main menu. */
 export function MenuBackground() {
@@ -31,18 +31,20 @@ function boot(canvas: HTMLCanvasElement): () => void {
     try {
       renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'low-power' });
     } catch { return () => undefined; }
-    // same policy as the game view and the figure preview: never render below native, supersample
-    // up to 2x so the menu backdrop stays crisp on a 1080p panel instead of being upscaled
-    renderer.setPixelRatio(Math.max(2, Math.min(window.devicePixelRatio || 1, 3)));
+    // The backdrop is decorative and remains behind an opaque, high-contrast menu. Cap its
+    // resolution separately from the gameplay renderer so high-DPI displays do not multiply the
+    // cost of every animated frame.
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 600);
+    const camera = new THREE.PerspectiveCamera(70, 1, 0.1, 240);
     camera.rotation.order = 'YXZ';
     getAtlas();
     const seed = (Math.random() * 1e9) | 0;
-    const world = new World({ seed, worldType: 'default', structures: true, dimension: 'overworld' }, settings.value.smoothLighting);
-    world.renderDistance = 5;
-    world.chunkSpeed = 2;
+    const menuMesh = { ...mesherParamsOf(settings.value), smoothLevel: 1, biomeBlend: 1, shadowMul: 0.35, aoMul: 0.5 };
+    const world = new World({ seed, worldType: 'default', structures: true, dimension: 'overworld' }, 1, menuMesh);
+    world.renderDistance = Math.max(2, Math.min(5, settings.value.renderDistance));
+    world.chunkSpeed = 1;
     scene.add(world.group);
     const env = new Environment();
     scene.add(env.group);
@@ -59,15 +61,19 @@ function boot(canvas: HTMLCanvasElement): () => void {
     resize();
     window.addEventListener('resize', resize);
     let last = performance.now();
+    let lastFrame = 0;
     let camY = 90;
     const tint = new THREE.Color(1, 1, 1);
+    const frameInterval = 1000 / 30;
     const loop = () => {
       if (!alive) return;
       raf = requestAnimationFrame(loop);
-      if (document.hidden) return;
       const now = performance.now();
+      if (document.hidden) { last = now; lastFrame = now; return; }
+      if (now - lastFrame < frameInterval) return;
       const dt = Math.min(0.1, (now - last) / 1000);
       last = now;
+      lastFrame = now;
       angle += dt * 0.035;
       dayTime = (dayTime + dt * 60) % 24000;
       world.update(cx, cz);

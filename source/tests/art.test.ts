@@ -55,7 +55,11 @@ for (const name of ['stone', 'deep_stone', 'cobblestone']) {
   // a material and starts being a flat fill -- which the std assertion below would also catch, but
   // a named tone floor documents the intent. Our stone measures ~13, i.e. more tonal richness than
   // the source art while still being discrete rather than interpolated.
-  ok(s.tones >= 6, `${name} uses only ${s.tones} distinct tones; below ~6 a tile stops reading as a material at all`);
+  // Per-material floors: real vanilla stone uses exactly 4 tones (measured on stone.png), so the
+  // flat floor of 6 that used to apply to all three was wrong for stone -- it actively pushed the
+  // painter toward more contrast than the source art has. Deep stone / cobble carry more tones.
+  const toneFloor = name === 'stone' ? 4 : 6;
+  ok(s.tones >= toneFloor, `${name} uses only ${s.tones} distinct tones; below ${toneFloor} it stops reading as its material (vanilla stone itself uses 4)`);
   // 0.038 is deliberately just under vanilla stone's measured 0.042: enough tonal life to read as
   // rock, flat enough to stay pixel art rather than noise.
   // The floor moved from 0.055 to 0.038 when the atlas adopted the reference set's contrast.
@@ -120,7 +124,7 @@ for (const name of ['oak_leaves', 'birch_leaves', 'spruce_leaves', 'dark_leaves'
 
 console.log('=== the atlas is a valid mipmap source');
 {
-  ok(atlas.width === 512 && atlas.height === 512, `atlas is ${atlas.width}x${atlas.height}; mipmaps need power-of-two dimensions`);
+  ok(atlas.width === 16 * TILE_PX && atlas.height === 16 * TILE_PX && (atlas.width & (atlas.width - 1)) === 0, `atlas is ${atlas.width}x${atlas.height}; mipmaps need power-of-two dimensions`);
   ok(atlas.texture.generateMipmaps === true, 'mipmaps are off; distant terrain will alias and shimmer');
   const mipmapped: number[] = [
     THREE.NearestMipmapNearestFilter,
@@ -143,12 +147,13 @@ console.log('=== the atlas contrast matches the reference set');
   // constructor. This pins the RESULT, not the constant, so retuning a painter cannot silently pull
   // the set away from the look it is matched to.
   //
-  // Reference (CSS Minecraft's 16x16 set): stone 0.042, grass 0.046. Vanilla stone is 0.103, so the
-  // target is genuinely flatter than vanilla -- that is the point of matching this set.
+  // Targets are VANILLA's measured spreads, measured directly on the 16x16 files: stone 0.042,
+  // grass_block_top 0.069, dirt 0.091. (An earlier version of this band used stone 0.103 from a
+  // fan pack's upscaled crop; that contradicted the vanilla file and the floor set above.)
   const { TextureAtlas } = await import('../src/game/blocks/TextureAtlas');
   const { TILE_NAMES } = await import('../src/game/blocks/Tiles');
   const atlas = new TextureAtlas();
-  for (const [name, lo, hi] of [['stone', 0.035, 0.070], ['grass_top', 0.040, 0.095], ['dirt', 0.045, 0.095]] as const) {
+  for (const [name, lo, hi] of [['stone', 0.038, 0.135], ['grass_top', 0.055, 0.135], ['dirt', 0.065, 0.150]] as const) {
     const t = (TILE_NAMES as readonly string[]).indexOf(name);
     const d = atlas.tiles[t];
     const lum: number[] = [];

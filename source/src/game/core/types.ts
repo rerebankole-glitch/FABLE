@@ -20,6 +20,14 @@ export interface WorldOptions {
   bonusItems: boolean;
   keepInventory: boolean;
   cheats: boolean;
+  /** world rules added after the first save format; absent old values default to true/normal */
+  mobSpawning?: boolean;
+  mobGriefing?: boolean;
+  naturalRegeneration?: boolean;
+  daylightCycle?: boolean;
+  weatherCycle?: boolean;
+  immediateRespawn?: boolean;
+  randomTickSpeed?: number;
 }
 
 export interface PlayerSave {

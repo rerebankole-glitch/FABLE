@@ -220,17 +220,40 @@ const tileUV = (t: number) => {
   return [col / ATLAS_COLS, row / ATLAS_ROWS, 1 / ATLAS_COLS, 1 / ATLAS_ROWS];
 };
 
-export function meshChunk(region: Region, cx: number, cz: number, smooth: boolean, greedy = true): MeshResult {
+/**
+ * Mesher parameters behind the Video Settings screen. `smoothLevel` supersedes the legacy boolean
+ * (kept for existing callers/tests): 0 = off, 1 = minimum (interpolated light, faint AO),
+ * 2 = maximum (full AO). The multipliers are how far the baked look moves from the tuned default.
+ */
+export interface MeshParams {
+  smoothLevel: number;
+  /** biome colour blend radius in blocks, 0..7 (2 = the old fixed 5x5 blend) */
+  biomeBlend: number;
+  /** fast-graphics leaves: solid for sun columns and no sway */
+  leavesFast: boolean;
+  /** baked sun-shadow strength multiplier: 0 off, 0.5 low, 1 high */
+  shadowMul: number;
+  /** ambient-occlusion strength 0..1 */
+  aoMul: number;
+}
+export const DEFAULT_MESH_PARAMS: MeshParams = { smoothLevel: 2, biomeBlend: 2, leavesFast: false, shadowMul: 1, aoMul: 1 };
+
+export function meshChunk(region: Region, cx: number, cz: number, smooth: boolean, greedy = true, params?: Partial<MeshParams>): MeshResult {
+  const mp = { ...DEFAULT_MESH_PARAMS, ...params };
+  const smoothLevel = params?.smoothLevel ?? (smooth ? 2 : 0);
+  const useSmooth = smoothLevel > 0;
+  const aoEff = mp.aoMul * (smoothLevel >= 2 ? 1 : smoothLevel === 1 ? 0.4 : 0);
   const { blocks, sky, blk, biomes } = region;
   const opaque = new Builder();
   const water = new Builder();
   const ox = cx * S, oz = cz * S;
   const lightOut = new Uint8Array(S * S * H);
   const colCache = new Float32Array(S * S * 6);
-  // biome colours (blended 5x5)
+  // biome colours (blended over a (2R+1)^2 neighbourhood; R=2 is the old fixed 5x5)
+  const BR = Math.max(0, Math.min(7, mp.biomeBlend | 0));
   for (let lx = 0; lx < S; lx++) for (let lz = 0; lz < S; lz++) {
     let r = 0, g = 0, b = 0, fr = 0, fg = 0, fb = 0, n = 0;
-    for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
+    for (let dx = -BR; dx <= BR; dx++) for (let dz = -BR; dz <= BR; dz++) {
       const bm = BIOMES[biomes[(lx + dx + P) * PW + (lz + dz + P)]] || BIOMES[3];
       r += bm.grass[0]; g += bm.grass[1]; b += bm.grass[2];
       fr += bm.foliage[0]; fg += bm.foliage[1]; fb += bm.foliage[2];
@@ -248,7 +271,7 @@ export function meshChunk(region: Region, cx: number, cz: number, smooth: boolea
     const i = ((x + P) * PW + (z + P)) * H + y;
     if (i < 0 || i >= blocks.length) return false;
     const id = blocks[i];
-    return id !== B.AIR && SunHeightMap.opaqueForSun(BLOCKS[id]?.name ?? '', !!OPAQUE[id]);
+    return id !== B.AIR && SunHeightMap.opaqueForSun(BLOCKS[id]?.name ?? '', !!OPAQUE[id], mp.leavesFast);
   }, -P, -P, H);
   sunMap.bake();
 
@@ -297,7 +320,7 @@ export function meshChunk(region: Region, cx: number, cz: number, smooth: boolea
         }
         const target = id === B.WATER ? water : opaque;
         const fullCube = box === null;
-        const leafy = def.tint && def.name.endsWith('leaves') ? 1 : 0;
+        const leafy = def.tint && def.name.endsWith('leaves') ? (mp.leavesFast ? 0 : 1) : 0;
 
         for (let f = 0; f < 6; f++) {
           const face = FACES[f];
@@ -341,7 +364,7 @@ export function meshChunk(region: Region, cx: number, cz: number, smooth: boolea
             // lighting
             const sampleIdx = (flush && nri >= 0) ? nri : ri;
             let skyV = sky[sampleIdx], blkV = blk[sampleIdx], ao = 3;
-            if (smooth && fullCube && nri >= 0) {
+            if (useSmooth && fullCube && nri >= 0) {
               const sa = c[face.ta] ? 1 : -1;
               const sb = c[face.tb] ? 1 : -1;
               const stepA = face.ta === 0 ? PW * H : face.ta === 1 ? 1 : H;
@@ -375,8 +398,9 @@ export function meshChunk(region: Region, cx: number, cz: number, smooth: boolea
             // reading as overcast: a flat multiplier darkened every face in the same patches by the
             // same amount, so shaded ground and shaded cave walls looked identical.
             const facing = Math.max(0, face.n[0] * SUN_DIR.x + face.n[1] * SUN_DIR.y + face.n[2] * SUN_DIR.z);
-            const shadeOut = 1 - (1 - sunVis) * facing * (1 - SUN_SHADOW);
-            lightsTmp[k][2] = AO_CURVE[ao] * face.shade * shadeOut;
+            const shadeOut = 1 - (1 - sunVis) * facing * (1 - SUN_SHADOW) * mp.shadowMul;
+            const aoShade = 1 - (1 - AO_CURVE[ao]) * aoEff;
+            lightsTmp[k][2] = aoShade * face.shade * shadeOut;
           }
           const flip = lightsTmp[0][2] + lightsTmp[2][2] < lightsTmp[1][2] + lightsTmp[3][2];
           const useTint = def.tint ? tint : WHITE;

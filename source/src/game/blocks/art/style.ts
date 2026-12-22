@@ -94,9 +94,18 @@ export function buildRamp(base: RGB, tones = 5, low = 0.44, high = 0.34, warm = 
   const lumOf = (c: RGB) => c[0] * 0.299 + c[1] * 0.587 + c[2] * 0.114;
   const Ls = lumOf(shadow), Lb = lumOf(base), Lh = lumOf(highlight);
   const out: RGB[] = [];
+  // Split the ramp AT the base colour: entries below the base spaced evenly (in luminance)
+  // between shadow and base, entries above between base and highlight. Spacing the whole ramp
+  // evenly from shadow to highlight put the base colour itself at t~0.74 for a typical
+  // LOW/HIGH pair, so every painter's mid-tone -- all written assuming t=0.5 is the material's
+  // own colour -- landed well into the shadow end and the world rendered darker and muddier
+  // than authored. Half-and-half restores that contract while keeping luminance-even spacing
+  // within each half (the property that fixed sand's cramped highlight end).
+  const midIdx = (tones - 1) / 2;
   for (let i = 0; i < tones; i++) {
-    const t = tones === 1 ? 0.5 : i / (tones - 1);
-    const target = Ls + (Lh - Ls) * t;
+    const target = i <= midIdx
+      ? Ls + (Lb - Ls) * (midIdx === 0 ? 1 : i / midIdx)
+      : Lb + (Lh - Lb) * ((i - midIdx) / Math.max(1e-6, tones - 1 - midIdx));
     out.push(
       target < Lb
         ? mix(shadow, base, (target - Ls) / Math.max(1e-6, Lb - Ls))

@@ -1,6 +1,7 @@
 import { B } from '../blocks/Blocks';
 import { Emitter, clamp, type Difficulty, type GameMode, type PlayerSave } from '../core/types';
 import { PlayerInventory } from '../inventory/Inventory';
+import { maxDurability } from '../items/Items';
 import { canAutoJump, hasSupport, makeBody, moveBody, type BlockGetter, type Body } from './Physics';
 
 export interface PlayerInput {
@@ -86,6 +87,8 @@ export class Player {
   private autoJumpTimer = 0;
   /** set by the game from settings; makes the player hop up one-block ledges while walking */
   autoJump = false;
+  /** world rule: disable hunger-based and peaceful natural health regeneration */
+  naturalRegeneration = true;
   private lastJumpPress = -1;
   private jumpHeld = false;
   private tickAcc = 0;
@@ -173,7 +176,8 @@ export class Player {
       b.vy += (ty - b.vy) * Math.min(1, accel * dt);
       this.fallDistance = 0;
     } else if (inWater) {
-      const swim = speed * 0.45;
+      const ds = this.inventory.armor.items[3]?.ench?.depth_strider ?? 0;
+      const swim = speed * 0.45 * (1 + ds * 0.3); // Depth Strider: swim faster underwater
       b.vx += (dirX * swim - b.vx) * Math.min(1, 6 * dt);
       b.vz += (dirZ * swim - b.vz) * Math.min(1, 6 * dt);
       const targetVy = inp.jump ? 2.6 : inp.sneak ? -2.6 : -0.6;
@@ -220,7 +224,8 @@ export class Player {
       if (b.vy < 0) this.fallDistance += prevY - b.y;
     } else {
       if (!wasOnGround && b.onGround && this.fallDistance > 3.2 && this.isSurvival) {
-        const dmg = Math.floor(this.fallDistance - 3);
+        const ff = this.inventory.armor.items[3]?.ench?.feather_falling ?? 0;
+        const dmg = Math.max(0, Math.floor((this.fallDistance - 3) * (1 - 0.12 * ff)));
         this.events.emit('land', this.fallDistance);
         if (dmg > 0) this.damage(dmg, 'fall');
       } else if (!wasOnGround && b.onGround && this.fallDistance > 1) this.events.emit('land', this.fallDistance);
@@ -304,8 +309,8 @@ export class Player {
     } else this.idleHungerTimer = 0;
     if (this.difficulty === 'peaceful') {
       this.regenTimer += T;
-      if (this.regenTimer > 0.5) { this.regenTimer = 0; this.hunger = Math.min(20, this.hunger + 1); if (this.health < this.maxHealth) this.health = Math.min(this.maxHealth, this.health + 1); }
-    } else if (this.hunger >= 18 && this.health < this.maxHealth) {
+      if (this.regenTimer > 0.5) { this.regenTimer = 0; this.hunger = Math.min(20, this.hunger + 1); if (this.naturalRegeneration && this.health < this.maxHealth) this.health = Math.min(this.maxHealth, this.health + 1); }
+    } else if (this.naturalRegeneration && this.hunger >= 18 && this.health < this.maxHealth) {
       this.regenTimer += T;
       const period = this.hunger >= 20 && this.saturation > 0 ? 0.5 : 4;
       if (this.regenTimer >= period) {
@@ -327,7 +332,8 @@ export class Player {
     // Air
     const eye = world.getBlock(Math.floor(b.x), Math.floor(this.eyeY), Math.floor(b.z));
     if (eye === B.WATER && !this.hasEffect('water_breathing')) {
-      this.air = Math.max(0, this.air - 1);
+      const resp = this.inventory.armor.items[0]?.ench?.respiration ?? 0;
+      this.air = Math.max(0, this.air - 1 / (1 + resp)); // Respiration: breathe longer underwater
       if (this.air <= 0) {
         this.drownTimer += T;
         if (this.drownTimer >= 1) { this.drownTimer = 0; this.damage(2, 'drown'); }
@@ -391,6 +397,10 @@ export class Player {
       let armor = this.inventory.armorValue();
       let prot = 0;
       for (const s of this.inventory.armor.items) if (s?.ench?.protection) prot += s.ench.protection;
+      // specialised protections count double against their own damage type (8% per level, as vanilla)
+      if (source === 'fire' || source === 'lava') { for (const s of this.inventory.armor.items) if (s?.ench?.fire_protection) prot += s.ench.fire_protection * 2; }
+      else if (source === 'arrow') { for (const s of this.inventory.armor.items) if (s?.ench?.projectile_protection) prot += s.ench.projectile_protection * 2; }
+      else if (source === 'explosion') { for (const s of this.inventory.armor.items) if (s?.ench?.blast_protection) prot += s.ench.blast_protection * 2; }
       if (this.hasEffect('resistance')) prot += 2;
       dmg *= 1 - Math.min(0.8, armor * 0.04 + prot * 0.04);
       if (armor > 0) this.inventory.damageArmor(1);
@@ -417,6 +427,18 @@ export class Player {
   }
 
   addXp(n: number): void {
+    // Mending: experience mends the held item first (2 durability per XP, as vanilla).
+    const held = this.inventory.held;
+    if (held?.ench?.mend && held.durability !== undefined && n > 0) {
+      const max = maxDurability(held.id);
+      const missing = max - held.durability;
+      if (missing > 0) {
+        const spent = Math.min(n, Math.ceil(missing / 2));
+        held.durability = Math.min(max, held.durability + spent * 2);
+        n -= spent;
+        this.inventory.setHeld(held);
+      }
+    }
     this.xp += n;
     let need = this.xpToNext();
     while (this.xp >= need) {

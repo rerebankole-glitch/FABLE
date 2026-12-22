@@ -13,6 +13,22 @@ export const ENCHANTMENTS: Record<string, { name: string; max: number; applies: 
   endurance: { name: 'Endurance', max: 3, applies: () => true, desc: 'Chance to not use durability' },
   power: { name: 'Power', max: 3, applies: (id) => id === 'bow', desc: 'Arrows deal more damage' },
   protection: { name: 'Protection', max: 3, applies: (id) => /_(helmet|chestplate|leggings|boots)$/.test(id), desc: 'Reduces all damage taken' },
+  flame: { name: 'Flame', max: 1, applies: (id) => id === 'bow', desc: 'Arrows ignite their targets' },
+  infinity: { name: 'Infinity', max: 1, applies: (id) => id === 'bow', desc: 'Shots never consume arrows' },
+  feather_falling: { name: 'Feather Falling', max: 3, applies: (id) => id.endsWith('_boots'), desc: 'Reduces fall damage taken' },
+  mend: { name: 'Mending', max: 1, applies: () => true, desc: 'Experience repairs this item' },
+  efficiency: { name: 'Efficiency', max: 5, applies: (id) => /_(pickaxe|axe|shovel|hoe)$/.test(id), desc: 'Mine and dig much faster' },
+  unbreaking: { name: 'Unbreaking', max: 3, applies: () => true, desc: 'Chance to not use durability' },
+  fire_aspect: { name: 'Fire Aspect', max: 2, applies: (id) => id.endsWith('_sword') || id.endsWith('_axe'), desc: 'Hits set enemies on fire' },
+  punch: { name: 'Punch', max: 2, applies: (id) => id === 'bow', desc: 'Arrows knock enemies back' },
+  looting: { name: 'Looting', max: 3, applies: (id) => id.endsWith('_sword'), desc: 'More drops from enemies' },
+  silk_touch: { name: 'Silk Touch', max: 1, applies: (id) => /_(pickaxe|axe|shovel)$/.test(id), desc: 'Blocks drop themselves' },
+  fire_protection: { name: 'Fire Protection', max: 4, applies: (id) => /_(helmet|chestplate|leggings|boots)$/.test(id), desc: 'Reduces fire and lava damage' },
+  projectile_protection: { name: 'Projectile Protection', max: 4, applies: (id) => /_(helmet|chestplate|leggings|boots)$/.test(id), desc: 'Reduces arrow damage' },
+  blast_protection: { name: 'Blast Protection', max: 4, applies: (id) => /_(helmet|chestplate|leggings|boots)$/.test(id), desc: 'Reduces explosion damage' },
+  respiration: { name: 'Respiration', max: 3, applies: (id) => id.endsWith('_helmet') || id === 'turtle_shell', desc: 'Breathe longer underwater' },
+  aqua_affinity: { name: 'Aqua Affinity', max: 1, applies: (id) => id.endsWith('_helmet') || id === 'turtle_shell', desc: 'Mine at full speed underwater' },
+  depth_strider: { name: 'Depth Strider', max: 3, applies: (id) => id.endsWith('_boots'), desc: 'Swim faster underwater' },
 };
 
 /** Enchantments that can be applied to an item id (in display order). */
@@ -28,7 +44,7 @@ export const LOOT_TABLES: Record<string, LootEntry[]> = {
     { id: 'ember_dust', min: 1, max: 3, weight: 6 }, { id: 'iron_sword', min: 1, max: 1, weight: 4, ench: true }, { id: 'iron_pickaxe', min: 1, max: 1, weight: 3, ench: true },
     { id: 'honey_apple', min: 1, max: 1, weight: 2 }, { id: 'sky_crystal', min: 1, max: 2, weight: 2 }, { id: 'arrow', min: 4, max: 12, weight: 6 },
     { id: 'torch', min: 3, max: 8, weight: 8 }, { id: 'lumen_shard', min: 1, max: 3, weight: 4 }, { id: 'spider_silk', min: 1, max: 3, weight: 5 },
-    { id: 'ancient_blade', min: 1, max: 1, weight: 1, ench: true },
+    { id: 'ancient_blade', min: 1, max: 1, weight: 1, ench: true }, { id: 'enchanted_book', min: 1, max: 1, weight: 2 },
   ],
   village: [
     { id: 'bread', min: 1, max: 4, weight: 15 }, { id: 'apple', min: 1, max: 3, weight: 10 }, { id: 'wheat', min: 2, max: 6, weight: 10 }, { id: 'carrot', min: 2, max: 5, weight: 8 },
@@ -39,7 +55,7 @@ export const LOOT_TABLES: Record<string, LootEntry[]> = {
   temple: [
     { id: 'sky_crystal', min: 1, max: 3, weight: 5 }, { id: 'iron_ingot', min: 1, max: 5, weight: 12 }, { id: 'gold_ingot', min: 2, max: 7, weight: 12 }, { id: 'ember_dust', min: 1, max: 4, weight: 8 },
     { id: 'bone', min: 4, max: 6, weight: 15 }, { id: 'honey_apple', min: 1, max: 1, weight: 4 }, { id: 'crystal_sword', min: 1, max: 1, weight: 1, ench: true }, { id: 'gold_helmet', min: 1, max: 1, weight: 3, ench: true },
-    { id: 'bow', min: 1, max: 1, weight: 4, ench: true }, { id: 'arrow', min: 6, max: 16, weight: 8 }, { id: 'sandstone', min: 4, max: 12, weight: 6 }, { id: 'lumen_shard', min: 2, max: 5, weight: 5 },
+    { id: 'bow', min: 1, max: 1, weight: 4, ench: true }, { id: 'enchanted_book', min: 1, max: 1, weight: 2 }, { id: 'arrow', min: 6, max: 16, weight: 8 }, { id: 'sandstone', min: 4, max: 12, weight: 6 }, { id: 'lumen_shard', min: 2, max: 5, weight: 5 },
   ],
   ruins: [
     { id: 'mossy_cobblestone', min: 2, max: 6, weight: 10 }, { id: 'stone_bricks', min: 2, max: 8, weight: 10 }, { id: 'coal', min: 2, max: 5, weight: 10 }, { id: 'iron_ingot', min: 1, max: 3, weight: 8 },
@@ -60,6 +76,13 @@ export const LOOT_TABLES: Record<string, LootEntry[]> = {
     { id: 'void_essence', min: 2, max: 6, weight: 15 }, { id: 'sky_crystal', min: 1, max: 4, weight: 6 }, { id: 'shadow_wing', min: 1, max: 3, weight: 8 }, { id: 'honey_apple', min: 1, max: 2, weight: 4 },
     { id: 'crystal_sword', min: 1, max: 1, weight: 2, ench: true }, { id: 'crystal_pickaxe', min: 1, max: 1, weight: 2, ench: true }, { id: 'crystal_helmet', min: 1, max: 1, weight: 2, ench: true },
     { id: 'ember_dust', min: 3, max: 8, weight: 10 }, { id: 'lumen_shard', min: 2, max: 6, weight: 8 }, { id: 'voidstone', min: 2, max: 8, weight: 6 }, { id: 'gold_ingot', min: 2, max: 6, weight: 5 },
+  ],
+  // The fortress treasury: voidsteel and essence in bulk — the Emberdeep's endgame haul.
+  fortress: [
+    { id: 'voidsteel_ingot', min: 2, max: 5, weight: 6 }, { id: 'void_essence', min: 4, max: 9, weight: 12 }, { id: 'sky_crystal', min: 2, max: 5, weight: 8 },
+    { id: 'lumen_shard', min: 3, max: 8, weight: 10 }, { id: 'shadow_wing', min: 1, max: 3, weight: 7 }, { id: 'ember_dust', min: 4, max: 10, weight: 10 },
+    { id: 'crystal_chestplate', min: 1, max: 1, weight: 2, ench: true }, { id: 'crystal_sword', min: 1, max: 1, weight: 2, ench: true },
+    { id: 'gold_ingot', min: 3, max: 7, weight: 6 }, { id: 'honey_apple', min: 1, max: 3, weight: 4 }, { id: 'cooked_beef', min: 2, max: 5, weight: 6 },
   ],
 };
 

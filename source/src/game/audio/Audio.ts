@@ -1,6 +1,6 @@
 import { settings } from '../core/Settings';
 
-type Bus = 'music' | 'env' | 'weather' | 'mobs' | 'blocks' | 'ui' | 'player';
+type Bus = 'music' | 'env' | 'weather' | 'mobs' | 'blocks' | 'ui' | 'player' | 'friendly' | 'hostile' | 'steps' | 'water' | 'cave' | 'wind';
 /** Sound kinds that belong to the player's own actions (routed to the 'player' mixer bus). */
 const PLAYER_CUES = new Set(['hurt', 'death', 'eat', 'levelup', 'orb', 'pickup', 'drop', 'select', 'inv', 'jump', 'land', 'swing', 'splash', 'swim', 'shield', 'bow']);
 
@@ -15,6 +15,17 @@ export const JUKEBOX_PLAYLISTS = [
 
 export function jukeboxAttenuation(distance: number): number {
   return Math.max(0, Math.min(1, 1 - Math.max(0, distance) / 32));
+}
+
+function soundCaption(name: string): string {
+  const [kind, ...parts] = name.split('.');
+  const detail = parts.join(' ').replace(/_/g, ' ').trim();
+  const title = (value: string) => value ? value.replace(/\b\w/g, (c) => c.toUpperCase()) : '';
+  if (kind === 'step') return detail ? `Footsteps on ${detail}` : 'Footsteps';
+  if (kind === 'mob') return detail ? `${title(detail)} nearby` : 'Creature nearby';
+  if (kind === 'env') return detail ? title(detail) : 'Ambient sound';
+  const labels: Record<string, string> = { thunder: 'Thunder', explosion: 'Explosion', hit: 'Impact', arrowhit: 'Arrow impact', splash: 'Splash', swim: 'Swimming', door: 'Door', chest: 'Chest', portal: 'Portal', lava: 'Lava bubbling' };
+  return labels[kind] ?? title(detail || kind);
 }
 
 // Measured mining-hit envelope durations; placement scales these tails down.
@@ -40,7 +51,9 @@ export class AudioEngine {
   private generatedGain: GainNode | null = null;
   jukeboxPlaying = false;
   private musicEndsAt = 0;
-  private nextMusic = 420 + Math.random() * 480; // first track lands 7-15 min in, like the reference
+  private nextMusic = 420 + Math.random() * 480; // legacy initial interval; applyVolumes remaps it to Music Frequency
+  private appliedMusicFrequency = -1;
+  onCaption?: (text: string) => void;
   // File-backed soundtrack: the deployed game ships music/*.mp3 next to index.html.
   // Tracks play back-to-back (with a gap, like Minecraft) and the generative pieces
   // in playMusicPiece() remain as the fallback whenever files are unavailable.
@@ -58,13 +71,19 @@ export class AudioEngine {
   private windPhase = 0;
   private duckLevel = 1;
 
-  /** Duck the block/mob buses (used underwater); UI and music are unaffected. */
+  /** Duck world-action buses underwater; UI and music are unaffected. */
   private duck(level: number): void {
     if (level === this.duckLevel || !this.ctx) return;
     this.duckLevel = level;
     const s = settings.value;
-    this.buses.blocks.gain.setTargetAtTime(s.blockVolume * level, this.ctx.currentTime, 0.25);
-    this.buses.mobs.gain.setTargetAtTime(s.mobVolume * level, this.ctx.currentTime, 0.25);
+    const t = this.ctx.currentTime;
+    this.buses.blocks.gain.setTargetAtTime(s.blockVolume * level, t, 0.25);
+    this.buses.mobs.gain.setTargetAtTime(s.mobVolume * level, t, 0.25);
+    this.buses.friendly.gain.setTargetAtTime(s.mobVolume * s.friendlyCreatureVolume * level, t, 0.25);
+    this.buses.hostile.gain.setTargetAtTime(s.mobVolume * s.hostileCreatureVolume * level, t, 0.25);
+    this.buses.steps.gain.setTargetAtTime(s.footstepVolume * level, t, 0.25);
+    this.buses.water.gain.setTargetAtTime(s.waterVolume * s.envVolume * level, t, 0.25);
+    this.buses.player.gain.setTargetAtTime(s.playerVolume * level, t, 0.25);
   }
   listenerPos: [number, number, number] = [0, 0, 0];
   mood: 'day' | 'night' | 'cave' | 'void' = 'day';
@@ -78,7 +97,10 @@ export class AudioEngine {
     const ctx = this.ctx;
     this.master = ctx.createGain();
     this.master.connect(ctx.destination);
-    this.buses = { music: ctx.createGain(), env: ctx.createGain(), weather: ctx.createGain(), mobs: ctx.createGain(), blocks: ctx.createGain(), ui: ctx.createGain(), player: ctx.createGain() };
+    this.buses = {
+      music: ctx.createGain(), env: ctx.createGain(), weather: ctx.createGain(), mobs: ctx.createGain(), blocks: ctx.createGain(), ui: ctx.createGain(), player: ctx.createGain(),
+      friendly: ctx.createGain(), hostile: ctx.createGain(), steps: ctx.createGain(), water: ctx.createGain(), cave: ctx.createGain(), wind: ctx.createGain(),
+    };
     for (const b of Object.values(this.buses)) b.connect(this.master);
     // noise buffer
     this.noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
@@ -97,6 +119,26 @@ export class AudioEngine {
     this.reverb.connect(rg); rg.connect(this.buses.music);
     this.applyVolumes();
     this.enabled = true;
+    if (settings.value.audioDeviceId) void this.setOutputDevice(settings.value.audioDeviceId).catch(() => { /* unsupported device id: keep system default */ });
+  }
+
+  get supportsOutputDeviceSelection(): boolean {
+    return typeof (this.ctx as (AudioContext & { setSinkId?: (id: string) => Promise<void> }) | null)?.setSinkId === 'function';
+  }
+
+  async listOutputDevices(): Promise<Array<{ deviceId: string; label: string }>> {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) return [];
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      return devices.filter((d) => d.kind === 'audiooutput').map((d) => ({ deviceId: d.deviceId, label: d.label || 'Audio output' }));
+    } catch { return []; }
+  }
+
+  async setOutputDevice(deviceId: string): Promise<boolean> {
+    const ctx = this.ctx as (AudioContext & { setSinkId?: (id: string) => Promise<void> }) | null;
+    if (!ctx?.setSinkId) return false;
+    await ctx.setSinkId(deviceId || '');
+    return true;
   }
 
   applyVolumes(): void {
@@ -107,10 +149,25 @@ export class AudioEngine {
     this.buses.env.gain.value = s.envVolume;
     this.buses.weather.gain.value = s.weatherVolume * s.envVolume;
     this.buses.mobs.gain.value = s.mobVolume * this.duckLevel;
+    this.buses.friendly.gain.value = s.mobVolume * s.friendlyCreatureVolume * this.duckLevel;
+    this.buses.hostile.gain.value = s.mobVolume * s.hostileCreatureVolume * this.duckLevel;
     this.buses.blocks.gain.value = s.blockVolume * this.duckLevel;
+    this.buses.steps.gain.value = s.footstepVolume * this.duckLevel;
+    this.buses.water.gain.value = s.waterVolume * s.envVolume * this.duckLevel;
+    this.buses.cave.gain.value = s.caveVolume * s.envVolume;
+    this.buses.wind.gain.value = s.windVolume * s.envVolume;
     this.buses.ui.gain.value = s.uiVolume;
     this.buses.player.gain.value = s.playerVolume * this.duckLevel;
     if (this.fileEl) this.fileEl.volume = AudioEngine.FILE_VOLUME * s.musicVolume * s.masterVolume * this.jukeboxLevel;
+    if (this.appliedMusicFrequency !== s.musicFrequency) {
+      this.appliedMusicFrequency = s.musicFrequency;
+      if (!this.jukeboxPlaying) { this.musicTimer = 0; this.nextMusic = this.musicDelay(); }
+    }
+  }
+
+  private musicDelay(): number {
+    const average = 60 + (100 - settings.value.musicFrequency) * 12;
+    return average * (0.64 + Math.random() * 0.72);
   }
 
   setListener(x: number, y: number, z: number, fx: number, fy: number, fz: number): void {
@@ -131,7 +188,7 @@ export class AudioEngine {
     const ctx = this.ctx!;
     const g = ctx.createGain();
     g.gain.value = opts.volume ?? 1;
-    if (opts.pos) {
+    if (opts.pos && settings.value.positionalAudio) {
       const dx = opts.pos[0] - this.listenerPos[0], dy = opts.pos[1] - this.listenerPos[1], dz = opts.pos[2] - this.listenerPos[2];
       if (dx * dx + dy * dy + dz * dz > 40 * 40) return null; // out of earshot: caller skips synthesis
       const p = ctx.createPanner();
@@ -172,8 +229,10 @@ export class AudioEngine {
     const p = opts.pitch ?? 1;
     const [kind, mat] = name.split('.');
     // player action cues get their own mixer channel; weather loops (rain/wind) hang off the weather bus
-    const bus: Bus = kind === 'ui' || kind === 'click' ? 'ui' : kind === 'mob' ? 'mobs' : kind === 'env' ? 'env'
-      : PLAYER_CUES.has(kind) ? 'player' : 'blocks';
+    const bus: Bus = opts.bus ?? (kind === 'ui' || kind === 'click' ? 'ui' : kind === 'mob' ? 'mobs' : kind === 'env' ? 'env'
+      : kind === 'step' ? 'steps' : kind === 'splash' || kind === 'swim' ? 'water'
+        : PLAYER_CUES.has(kind) ? 'player' : 'blocks');
+    if (settings.value.soundCaptions && this.onCaption && kind !== 'ui' && kind !== 'click' && kind !== 'inv') this.onCaption(soundCaption(name));
     const d = this.out(opts, bus);
     if (!d) return;
     const r = () => 0.9 + Math.random() * 0.2;
@@ -419,7 +478,7 @@ export class AudioEngine {
       const src = ctx.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true; src.playbackRate.value = 0.5;
       this.windFilter = ctx.createBiquadFilter(); this.windFilter.type = 'bandpass'; this.windFilter.Q.value = 0.7; this.windFilter.frequency.value = 350;
       this.windGain = ctx.createGain(); this.windGain.gain.value = 0;
-      src.connect(this.windFilter); this.windFilter.connect(this.windGain); this.windGain.connect(this.buses.weather);
+      src.connect(this.windFilter); this.windFilter.connect(this.windGain); this.windGain.connect(this.buses.wind);
       src.start();
     }
     const windTarget = underground || inVoid || underwater ? 0 : 0.03 + wind * 0.22 + rainIntensity * 0.06;
@@ -433,7 +492,7 @@ export class AudioEngine {
       this.waterGain = ctx.createGain(); this.waterGain.gain.value = 0;
       this.waterLfo = ctx.createOscillator(); this.waterLfo.frequency.value = 0.4;
       const lg = ctx.createGain(); lg.gain.value = 60; this.waterLfo.connect(lg); lg.connect(f.frequency); this.waterLfo.start();
-      src.connect(f); f.connect(this.waterGain); this.waterGain.connect(this.buses.env);
+      src.connect(f); f.connect(this.waterGain); this.waterGain.connect(this.buses.water);
       src.start();
     }
     this.waterGain.gain.setTargetAtTime(underwater ? 0.5 : 0, ctx.currentTime, 0.3);
@@ -458,11 +517,11 @@ export class AudioEngine {
     if (this.caveTimer <= 0) {
       this.caveTimer = 12 + Math.random() * 25;
       if (underwater) { /* muffled: no surface one-shots */ }
-      else if (underground || inVoid) this.play(Math.random() < 0.6 ? 'env.cave' : 'env.drip', { volume: 0.8, bus: 'env' });
-      else if (rainIntensity > 0.5 || wind > 0.5) this.play('env.gust', { volume: 0.7, bus: 'env' });
+      else if (underground || inVoid) this.play(Math.random() < 0.6 ? 'env.cave' : 'env.drip', { volume: 0.8, bus: 'cave' });
+      else if (rainIntensity > 0.5 || wind > 0.5) this.play('env.gust', { volume: 0.7, bus: 'wind' });
       else if (night) this.play(Math.random() < 0.7 ? 'env.cricket' : 'env.owl', { volume: 0.6, bus: 'env' });
       else if (Math.random() < 0.6) this.play('env.bird', { volume: 0.5, bus: 'env' });
-      else this.play('env.wind', { volume: 0.5, bus: 'env' });
+      else this.play('env.wind', { volume: 0.5, bus: 'wind' });
       if (underground) this.caveTimer *= 0.7; // caves are busier
     }
     this.mood = inVoid ? 'void' : underground ? 'cave' : night ? 'night' : 'day';
@@ -475,7 +534,7 @@ export class AudioEngine {
     if (this.musicPlaying && !this.fileEl && ctx.currentTime >= this.musicEndsAt) {
       this.musicPlaying = false;
       this.generatedGain = null;
-      if (!this.jukeboxPlaying) this.nextMusic = 420 + Math.random() * 480;
+      if (!this.jukeboxPlaying) this.nextMusic = this.musicDelay();
     }
     this.musicTimer += dt;
     if (!this.musicPlaying && (this.jukeboxPlaying || this.musicTimer > this.nextMusic)) {
@@ -504,7 +563,7 @@ export class AudioEngine {
     this.jukeboxLevel = 1;
     this.playlistTracks = [];
     this.musicTimer = 0;
-    this.nextMusic = 420 + Math.random() * 480;
+    this.nextMusic = this.musicDelay();
     this.trackI = -1;
   }
 
@@ -529,7 +588,7 @@ export class AudioEngine {
     this.musicPlaying = false;
     this.playlistTracks = [];
     this.musicTimer = 0;
-    this.nextMusic = 420 + Math.random() * 480;
+    this.nextMusic = this.musicDelay();
   }
 
   private fadeGeneratedMusic(): void {
@@ -575,7 +634,7 @@ export class AudioEngine {
       // roughly 10-20 minutes between pieces, so the world is usually just its own ambience and a
       // track lands as punctuation. Constant music also fights the environment sounds (wind, water,
       // mobs) for attention, which is a large part of "the music feels wrong".
-      this.musicTimer = 0; this.nextMusic = 420 + Math.random() * 480; // ~7-15 min of quiet
+      this.musicTimer = 0; this.nextMusic = this.musicDelay();
     });
     el.addEventListener('error', () => {
       if (this.fileEl !== el) return;

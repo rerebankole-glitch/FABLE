@@ -88,8 +88,10 @@ export class SunHeightMap {
    * True if a block should hide the sun. Leaves are excluded deliberately -- see the header note.
    * Kept here rather than in the mesher so the rule sits next to the thing that depends on it.
    */
-  static opaqueForSun(name: string, opaque: boolean): boolean {
-    return opaque && !name.endsWith('leaves');
+  static opaqueForSun(name: string, opaque: boolean, leavesSolid = false): boolean {
+    if (!opaque) return false;
+    // Fast-graphics leaves are solid cubes: they join the column test like any other block.
+    return leavesSolid || !name.endsWith('leaves');
   }
 
   /**

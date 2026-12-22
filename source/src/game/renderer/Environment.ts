@@ -67,6 +67,23 @@ export class Environment {
   setLinearOut(v: boolean): void { this.linearOut = v; }
   /** cloud layer height in blocks (settings) */
   cloudHeight = 150;
+  /** clouds mode (settings): fancy = blocky cells + a second offset layer; fast = one smooth layer */
+  cloudMode: 'off' | 'fast' | 'fancy' = 'fancy';
+  private cloudsFancy: THREE.Mesh | null = null;
+  private cloudTex: THREE.DataTexture | null = null;
+  /** Apply the clouds mode: texture filtering plus the fancy second layer. No-op when unchanged. */
+  setCloudMode(mode: 'off' | 'fast' | 'fancy'): void {
+    if (mode === this.cloudMode && this.cloudTex) return;
+    this.cloudMode = mode;
+    const tex = this.cloudTex;
+    if (tex) {
+      if (mode === 'fancy') { tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter; }
+      else { tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearFilter; }
+      tex.generateMipmaps = false;
+      tex.needsUpdate = true;
+    }
+    if (this.cloudsFancy) this.cloudsFancy.visible = mode === 'fancy' && this.clouds.visible;
+  }
 
   // Day sky measured off Minecraft screenshots (the player sent a stack of them):
   //   zenith  rgb( 72, 116, 200)   #4874c8
@@ -149,56 +166,79 @@ export class Environment {
 
     // Clouds.
     //
-    // The old layer was random noise box-blurred over 5x5 and thresholded, which produced a soft,
-    // uniform dither of blobs whose silhouette changed with the threshold. Minecraft's clouds are
-    // crisp-edged irregular masses: big flat white areas with sharp, genuinely lumpy borders.
+    // Minecraft clouds are unions of flat rectangles on a fixed 12-block grid: a smooth noise
+    // field is sampled once per grid cell and each cell is wholly on or off, so every edge is a
+    // straight axis-aligned segment and the layer reads as stacked white slabs. The old layer
+    // thresholded a per-pixel fractal, which gave organic blob silhouettes and, seen at grazing
+    // angles, huge stretched triangles.
     //
-    // So: fractal value noise (three octaves, which gives large masses with detail on their edges),
-    // thresholded hard for the crisp edge, at 4x the resolution so the silhouettes are not blocky.
-    // The alpha is kept binary - antialiasing is what made the old layer look like fog.
+    // So: evaluate a tileable fractal field at CELL centres only, then fill whole cells. With a
+    // 512-block texture tile (see update(): repeat cancels the plane scale) and 32 cells across,
+    // one cell is 16 blocks on the ground -- the same chunky rectangle scale as vanilla.
     const cw = 256;
+    const cellPx = 8;
+    const cells = cw / cellPx;
     const cdata = new Uint8Array(cw * cw * 4);
-    const cn = new Float32Array(cw * cw);
-    const cn2 = new Float32Array(cw * cw);
-    const cn3 = new Float32Array(cw * cw);
-    const crnd = mulberry32(99);
-    for (let i = 0; i < cn.length; i++) { cn[i] = crnd(); cn2[i] = crnd(); cn3[i] = crnd(); }
-    const sample = (arr: Float32Array, period: number, x: number, y: number): number => {
-      // tileable bilinear sample of a `period x period` lattice
-      const fx = (x / cw) * period, fy = (y / cw) * period;
+    const mkLat = (seed: number) => {
+      const r = mulberry32(seed);
+      const a = new Float32Array(64 * 64);
+      for (let i = 0; i < a.length; i++) a[i] = r();
+      return a;
+    };
+    const latA = mkLat(99), latB = mkLat(7), latC = mkLat(31);
+    const latVal = (lat: Float32Array, period: number, cx: number, cy: number): number => {
+      const fx = (cx / cells) * period, fy = (cy / cells) * period;
       const x0 = Math.floor(fx), y0 = Math.floor(fy);
       const tx = fx - x0, ty = fy - y0;
-      const w = (a: number, b: number) => arr[(((b % period) + period) % period) * period + (((a % period) + period) % period)];
+      const w = (a: number, b: number) => lat[(((b % period) + period) % period) * period + (((a % period) + period) % period)];
       const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
       const a = w(x0, y0) + (w(x0 + 1, y0) - w(x0, y0)) * sx;
       const b = w(x0, y0 + 1) + (w(x0 + 1, y0 + 1) - w(x0, y0 + 1)) * sx;
       return a + (b - a) * sy;
     };
-    for (let i = 0; i < cw * cw; i++) {
-      const x = i % cw, y = Math.floor(i / cw);
-      const f = sample(cn, 8, x, y) * 0.55 + sample(cn2, 16, x, y) * 0.30 + sample(cn3, 32, x, y) * 0.15;
-      const v = f > 0.545 ? 255 : 0;
-      cdata[i * 4] = 255; cdata[i * 4 + 1] = 255; cdata[i * 4 + 2] = 255; cdata[i * 4 + 3] = v;
+    for (let cy = 0; cy < cells; cy++) {
+      for (let cx = 0; cx < cells; cx++) {
+        const f = latVal(latA, 6, cx, cy) * 0.55 + latVal(latB, 13, cx, cy) * 0.30 + latVal(latC, 27, cx, cy) * 0.15;
+        if (f <= 0.53) continue;
+        for (let y = cy * cellPx; y < (cy + 1) * cellPx; y++) {
+          for (let x = cx * cellPx; x < (cx + 1) * cellPx; x++) {
+            const i = (y * cw + x) * 4;
+            cdata[i] = 255; cdata[i + 1] = 255; cdata[i + 2] = 255; cdata[i + 3] = 255;
+          }
+        }
+      }
     }
     const ctex = new THREE.DataTexture(cdata, cw, cw, THREE.RGBAFormat);
     ctex.magFilter = THREE.NearestFilter; ctex.minFilter = THREE.NearestFilter;
     ctex.wrapS = ctex.wrapT = THREE.RepeatWrapping;
     ctex.repeat.set(2, 2);
     ctex.needsUpdate = true;
+    this.cloudTex = ctex;
     const cg = new THREE.PlaneGeometry(2048, 2048);
     cg.rotateX(-Math.PI / 2);
-    const cloudMat = new THREE.MeshBasicMaterial({ map: ctex, transparent: true, opacity: 0.92, depthWrite: false, side: THREE.DoubleSide, fog: false });
-    // fade the clouds out towards the far plane instead of clipping them hard
-    cloudMat.onBeforeCompile = (shader) => {
-      shader.uniforms.uCloudFade = this.cloudFade;
-      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vCloudDist;').replace('#include <project_vertex>', '#include <project_vertex>\n\tvCloudDist = length(mvPosition.xyz);');
-      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uCloudFade;\nvarying float vCloudDist;').replace('#include <dithering_fragment>', '#include <dithering_fragment>\n\tgl_FragColor.a *= 1.0 - smoothstep(uCloudFade * 0.55, uCloudFade, vCloudDist);');
+    const mkCloudMat = (opacity: number) => {
+      const m = new THREE.MeshBasicMaterial({ map: ctex, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, fog: false });
+      // fade the clouds out towards the far plane instead of clipping them hard
+      m.onBeforeCompile = (shader) => {
+        shader.uniforms.uCloudFade = this.cloudFade;
+        shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vCloudDist;').replace('#include <project_vertex>', '#include <project_vertex>\n\tvCloudDist = length(mvPosition.xyz);');
+        shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uCloudFade;\nvarying float vCloudDist;').replace('#include <dithering_fragment>', '#include <dithering_fragment>\n\tgl_FragColor.a *= 1.0 - smoothstep(uCloudFade * 0.55, uCloudFade, vCloudDist);');
+      };
+      return m;
     };
-    this.clouds = new THREE.Mesh(cg, cloudMat);
+    this.clouds = new THREE.Mesh(cg, mkCloudMat(0.92));
     this.clouds.position.y = 150;
     this.clouds.renderOrder = -8;
     this.clouds.frustumCulled = false;
     this.group.add(this.clouds);
+    // Fancy graphics: a second slab offset below/ahead of the main layer, so the cloud deck gets
+    // parallax depth instead of reading as one flat sheet (the reference's 3D-ish fancy clouds).
+    this.cloudsFancy = new THREE.Mesh(cg, mkCloudMat(0.5));
+    this.cloudsFancy.position.y = 142;
+    this.cloudsFancy.renderOrder = -8;
+    this.cloudsFancy.frustumCulled = false;
+    this.cloudsFancy.visible = false;
+    this.group.add(this.cloudsFancy);
 
     // rain: drawn as short vertical streaks (line segments); snow reuses the same buffer with short segments
     const rn = 1400;
@@ -263,12 +303,18 @@ export class Environment {
     this.moon.lookAt(camPos);
     this.stars.rotation.set(0, 0, (dayTime / 24000) * Math.PI * 2);
     this.clouds.visible = clouds;
+    if (this.cloudsFancy) this.cloudsFancy.visible = clouds && this.cloudMode === 'fancy';
     // keep the cloud plane inside the camera frustum (camera.far = renderDistance*16+200) without changing cloud size
     const k = Math.min(1, (this.farPlane * 0.92) / 1024);
     this.cloudFade.value = this.farPlane * 0.9;
     this.clouds.scale.setScalar(k);
     this.clouds.position.x = camPos.x; this.clouds.position.z = camPos.z;
     this.clouds.position.y = Math.max(this.cloudHeight, camPos.y + 40);
+    if (this.cloudsFancy) {
+      this.cloudsFancy.scale.setScalar(k);
+      this.cloudsFancy.position.x = camPos.x + 26; this.cloudsFancy.position.z = camPos.z + 34;
+      this.cloudsFancy.position.y = Math.max(this.cloudHeight - 7, camPos.y + 33);
+    }
     this.cloudDrift += dt * 0.6;
     const ctex = (this.clouds.material as THREE.MeshBasicMaterial).map!;
     ctex.repeat.set(4 * k, 4 * k);
@@ -319,6 +365,7 @@ export class Environment {
     (this.moon.material as THREE.MeshBasicMaterial).opacity = 1 - rainT * 0.85;
     (this.clouds.material as THREE.MeshBasicMaterial).color.setScalar(0.14 + 0.86 * day - rainT * 0.35 * day);
     (this.clouds.material as THREE.MeshBasicMaterial).opacity = 0.75 + rainT * 0.25;
+    if (this.cloudsFancy) (this.cloudsFancy.material as THREE.MeshBasicMaterial).opacity = 0.34 + rainT * 0.2;
 
     // fog colour & daylight
     this.fogColor.copy(this.tmpB);

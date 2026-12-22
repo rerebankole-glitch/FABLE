@@ -30,10 +30,26 @@ const S = CHUNK_SIZE;
 const MARGIN = 5;
 const PAD = S + MARGIN * 2;
 
+/** The Emberdeep's three regions, picked per column by one continent-scale noise field — the
+    same data-driven shape as the overworld's biome table: terrain numbers live here and the
+    generator just reads the row. Ashen Wastes is the original single-biome look; Basalt Spires
+    lift ridged columns out of the lava; Lumen Caverns raise the floor and grow crystal light. */
+export const VOID_REGIONS = [
+  { name: 'Ashen Wastes', floorBase: 30, floorAmp: 14, detailAmp: 4, spire: 0, caveBias: 0, lumenCeil: 0.02, lumenFloor: 0.005, flyer: 0.2, archer: 0, cube: 0 },
+  { name: 'Basalt Spires', floorBase: 22, floorAmp: 10, detailAmp: 3, spire: 64, caveBias: 0, lumenCeil: 0.012, lumenFloor: 0.004, flyer: 0.3, archer: 0.1, cube: 0 },
+  { name: 'Lumen Caverns', floorBase: 40, floorAmp: 12, detailAmp: 5, spire: 0, caveBias: -0.1, lumenCeil: 0.07, lumenFloor: 0.035, flyer: 0.1, archer: 0, cube: 0.22 },
+] as const;
+
+/** Which Emberdeep region a region-noise value belongs to (0 ashen, 1 basalt, 2 caverns). */
+export function voidRegionIndex(noise: number): number {
+  return noise < -0.24 ? 1 : noise > 0.26 ? 2 : 0;
+}
+
 export class Generator {
   private cont: Simplex; private ero: Simplex; private peaks: Simplex; private temp: Simplex; private humid: Simplex;
   private river: Simplex; private detail: Simplex; private hills: Simplex; private cave1: Simplex; private cave2: Simplex;
   private cave3: Simplex; private mush: Simplex; private chamber: Simplex; private ravine: Simplex; private shaft: Simplex;
+  private voidRegion: Simplex; private voidSpire: Simplex;
   seed: number;
   /** Per-seed terrain personality: every world rolls its own continent scale, sea level bias,
    * mountain power, ridge-cliff size and mountain start height, so two seeds never sculpt the
@@ -48,6 +64,7 @@ export class Generator {
     this.detail = new Simplex(s + 7); this.hills = new Simplex(s + 8); this.cave1 = new Simplex(s + 9);
     this.cave2 = new Simplex(s + 10); this.cave3 = new Simplex(s + 11); this.mush = new Simplex(s + 12);
     this.chamber = new Simplex(s + 13); this.ravine = new Simplex(s + 14); this.shaft = new Simplex(s + 15);
+    this.voidRegion = new Simplex(s + 16); this.voidSpire = new Simplex(s + 17);
     const rng = mulberry32((hash2(s, 0x51e4, 0x81a7) >>> 0) || 1);
     this.contScale = 950 + rng() * 2300;      // continent wavelength: small archipelagos .. vast supercontinents
     // Land/sea balance. This used to be (rng()-0.5)*0.55, i.e. a MEAN OF ZERO -- which centres the
@@ -55,10 +72,10 @@ export class Generator {
     // interesting land biomes starved (measured: Badlands 0.1%, Swamp 0.3%, Desert 0.4%). Biasing
     // the mean landward keeps the full range of worlds (archipelago .. supercontinent) while making
     // the typical world one a player can actually explore on foot.
-    this.seaBias = 0.22 + (rng() - 0.5) * 0.5;
-    this.mtnPower = 0.72 + rng() * 0.95;      // 0.72x .. 1.67x mountain amplitude
+    this.seaBias = 0.38 + (rng() - 0.5) * 0.5;
+    this.mtnPower = 0.7 + rng() * 0.55;       // 0.7x .. 1.25x mountain amplitude
     this.hillPower = 0.75 + rng() * 0.75;     // how rolling the lowlands are
-    this.mtnFrom = 0.3 + rng() * 0.14;        // ridge height at which peaks start rising
+    this.mtnFrom = 0.42 + rng() * 0.16;       // ridge height at which peaks start rising
     this.terrN = 4 + Math.floor(rng() * 5);   // cliff terrace quantisation (4 .. 8)
   }
 
@@ -97,7 +114,7 @@ export class Generator {
     let c = clamp(this.cont.fbm2(x / this.contScale, z / this.contScale, 4) * 1.6 + this.seaBias, -1, 1);
     if (this.opts.worldType === 'islands') c -= 0.45;
     const e = (this.ero.fbm2(x / 700, z / 700, 3) + 1) / 2;
-    const p = this.peaks.ridged2(x / 320, z / 320, 3);
+    const p = this.peaks.ridged2(x / 470, z / 470, 3);
     const d = this.detail.fbm2(x / 45, z / 45, 3);
     const hl = (this.hills.fbm2(x / 130, z / 130, 3) + 1) / 2;
     const amp = this.opts.worldType === 'amplified' ? 1.9 : 1;
@@ -154,6 +171,10 @@ export class Generator {
         mushroom = true;
       }
     }
+    // World height is 128; stacked hill + mountain + detail terms used to sail past it (peaks
+    // measured at y 144-159), silently truncating the tops of the tallest cones. Cap land below
+    // the build limit so summits stay inside the world, like Minecraft's height limit.
+    h = Math.min(h, this.opts.worldType === 'amplified' ? 126 : 118);
     t -= Math.max(0, h - 88) * 0.012;
     let biome: number;
     const isRiver = c > -0.12 && riverN < 0.03 * 0.7;
@@ -240,6 +261,10 @@ export class Generator {
         const wx = ox + lx, wz = oz + lz;
         biomes[lx * S + lz] = col.biome;
         const base = blockIndex(lx, 0, lz);
+        // Steepest drop to a neighbour column: Minecraft exposes bare stone on steep mountain
+        // faces and keeps grass/dirt on gentler slopes, instead of the whole range being rock.
+        const nbMin = Math.min(colAt(lx - 1, lz).h, colAt(lx + 1, lz).h, colAt(lx, lz - 1).h, colAt(lx, lz + 1).h);
+        const steepFace = h - nbMin >= 4;
         const soilDepth = 3 + Math.floor(hash2(seed, wx, wz) * 2);
         const stoneTop = h - soilDepth;
         const deepLine = 14 + Math.floor(hash2(seed ^ 77, wx, wz) * 5);
@@ -257,8 +282,8 @@ export class Generator {
               } else id = biome.filler;
               if (col.biome === BIOME.BADLANDS && y < h && ((y >> 1) & 1) === 0 && hash2(seed ^ 5, y, 0) < 0.4) id = B.RED_SAND;
             } else id = y < deepLine ? B.DEEP_STONE : B.STONE;
-            // mountains: bare stone above tree line
-            if (col.biome === BIOME.MOUNTAINS && y === h && h > 100) id = B.STONE;
+            // mountains: bare stone on steep faces and above the tree line, grass/dirt elsewhere
+            if (y === h && (col.biome === BIOME.MOUNTAINS || col.biome === BIOME.SNOWY_MOUNTAINS) && (steepFace || h > 104)) id = B.STONE;
           } else if (y <= SEA_LEVEL) {
             id = B.WATER;
             if (y === SEA_LEVEL && col.temp < 0.16) id = B.ICE;
@@ -674,19 +699,30 @@ export class Generator {
     for (let lx = 0; lx < S; lx++) for (let lz = 0; lz < S; lz++) {
       const wx = ox + lx, wz = oz + lz;
       const base = blockIndex(lx, 0, lz);
+      // Region pick: one continent-scale field decides which of the Emberdeep's three faces
+      // this column belongs to; VOID_REGIONS carries the shape numbers.
+      const region = VOID_REGIONS[voidRegionIndex(this.voidRegion.fbm2(wx / 230, wz / 230, 2))];
       const floorN = this.hills.fbm2(wx / 90, wz / 90, 3);
-      const floorH = 30 + floorN * 14 + this.detail.fbm2(wx / 30, wz / 30, 2) * 4;
+      const floorH = region.floorBase + floorN * region.floorAmp + this.detail.fbm2(wx / 30, wz / 30, 2) * region.detailAmp;
+      // Basalt Spires: ridged noise lifts whole columns out of the lava sea.
+      let spireTop = floorH;
+      if (region.spire > 0) {
+        const r = this.voidSpire.ridged2(wx / 18, wz / 18, 1);
+        const t = Math.max(0, (r - 0.45) / 0.55);
+        spireTop = Math.min(92, floorH + Math.pow(t, 1.5) * region.spire);
+      }
       for (let y = 0; y < H; y++) {
         let id: number = B.AIR;
         if (y < 2 || y > H - 3) id = B.BEDROCK;
         else if (y < floorH) id = B.HELLSTONE;
+        else if (y < spireTop) id = B.BASALT;
         else if (y <= LAVA) id = B.LAVA;
         else if (y > 100) {
           const n = this.cave1.noise3D(wx / 40, y / 25, wz / 40);
-          if (n + (y - 100) / 25 > 0.55) id = B.HELLSTONE;
+          if (n + (y - 100) / 25 > 0.55 + region.caveBias) id = B.HELLSTONE;
         } else {
           const n = this.cave2.noise3D(wx / 38, y / 32, wz / 38) + this.cave3.noise3D(wx / 15, y / 15, wz / 15) * 0.3;
-          if (n > 0.52) id = B.HELLSTONE;
+          if (n > 0.52 + region.caveBias) id = B.HELLSTONE;
         }
         data[base + y] = id;
       }
@@ -695,24 +731,78 @@ export class Generator {
       // light in this dimension comes from above and below rather than from a sky.
       const vein = this.detail.fbm2(wx / 26, wz / 26, 3);
       for (let y = 3; y < H - 3; y++) {
-        if (data[base + y] !== B.HELLSTONE) continue;
+        const host = data[base + y];
+        if (host !== B.HELLSTONE && host !== B.BASALT) continue;
         const r = hash2(this.seed ^ 0x3333, wx + y * 131, wz);
         const banded = vein + this.detail.fbm2((wx + y * 7) / 34, (wz - y * 5) / 34, 2) * 0.7;
         const ceiling = data[base + y + 1] === B.AIR;
         const floorFace = data[base + y - 1] === B.AIR;
-        if (banded > 0.62) data[base + y] = B.VOIDSTONE;
-        if (r < 0.02 && ceiling && y > LAVA + 6) data[base + y] = B.LUMEN;
-        else if (r < 0.005 && floorFace) data[base + y] = B.LUMEN;
+        if (host === B.HELLSTONE && banded > 0.62) data[base + y] = B.VOIDSTONE;
+        if (r < region.lumenCeil && ceiling && y > LAVA + 6) data[base + y] = B.LUMEN;
+        else if (r < region.lumenFloor && floorFace) data[base + y] = B.LUMEN;
         else if (r > 0.995) data[base + y] = B.EMBER_ORE;
-        else if (r > 0.9925 && y < 40) data[base + y] = B.GOLD_ORE;
+        else if (r > 0.9925 && y < 40 && host === B.HELLSTONE) data[base + y] = B.GOLD_ORE;
       }
       let top = H - 3; while (top > 0 && data[base + top] === B.AIR) top--;
       heights[lx * S + lz] = top;
       biomes[lx * S + lz] = BIOME.BADLANDS;
     }
-    if (hash2(this.seed ^ 0xf0f, cx, cz) < 0.05) {
+    // ---- Emberdeep fortress: a walled stronghold raised around the Wyrm's arena. Rare, and
+    // only where the centre column stands on rock above the lava sea. The island body is filled
+    // down to the lava so the walls always have somewhere to stand.
+    let fortressBuilt = false;
+    if (hash2(this.seed ^ 0xf5f, cx, cz) < 0.012) {
+      const fy = heights[8 * S + 8];
+      const fTop = data[blockIndex(8, fy, 8)];
+      if ((fTop === B.HELLSTONE || fTop === B.BASALT) && fy > LAVA + 2 && fy < 100) {
+        fortressBuilt = true;
+        const setB = (lx: number, y: number, lz: number, id: number) => {
+          if (lx >= 1 && lx <= 15 && lz >= 1 && lz <= 15 && y >= 0 && y < H) data[blockIndex(lx, y, lz)] = id;
+        };
+        for (let lx = 1; lx <= 15; lx++) for (let lz = 1; lz <= 15; lz++) {
+          for (let y = LAVA; y < fy; y++) setB(lx, y, lz, B.HELLSTONE);
+          setB(lx, fy, lz, B.VOIDSTONE);
+          for (let y = fy + 1; y <= fy + 16; y++) setB(lx, y, lz, B.AIR);
+        }
+        // perimeter wall with a basalt coping row and a south entrance
+        for (let lx = 1; lx <= 15; lx++) for (let lz = 1; lz <= 15; lz++) {
+          if (lx !== 1 && lx !== 15 && lz !== 1 && lz !== 15) continue;
+          for (let y = fy + 1; y <= fy + 5; y++) {
+            if (lz === 15 && lx >= 7 && lx <= 8 && y <= fy + 3) continue;
+            setB(lx, y, lz, y === fy + 5 ? B.BASALT : B.VOIDSTONE);
+          }
+        }
+        // corner beacon towers
+        for (const [lx, lz] of [[2, 2], [13, 2], [2, 13], [13, 13]]) {
+          for (let y = fy + 1; y <= fy + 9; y++) for (let dx = 0; dx <= 1; dx++) for (let dz = 0; dz <= 1; dz++) setB(lx + dx, y, lz + dz, B.BASALT);
+          setB(lx, fy + 10, lz, B.LUMEN); setB(lx + 1, fy + 10, lz + 1, B.LUMEN);
+        }
+        // arena: four basalt pillars with lumen caps around a raised centre dais
+        for (const [lx, lz] of [[5, 5], [10, 5], [5, 10], [10, 10]]) {
+          for (let y = fy + 1; y <= fy + 4; y++) setB(lx, y, lz, B.BASALT);
+          setB(lx, fy + 5, lz, B.LUMEN);
+        }
+        for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) setB(8 + dx, fy + 1, 8 + dz, B.BASALT);
+        // treasure corners and the garrison — the Wyrm itself holds court above the dais
+        setB(3, fy + 1, 3, B.CHEST); loot.push({ x: ox + 3, y: fy + 1, z: oz + 3, table: 'fortress' });
+        setB(12, fy + 1, 12, B.CHEST); loot.push({ x: ox + 12, y: fy + 1, z: oz + 12, table: 'fortress' });
+        spawns.push({ type: 'void_wyrm', x: ox + 8.5, y: fy + 7, z: oz + 8.5 });
+        spawns.push({ type: 'stone_guardian', x: ox + 5.5, y: fy + 1, z: oz + 8.5 });
+        spawns.push({ type: 'stone_guardian', x: ox + 10.5, y: fy + 1, z: oz + 8.5 });
+        spawns.push({ type: 'void_archer', x: ox + 3.5, y: fy + 10, z: oz + 2.5 });
+        spawns.push({ type: 'void_archer', x: ox + 13.5, y: fy + 10, z: oz + 14.5 });
+        // heights must describe the fortress, not the buried terrain
+        for (let lx = 1; lx <= 15; lx++) for (let lz = 1; lz <= 15; lz++) {
+          let y = H - 4;
+          while (y > 0 && data[blockIndex(lx, y, lz)] === B.AIR) y--;
+          heights[lx * S + lz] = y;
+        }
+      }
+    }
+    if (!fortressBuilt && hash2(this.seed ^ 0xf0f, cx, cz) < 0.05) {
       const lx = 8, lz = 8, y = heights[lx * S + lz];
-      if (data[blockIndex(lx, y, lz)] === B.HELLSTONE) {
+      const topId = data[blockIndex(lx, y, lz)];
+      if (topId === B.HELLSTONE || topId === B.BASALT) {
         for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
           const idx = blockIndex(lx + dx, y + 1, lz + dz);
           data[idx] = B.VOIDSTONE;
@@ -722,7 +812,14 @@ export class Generator {
         spawns.push({ type: 'stone_guardian', x: ox + lx + 2.5, y: y + 2, z: oz + lz + 0.5 });
       }
     }
-    if (hash2(this.seed ^ 0xf1f, cx, cz) < 0.2) spawns.push({ type: 'shadow_flyer', x: ox + 8, y: 70, z: oz + 8 });
+    // Region residents: the chunk-centre region decides who calls this neighbourhood home.
+    // Ground mobs only spawn where the centre column actually has solid footing.
+    const home = VOID_REGIONS[voidRegionIndex(this.voidRegion.fbm2((ox + 8) / 230, (oz + 8) / 230, 2))];
+    const homeTop = heights[8 * S + 8];
+    const homeSolid = BLOCKS[data[blockIndex(8, homeTop, 8)]]?.solid ?? false;
+    if (hash2(this.seed ^ 0xf1f, cx, cz) < home.flyer) spawns.push({ type: 'shadow_flyer', x: ox + 8, y: 70, z: oz + 8 });
+    if (homeSolid && home.archer > 0 && hash2(this.seed ^ 0xf2f, cx, cz) < home.archer) spawns.push({ type: 'void_archer', x: ox + 8, y: homeTop + 1, z: oz + 8 });
+    if (homeSolid && home.cube > 0 && hash2(this.seed ^ 0xf3f, cx, cz) < home.cube) spawns.push({ type: 'sulfur_cube', x: ox + 8, y: homeTop + 1, z: oz + 8 });
     return { data, biomes, heights, spawns, loot };
   }
 }
@@ -783,21 +880,33 @@ export function placeTree(type: TreeType, x: number, y: number, z: number, rng: 
     const h = 6 + Math.floor(rng() * 3);
     for (let i = 0; i < h; i++) set(x, y + i, z, log, true);
     const top = y + h - 1;
+    crownRow(x, top - 2, z, 2, 0.34);
     crownRow(x, top - 1, z, 2, 0.28);
     crownRow(x, top, z, 2, 0.20);
     crownRow(x, top + 1, z, 1, 0.18);
     set(x, top + 2, z, leaf);
   } else if (type === 'spruce') {
-    const h = 7 + Math.floor(rng() * 5);
+    // Vanilla-style spruce: stacked square foliage tiers stepping in toward a leaf spike.
+    // The old alternating blob layers produced a thin star-stack silhouette that read as a
+    // miniature pine ornament on the peaks instead of a spruce canopy.
+    const h = 5 + Math.floor(rng() * 4);
     for (let i = 0; i < h; i++) set(x, y + i, z, log, true);
-    let r = 1;
-    for (let ly = y + h; ly >= y + 2; ly--) {
-      const layer = y + h - ly;
-      const rad = layer === 0 ? 0 : layer % 2 === 1 ? Math.min(r, 3) : Math.min(r - 1, 2);
-      if (layer % 2 === 0 && layer > 0) r++;
-      blob(x, ly, z, Math.max(rad, 0), true);
-    }
-    set(x, y + h, z, leaf); set(x, y + h + 1, z, leaf);
+    const top = y + h - 1;
+    const tier = (cy: number, r: number) => {
+      for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
+        if (r === 2 && Math.abs(dx) === r && Math.abs(dz) === r && rng() < 0.55) continue;
+        if (r === 1 && Math.abs(dx) === 1 && Math.abs(dz) === 1 && rng() < 0.35) continue;
+        set(x + dx, cy, z + dz, leaf);
+      }
+    };
+    tier(top - 3, 2);
+    tier(top - 2, 2);
+    tier(top - 1, 1);
+    tier(top, 1);
+    tier(top + 1, 1);
+    // plus-shaped cap and a single-leaf spike, like the vanilla spruce tip
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0, 0]]) set(x + dx, top + 2, z + dz, leaf);
+    set(x, top + 3, z, leaf);
   } else if (type === 'dark') {
     const h = 6 + Math.floor(rng() * 3);
     for (let i = 0; i < h; i++) { set(x, y + i, z, log, true); set(x + 1, y + i, z, log, true); set(x, y + i, z + 1, log, true); set(x + 1, y + i, z + 1, log, true); }

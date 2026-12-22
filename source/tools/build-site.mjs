@@ -1,6 +1,6 @@
-// Assembles the deployable website: site/ (landing page, play page, PWA files) + dist/index.html (the game)
-// into site-dist/. Also writes a zip for itch.io / Newgrounds / GameJolt style uploads and a Steam-ready
-// Electron folder. Run after `npm run build`:   node tools/build-site.mjs
+// Assembles the deployable website: site/ (landing page, play page, PWA files) + dist/index.html and
+// dist/fable.html (the game and its single-file download) into site-dist/. Also writes portal zips.
+// Run `npm run build:site` to build all required inputs and assemble the deployable output.
 import { cpSync, mkdirSync, rmSync, existsSync, writeFileSync, readFileSync, statSync, readdirSync } from 'node:fs';
 import { execSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -15,10 +15,11 @@ rmSync(out, { recursive: true, force: true });
 mkdirSync(join(out, 'game'), { recursive: true });
 cpSync(join(root, 'site'), out, { recursive: true });
 cpSync(game, join(out, 'game', 'index.html'));
-// The downloadable one-file build is produced by `build:single` before this script; ship it beside
-// the split build so the landing page's download link has a real target on every deploy.
+// The landing page advertises a direct single-file download. Fail the site build rather than
+// silently publishing a broken link if someone skipped the one-file build step.
 const single = join(root, 'dist', 'fable.html');
-if (existsSync(single)) cpSync(single, join(out, 'game', 'fable.html'));
+if (!existsSync(single)) throw new Error('dist/fable.html missing - run `npm run build:single` first');
+cpSync(single, join(out, 'game', 'fable.html'));
 // the split build's code/font assets live next to index.html (browser caches them between deploys)
 if (existsSync(join(root, 'dist', 'assets'))) cpSync(join(root, 'dist', 'assets'), join(out, 'game', 'assets'), { recursive: true });
 

@@ -1,5 +1,8 @@
 import { useSyncExternalStore } from 'react';
 import type { ItemStack } from '../game/core/types';
+import { settings } from '../game/core/Settings';
+import { speakText } from '../game/core/Speech';
+import { audio } from '../game/audio/Audio';
 
 export type Screen = 'menu' | 'singleplayer' | 'create' | 'multiplayer' | 'settings' | 'marketplace' | 'language' | 'credits' | 'loading' | 'game';
 
@@ -45,7 +48,7 @@ export interface HudState {
   hardcore: boolean;
 }
 
-export interface ChatLine { id: number; text: string; time: number }
+export interface ChatLine { id: number; text: string; time: number; wallTime: number }
 
 export interface StoreState {
   screen: Screen;
@@ -53,10 +56,18 @@ export interface StoreState {
   /** increments every time a game session ends so the canvas can be re-created */
   session: number;
   paused: boolean;
+  pausePanel: 'main' | 'advancements' | 'statistics' | 'feedback';
+  playerListOpen: boolean;
+  soundCaption: { text: string; at: number } | null;
+  hitMarkerAt: number;
   dead: boolean;
   deathMessage: string;
+  /** the Void Wyrm has been defeated in this session: the win screen is showing */
+  won: boolean;
   overlay: Overlay | null;
   chatOpen: boolean;
+  /** Prefilled text for the chat input (e.g. '/' when opened with the command shortcut). */
+  chatDraft: string;
   chat: ChatLine[];
   messages: ChatLine[];
   debug: string | null;
@@ -88,8 +99,9 @@ const initialHud: HudState = {
 const isMobile = typeof window !== 'undefined' && (('ontouchstart' in window && navigator.maxTouchPoints > 0) || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) && !window.matchMedia('(pointer: fine)').matches;
 
 let state: StoreState = {
-  screen: 'menu', prevScreen: 'menu', session: 0, paused: false, dead: false, deathMessage: '', overlay: null,
-  chatOpen: false, chat: [], messages: [], debug: null, loading: { stage: '', progress: 0 }, worldName: '',
+  screen: 'menu', prevScreen: 'menu', session: 0, paused: false, pausePanel: 'main', playerListOpen: false,
+  soundCaption: null, hitMarkerAt: 0, dead: false, deathMessage: '', won: false, overlay: null,
+  chatOpen: false, chatDraft: '', chat: [], messages: [], debug: null, loading: { stage: '', progress: 0 }, worldName: '',
   mobile: isMobile, tooltipItem: null, hud: initialHud, inv: 0, error: null, popups: [],
   splash: SPLASHES[Math.floor(Math.random() * SPLASHES.length)],
 };
@@ -100,6 +112,11 @@ let bumpScheduled = false;
 
 function notify(): void {
   for (const l of listeners) l();
+}
+
+const PROFANITY = /\b(?:fuck(?:er|ing|ed|s)?|shit(?:ty|ting|s)?|bitch(?:es)?|asshole(?:s)?|bastard(?:s)?|dick(?:head|s)?|piss(?:ed|ing)?|damn(?:ed)?|crap)\b/gi;
+export function filterChatMessage(text: string, enabled = settings.value.profanityFilter): string {
+  return enabled ? text.replace(PROFANITY, (word) => '*'.repeat(Math.max(3, word.length))) : text;
 }
 
 export const store = {
@@ -120,13 +137,19 @@ export const store = {
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run); else setTimeout(run, 16);
   },
   addChat(text: string): void {
-    const line = { id: nextLine++, text, time: performance.now() };
+    const speaker = text.match(/^<([^>]+)>/)?.[1]?.trim().toLocaleLowerCase();
+    if (speaker && (settings.value.mutedPlayers.some((n) => n.toLocaleLowerCase() === speaker) || settings.value.blockedPlayers.some((n) => n.toLocaleLowerCase() === speaker))) return;
+    const visibleText = filterChatMessage(text);
+    const line = { id: nextLine++, text: visibleText, time: performance.now(), wallTime: Date.now() };
     state = { ...state, chat: [...state.chat, line].slice(-100) };
+    const localPrefix = `<${settings.value.playerName.toLocaleLowerCase()}>`;
+    if (settings.value.narrator && settings.value.narrateChat) speakText(visibleText, 'chat');
+    if (settings.value.chatNotifications && !state.chatOpen && !visibleText.toLocaleLowerCase().startsWith(localPrefix)) audio.play('ui', { volume: 0.35 });
     notify();
   },
   /** Short status message shown above the hotbar (also logged to chat). */
   message(text: string): void {
-    const line = { id: nextLine++, text, time: performance.now() };
+    const line = { id: nextLine++, text, time: performance.now(), wallTime: Date.now() };
     state = { ...state, messages: [...state.messages, line].slice(-4), chat: [...state.chat, line].slice(-100) };
     notify();
   },
@@ -142,7 +165,8 @@ export const store = {
   /** Reset everything that belongs to a play session. */
   resetSession(): void {
     state = {
-      ...state, session: state.session + 1, paused: false, dead: false, deathMessage: '', overlay: null, chatOpen: false, chat: [], messages: [],
+      ...state, session: state.session + 1, paused: false, pausePanel: 'main', playerListOpen: false, soundCaption: null, hitMarkerAt: 0,
+      dead: false, deathMessage: '', won: false, overlay: null, chatOpen: false, chatDraft: '', chat: [], messages: [],
       debug: null, tooltipItem: null, hud: initialHud, worldName: '',
     };
     notify();

@@ -83,7 +83,9 @@ console.log('=== downloadable single-file build');
     ok(!/(?:src|href)="\.?\/?assets\//.test(html), 'single-file build does not reference ./assets/');
   }
   const landing = read('index.html');
-  ok(/href="game\/fable\.html"/.test(landing), 'landing page links to the single-file download');
+  ok(/href="game\/fable\.html" download="fable\.html"/.test(landing), 'deployed landing page links directly to the named single-file download');
+  const sourceLanding = read('source/site/index.html');
+  ok((sourceLanding.match(/href="game\/fable\.html" download="fable\.html"/g) ?? []).length >= 2, 'source landing page exposes the download in its header and hero');
 }
 
 console.log('=== manifest icons exist');

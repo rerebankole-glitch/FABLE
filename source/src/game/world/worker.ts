@@ -1,12 +1,13 @@
 /// <reference lib="webworker" />
 import { Generator, type GenOptions } from './Generator';
-import { Region, meshChunk } from './Mesher';
+import { Region, meshChunk, type MeshParams } from './Mesher';
 import { CHUNK_SIZE, blockIndex, chunkKey } from '../core/types';
 
 interface StoredChunk { data: Uint8Array; biomes: Uint8Array; heights: Uint8Array }
 
 let gen: Generator | null = null;
 let smooth = true;
+let meshParams: Partial<MeshParams> | undefined;
 const chunks = new Map<string, StoredChunk>();
 const region = new Region();
 const pendingEdits = new Map<string, Map<number, number>>();
@@ -19,10 +20,12 @@ self.onmessage = (e: MessageEvent) => {
     case 'init': {
       gen = new Generator(m.opts as GenOptions);
       smooth = m.smooth;
+      meshParams = m.mesh;
       break;
     }
     case 'settings': {
       smooth = m.smooth;
+      if (m.mesh) meshParams = m.mesh;
       break;
     }
     case 'gen': {
@@ -53,7 +56,7 @@ self.onmessage = (e: MessageEvent) => {
       if (!chunks.has(key)) return;
       region.load(source, m.cx, m.cz);
       region.computeLight();
-      const res = meshChunk(region, m.cx, m.cz, smooth);
+      const res = meshChunk(region, m.cx, m.cz, smooth, true, meshParams);
       const transfer = [
         res.opaque.pos.buffer, res.opaque.uv.buffer, res.opaque.light.buffer, res.opaque.color.buffer, res.opaque.flags.buffer, res.opaque.tile.buffer, res.opaque.index.buffer,
         res.water.pos.buffer, res.water.uv.buffer, res.water.light.buffer, res.water.color.buffer, res.water.flags.buffer, res.water.tile.buffer, res.water.index.buffer,

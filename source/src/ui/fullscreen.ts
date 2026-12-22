@@ -1,3 +1,5 @@
+import { settings } from '../game/core/Settings';
+
 /**
  * Fullscreen helpers shared by the title screen, the settings screen and the in-game F11 handler.
  * Uses the standard Fullscreen API with the WebKit fallback older iPads still need; every entry point
@@ -65,7 +67,7 @@ export function onFullscreenChange(cb: (on: boolean) => void): () => void {
 /** Global F11 handler (browsers only toggle their own fullscreen on F11 when the page does not handle it). */
 export function installFullscreenHotkey(): () => void {
   const onKey = (e: KeyboardEvent) => {
-    if (e.code !== 'F11' || e.repeat) return;
+    if (e.code !== settings.value.keys.fullscreen || e.repeat) return;
     e.preventDefault();
     void toggleFullscreen();
   };

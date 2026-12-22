@@ -3,12 +3,13 @@ import { store, useStore } from './ui/store';
 import { MainMenu, SinglePlayer, CreateWorld, Multiplayer, LanguageScreen, CreditsScreen } from './ui/Menus';
 import { SkinMarketplace } from './ui/SkinMarketplace';
 import { SettingsScreen } from './ui/SettingsScreen';
-import { HUD, PauseMenu, DeathScreen, LoadingScreen } from './ui/HUD';
+import { HUD, PauseMenu, DeathScreen, WinScreen, LoadingScreen } from './ui/HUD';
 import { InventoryScreen } from './ui/InventoryScreen';
 import { MobileControls } from './ui/Mobile';
 import { MenuBackground } from './ui/MenuBackground';
 import { CANVAS_ID, currentGame, onGameChange, quitToTitle } from './ui/session';
-import { settings } from './game/core/Settings';
+import { settings, effectiveUiScale } from './game/core/Settings';
+import { speakText } from './game/core/Speech';
 import { audio } from './game/audio/Audio';
 import { installFullscreenHotkey } from './ui/fullscreen';
 import type { Game } from './game/core/Game';
@@ -21,7 +22,11 @@ function useGame(): Game | null {
 
 function useSettingsVersion(): number {
   const [v, setV] = useState(0);
-  useEffect(() => settings.subscribe(() => setV((n) => n + 1)), []);
+  useEffect(() => settings.subscribe(() => {
+    currentGame()?.applySettings();
+    audio.applyVolumes();
+    setV((n) => n + 1);
+  }), []);
   return v;
 }
 
@@ -30,13 +35,14 @@ function GameLayer({ game }: { game: Game }) {
   const overlay = useStore((s) => s.overlay);
   const paused = useStore((s) => s.paused);
   const dead = useStore((s) => s.dead);
+  const won = useStore((s) => s.won);
   const mobile = useStore((s) => s.mobile);
   const screen = useStore((s) => s.screen);
   const quit = () => { quitToTitle(); };
   // Release the pointer whenever a UI layer needs the mouse.
   useEffect(() => {
-    if ((dead || paused || overlay || screen !== 'game') && document.pointerLockElement) document.exitPointerLock();
-  }, [dead, paused, overlay, screen]);
+    if ((dead || won || paused || overlay || screen !== 'game') && document.pointerLockElement) document.exitPointerLock();
+  }, [dead, won, paused, overlay, screen]);
   if (screen !== 'game') return null;
   return (
     <>
@@ -45,6 +51,7 @@ function GameLayer({ game }: { game: Game }) {
       {overlay && !dead && <InventoryScreen game={game} />}
       {paused && !dead && <PauseMenu game={game} onQuit={quit} />}
       {dead && <DeathScreen game={game} onQuit={quit} />}
+      {won && !dead && <WinScreen game={game} onQuit={quit} />}
     </>
   );
 }
@@ -58,6 +65,21 @@ export default function App() {
   const showMenuBg = !inWorld && !game;
 
   useEffect(() => installFullscreenHotkey(), []);
+  useEffect(() => {
+    const onFocus = (ev: FocusEvent) => {
+      if (!settings.value.narrator || !settings.value.narrateMenus) return;
+      const target = ev.target as HTMLElement | null;
+      if (!target) return;
+      const control = target.closest('button, input, select, [role="button"], a') as HTMLElement | null;
+      if (!control) return;
+      const label = control.getAttribute('aria-label') || control.getAttribute('title') ||
+        control.querySelector('.mc-btn-inner')?.textContent || control.closest('.mc-input-wrap')?.textContent ||
+        control.textContent || (control as HTMLInputElement).placeholder || '';
+      speakText(label, 'menu');
+    };
+    document.addEventListener('focusin', onFocus, true);
+    return () => document.removeEventListener('focusin', onFocus, true);
+  }, []);
   // Browsers only allow audio to start from a user gesture. Create the mixer on the first gesture
   // anywhere (pointer or key), so the first button press already has a live context and its click
   // sound plays - previously that press was spent merely unlocking audio.
@@ -71,11 +93,21 @@ export default function App() {
     };
   }, []);
   useEffect(() => {
-    document.documentElement.style.setProperty('--ui-scale', String(settings.value.uiScale));
+    document.documentElement.style.setProperty('--ui-scale', String(effectiveUiScale(settings.value)));
     document.documentElement.style.setProperty('--text-scale', String(settings.value.textScale));
+    document.documentElement.style.setProperty('--menu-blur', `${settings.value.menuBlur}px`);
     document.documentElement.classList.toggle('reduced-flashing', settings.value.reducedFlashing);
+    document.documentElement.classList.toggle('high-contrast-ui', settings.value.highContrastUI);
+    document.documentElement.classList.toggle('colorblind-ui', settings.value.colorblindUI);
     document.documentElement.lang = settings.value.language;
   });
+
+  // Auto GUI scale follows the window size, so recompute it on resize too.
+  useEffect(() => {
+    const onResize = () => document.documentElement.style.setProperty('--ui-scale', String(effectiveUiScale(settings.value)));
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   // Block the browser context menu & pinch-zoom while a world is open.
   useEffect(() => {

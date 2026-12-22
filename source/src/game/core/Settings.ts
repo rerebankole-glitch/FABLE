@@ -1,3 +1,5 @@
+import type { MeshParams } from '../world/Mesher';
+
 export interface Settings {
   renderDistance: number;
   fov: number;
@@ -16,8 +18,25 @@ export interface Settings {
   uiVolume: number;
   /** player action cues (swing / hurt / eat / level-up) */
   playerVolume: number;
+  friendlyCreatureVolume: number;
+  hostileCreatureVolume: number;
+  footstepVolume: number;
+  waterVolume: number;
+  caveVolume: number;
+  windVolume: number;
+  /** ambient music scheduling frequency: 0 = rare, 100 = frequent */
+  musicFrequency: number;
+  /** use Web Audio's positional panner for world sounds */
+  positionalAudio: boolean;
+  /** speech synthesis volume (the browser provides the actual voice/output device) */
+  speechVolume: number;
+  /** optional output device id when the browser exposes AudioContext.setSinkId */
+  audioDeviceId: string;
   sensitivity: number;
   invertMouse: boolean;
+  rawMouseInput: boolean;
+  mouseAcceleration: number;
+  wheelSensitivity: number;
   toggleSprint: boolean;
   uiScale: number;
   cameraShake: boolean;
@@ -36,6 +55,12 @@ export interface Settings {
   migratedShaderDefault: boolean;
   /** internal: set once the auto-jump default migration has been applied to a saved profile */
   migratedAutoJump: boolean;
+  /** one-time marker: weak devices were offered the performance preset automatically */
+  migratedPerf: boolean;
+  /** one-time marker: the old untouched 60 fps cap was raised to 120 */
+  migratedFps120: boolean;
+  /** dynamically step render scale / distance / effects down (and back up) to hold the target fps */
+  autoPerformance: boolean;
   /** 0 = unlimited (vsync) */
   maxFps: number;
   /** render scale: multiplier on the native device pixel ratio (0.5 .. 2, applied relative to the
@@ -57,6 +82,17 @@ export interface Settings {
   hideChecklist: boolean;
   /** show distinct outline colours for hostile / passive mobs when looked at */
   highContrastOutline: boolean;
+  highContrastUI: boolean;
+  colorblindUI: boolean;
+  narrator: boolean;
+  narratorSpeed: number;
+  narrateChat: boolean;
+  narrateMenus: boolean;
+  soundCaptions: boolean;
+  menuBlur: number;
+  showHud: boolean;
+  showStatusEffects: boolean;
+  showHitMarkers: boolean;
   sneakToggle: boolean;
   /** shader pack master switch (individual features below only apply while this is on) */
   shaders: boolean;
@@ -67,6 +103,8 @@ export interface Settings {
   shaderGodrays: boolean;
   shaderBloom: boolean;
   shaderVignette: boolean;
+  /** shader vignette strength, percentage (0..100) */
+  shaderVignetteStrength: number;
   /** overall brightness / gamma lift (0 = default, 1 = bright) */
   brightness: number;
   /** cloud height in blocks */
@@ -101,6 +139,12 @@ export interface Settings {
   sprintFov: boolean;
   /** first-person arm shown gripping held items */
   heldArm: boolean;
+  /** skin-sheet overlay toggles, applied to the live avatar and previews */
+  skinHat: boolean;
+  skinJacket: boolean;
+  skinSleeves: boolean;
+  skinPants: boolean;
+  capeEnabled: boolean;
   /** day cycle speed multiplier (1 = vanilla 20-minute day) */
   timeSpeed: number;
   /** crosshair opacity 0.2..1 */
@@ -115,27 +159,140 @@ export interface Settings {
   skinPreset: string;
   /** equipped headwear cosmetic ('none' | 'crown' | 'miner' | ...) */
   headwear: string;
+  // ---- extended options (Minecraft-style categories) ----
+  /** chunk radius (4..12) inside which entities keep ticking AI; rendered chunks beyond it idle */
+  simulationDistance: number;
+  /** pace frames to the display refresh (browsers always pace rAF; this also targets the display rate in auto-performance) */
+  vsync: boolean;
+  /** mirrors the real fullscreen state (synced by the UI) */
+  fullscreen: boolean;
+  /** drawing-buffer target: 'auto' follows renderScale, 'native' is panel DPI, the rest cap buffer height */
+  resolutionMode: 'auto' | 'native' | '720p' | '1080p' | '1440p' | '4k';
+  /** GUI scale mode; 'auto' picks from window size (see effectiveUiScale) */
+  guiScaleMode: 'auto' | '1' | '2' | '3' | '4';
+  /** cloud layer mode: off / flat fast layer / fancy blocky double layer */
+  cloudsMode: 'off' | 'fast' | 'fancy';
+  /** smooth lighting: off / minimum (interpolated light, faint AO) / maximum (full AO) */
+  smoothLightingMode: 'off' | 'minimum' | 'maximum';
+  /** entity draw distance as % of render distance (50..500); `entityDistance` blocks is derived */
+  entityDistancePercent: number;
+  /** portal / water screen distortion amount 0..100 (%) */
+  distortionEffects: number;
+  /** sprint + bow FOV effect amount 0..100 (%) */
+  fovEffects: number;
+  /** standalone CSS vignette (works without the shader pack) */
+  vignette: boolean;
+  leavesMode: 'fast' | 'fancy';
+  /** last applied graphics bundle ('custom' when the knobs were moved by hand) */
+  graphicsMode: 'fast' | 'fancy' | 'fabulous' | 'custom';
+  /** baked sun-shadow strength in the mesher: off / softened / full */
+  shadowQuality: 'off' | 'low' | 'high';
+  /** blob shadows under entities */
+  entityShadows: boolean;
+  /** water surface opacity 0..100 (%) */
+  waterTransparency: number;
+  /** mesher ambient-occlusion strength 0..100 (%) */
+  ambientOcclusion: number;
+  /** anti-aliasing: none / FXAA-lite filter / MSAA render target samples */
+  antialias: 'off' | 'fxaa' | 'msaa';
+  /** atlas texel resolution: 64 / 32 / 16 px per tile (downsampled from the master art) */
+  textureResolution: 'high' | 'medium' | 'low';
+  /** block light (torches, lava, glow) contribution in the chunk shader */
+  dynamicLighting: boolean;
+  /** bloom strength 0..100 (%) of the tuned default */
+  bloomStrength: number;
+  /** camera-motion blur amount 0..100 (%) */
+  motionBlur: number;
+  /** depth-of-field amount 0..100 (%) */
+  depthOfField: number;
+  /** volumetric in-scatter density 0..100 (%) */
+  volumetricDensity: number;
+  /** depth-based screen-space reflection raymarch in the composite pass */
+  screenSpaceReflections: boolean;
+  /** texture anisotropic filtering 1/2/4/8/16 (clamped to device capability) */
+  anisotropicFiltering: number;
+  /** biome colour blend radius in blocks 0..7 (0 = per-column, no blend) */
+  biomeBlend: number;
+  /** mipmap levels 0..4 (4 = full chain from the full-res atlas, 0 = none) */
+  mipmapLevels: number;
+  /** autosave interval in seconds (0 = off; one of 30/60/90/180/300) */
+  autosaveSeconds: number;
+  /** invert the mouse-wheel hotbar scroll direction */
+  invertWheel: boolean;
+  chatEnabled: boolean;
+  /** render § colour codes in chat (multiplayer servers send them) */
+  chatColors: boolean;
+  chatOpacity: number; // 10..100 (%)
+  chatScale: number;
+  chatWidth: number; // 30..90 (% of viewport width)
+  chatTimestamps: boolean;
+  chatNames: boolean;
+  profanityFilter: boolean;
+  chatBackgroundOpacity: number;
+  chatDelaySeconds: number;
+  chatNotifications: boolean;
+  commandSuggestions: boolean;
+  mutedPlayers: string[];
+  blockedPlayers: string[];
+  multiplayerEnabled: boolean;
+  /** last multiplayer server address (mirrors the join screen's remembered address) */
+  lastServer: string;
+  touchEnabled: boolean;
+  touchLookSensitivity: number;
+  touchMoveScale: number;
+  touchButtonScale: number;
+  touchHoldMs: number;
+  touchSprint: boolean;
+  touchJumpButton: boolean;
+  touchSneakButton: boolean;
+  touchSprintButton: boolean;
+  touchMineButton: boolean;
+  touchJoystickScale: number;
+  touchJoystickOpacity: number;
+  touchButtonOpacity: number;
+  touchSplitControls: boolean;
+  touchCrosshair: boolean;
+  touchLeftHanded: boolean;
+  touchJoystickX: number;
+  touchJoystickBottom: number;
+  touchButtonsX: number;
+  touchButtonsBottom: number;
+  /** advanced camera / interaction controls */
+  cameraSmoothing: number;
+  thirdPersonDistance: number;
+  reachDistance: number;
+  pickupRange: number;
+  /** resource-pack state: one browser-local pack can be imported at a time */
+  resourcePackEnabled: boolean;
 }
 
-export type QualityPreset = 'low' | 'medium' | 'high' | 'ultra' | 'custom';
+export type QualityPreset = 'performance' | 'low' | 'medium' | 'high' | 'ultra' | 'custom';
 
 /** Video values applied by each quality preset (everything else is left as the player set it). */
 export const QUALITY_PRESETS: Record<Exclude<QualityPreset, 'custom'>, Partial<Settings>> = {
-  low: { renderDistance: 4, smoothLighting: false, particles: 0, clouds: false, fog: true, weather: false, renderScale: 0.75, entityDistance: 48, chunkSpeed: 1, shaders: false },
-  medium: { renderDistance: 6, smoothLighting: true, particles: 1, clouds: true, fog: true, weather: true, renderScale: 1, entityDistance: 64, chunkSpeed: 2, shaders: true },
-  high: { renderDistance: 8, smoothLighting: true, particles: 2, clouds: true, fog: true, weather: true, renderScale: 1.5, entityDistance: 96, chunkSpeed: 2, shaders: true },
-  ultra: { renderDistance: 12, smoothLighting: true, particles: 2, clouds: true, fog: true, weather: true, renderScale: 2, entityDistance: 128, chunkSpeed: 3, shaders: true },
+  // Tuned to hold high frame rates on weak integrated GPUs (Chromebooks, older laptops):
+  // native resolution, short draw distance, gentle chunk loading, shader pack off, but the
+  // Minecraft look itself (clouds, weather, smooth lighting) stays on.
+  performance: { renderDistance: 5, smoothLightingMode: 'maximum', particles: 1, cloudsMode: 'fancy', fog: true, weather: true, renderScale: 1, entityDistancePercent: 70, chunkSpeed: 1, shaders: false },
+  low: { renderDistance: 4, smoothLightingMode: 'off', particles: 0, cloudsMode: 'off', fog: true, weather: false, renderScale: 0.75, entityDistancePercent: 75, chunkSpeed: 1, shaders: false },
+  medium: { renderDistance: 6, smoothLightingMode: 'maximum', particles: 1, cloudsMode: 'fancy', fog: true, weather: true, renderScale: 1, entityDistancePercent: 67, chunkSpeed: 2, shaders: true },
+  high: { renderDistance: 8, smoothLightingMode: 'maximum', particles: 2, cloudsMode: 'fancy', fog: true, weather: true, renderScale: 1.5, entityDistancePercent: 75, chunkSpeed: 2, shaders: true },
+  ultra: { renderDistance: 12, smoothLightingMode: 'maximum', particles: 2, cloudsMode: 'fancy', fog: true, weather: true, renderScale: 2, entityDistancePercent: 67, chunkSpeed: 3, shaders: true },
 };
 
 export const DEFAULT_KEYS: Record<string, string> = {
   forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', jump: 'Space', sprint: 'ControlLeft', sneak: 'ShiftLeft',
   inventory: 'KeyE', drop: 'KeyQ', chat: 'KeyT', fly: 'KeyF', debug: 'F3', perspective: 'F5', pause: 'Escape',
+  tabPlayers: 'Tab', screenshot: 'F2', advancements: 'KeyL', fullscreen: 'F11', swapHands: 'KeyG',
+  attack: 'Mouse0', pickBlock: 'Mouse1', use: 'Mouse2',
   slot1: 'Digit1', slot2: 'Digit2', slot3: 'Digit3', slot4: 'Digit4', slot5: 'Digit5', slot6: 'Digit6', slot7: 'Digit7', slot8: 'Digit8', slot9: 'Digit9',
 };
 
 export const KEY_LABELS: Record<string, string> = {
   forward: 'Walk Forward', back: 'Walk Backward', left: 'Strafe Left', right: 'Strafe Right', jump: 'Jump', sprint: 'Sprint', sneak: 'Sneak',
   inventory: 'Inventory', drop: 'Drop Item', chat: 'Chat / Commands', fly: 'Toggle Flight', debug: 'Debug Overlay', perspective: 'Perspective', pause: 'Pause',
+  tabPlayers: 'Player List', screenshot: 'Screenshot', advancements: 'Advancements', fullscreen: 'Toggle Fullscreen', swapHands: 'Swap Main / Off Hand',
+  attack: 'Attack / Mine', pickBlock: 'Pick Block', use: 'Use / Place',
   slot1: 'Hotbar 1', slot2: 'Hotbar 2', slot3: 'Hotbar 3', slot4: 'Hotbar 4', slot5: 'Hotbar 5', slot6: 'Hotbar 6', slot7: 'Hotbar 7', slot8: 'Hotbar 8', slot9: 'Hotbar 9',
 };
 
@@ -147,15 +304,39 @@ export const DEFAULT_SETTINGS: Settings = {
   // the quality presets below still scale all the way down to 4 for weaker hardware.
   renderDistance: 8, fov: 75, smoothLighting: true, particles: 2, viewBobbing: true, clouds: true, fog: true, chunkSpeed: 2,
   masterVolume: 0.8, musicVolume: 0.5, envVolume: 0.8, weatherVolume: 0.8, mobVolume: 0.9, blockVolume: 0.9, uiVolume: 0.8, playerVolume: 1,
-  sensitivity: 0.3, invertMouse: false, toggleSprint: false, uiScale: 1, cameraShake: true, motionEffects: true,
+  friendlyCreatureVolume: 1, hostileCreatureVolume: 1, footstepVolume: 1, waterVolume: 1, caveVolume: 1, windVolume: 1,
+  musicFrequency: 50, positionalAudio: true, speechVolume: 0.8, audioDeviceId: '',
+  sensitivity: 0.3, invertMouse: false, rawMouseInput: false, mouseAcceleration: 0, wheelSensitivity: 1, toggleSprint: false, uiScale: 1, cameraShake: true, motionEffects: true,
   crosshairSize: 1, crosshairColor: '#ffffff', language: 'en', keys: { ...DEFAULT_KEYS }, playerName: 'Player', flyKey: 'KeyF',
-  autoJump: true, migratedAutoJump: true, migratedShaderDefault: true, migratedSensitivity: true, maxFps: 60, renderScale: 1.5, showCoordinates: false, weather: true, entityDistance: 64, quality: 'medium', textScale: 1,
-  reducedFlashing: false, highContrastOutline: false, sneakToggle: false, hideChecklist: false,
-  shaders: false, shaderWaving: true, shaderWater: true, shaderGrade: true, shaderSunlight: true, shaderGodrays: true, shaderBloom: true, shaderVignette: true,
-  brightness: 0, cloudHeight: 150, showHand: true, mainHand: 'right', crosshairStyle: 'cross', hudOpacity: 1, hudScale: 1, heldItemTooltips: true, damageTint: true, shaderColorTemp: 0,
-  shaderSunshafts: true, shaderContactAO: true, shaderVolumetrics: true, shaderGrade2: true,
-  resourcePack: '', sprintFov: true, heldArm: true, timeSpeed: 1, crosshairOpacity: 1,
+  autoJump: true, migratedAutoJump: true, migratedShaderDefault: true, migratedSensitivity: true, migratedPerf: false, migratedFps120: false, autoPerformance: true, maxFps: 120, renderScale: 1.5, showCoordinates: false, weather: true, entityDistance: 64, quality: 'medium', textScale: 1,
+  reducedFlashing: false, highContrastOutline: false, highContrastUI: false, colorblindUI: false,
+  narrator: false, narratorSpeed: 1, narrateChat: true, narrateMenus: false, soundCaptions: false, menuBlur: 0,
+  showHud: true, showStatusEffects: true, showHitMarkers: true, sneakToggle: false, hideChecklist: false,
+  shaders: false, shaderWaving: true, shaderWater: true, shaderGrade: true, shaderSunlight: true, shaderGodrays: true, shaderBloom: true, shaderVignette: true, shaderVignetteStrength: 12,
+  brightness: 0, cloudHeight: 150, showHand: true, mainHand: 'right', crosshairStyle: 'cross', hudOpacity: 1, hudScale: 1, heldItemTooltips: true, damageTint: true,
+  skinHat: true, skinJacket: true, skinSleeves: true, skinPants: true, capeEnabled: false, shaderColorTemp: 0,
+  shaderSunshafts: false, shaderContactAO: true, shaderVolumetrics: true, shaderGrade2: false,
+  resourcePack: '', resourcePackEnabled: true, sprintFov: true, heldArm: true, timeSpeed: 1, crosshairOpacity: 1,
   skin: { skin: '#d8a878', hair: '#5a3a22', shirt: '#3f6f9f', pants: '#3b3b5a' }, skinUrl: '', skinSlim: false, skinPreset: 'steve', headwear: 'none',
+  // Extended options. Defaults reproduce the previous behaviour exactly: sim radius 8 chunks maps to
+  // the old 64-block Manhattan AI-tick radius, entity distance 50% matches the old 64-block draw
+  // radius at the default 8-chunk render distance, biome blend 2 is the old
+  // fixed 5x5 blend, AO/shadow/water at 100% is the old baked look, and every post effect the old
+  // build had hard-coded (bloom 0.18, volumetric density 0.30) lands on its tuned value at 100/30.
+  simulationDistance: 8, vsync: true, fullscreen: false, resolutionMode: 'auto', guiScaleMode: 'auto',
+  cloudsMode: 'fancy', smoothLightingMode: 'maximum', entityDistancePercent: 50, distortionEffects: 100, fovEffects: 100,
+  vignette: true, leavesMode: 'fancy', graphicsMode: 'fancy', shadowQuality: 'high', entityShadows: true,
+  waterTransparency: 100, ambientOcclusion: 100, antialias: 'off', textureResolution: 'high', dynamicLighting: true,
+  bloomStrength: 100, motionBlur: 0, depthOfField: 0, volumetricDensity: 30, screenSpaceReflections: false,
+  anisotropicFiltering: 4, biomeBlend: 2, mipmapLevels: 4, autosaveSeconds: 90, invertWheel: false,
+  chatEnabled: true, chatColors: true, chatOpacity: 100, chatScale: 1, chatWidth: 70, chatTimestamps: false, chatNames: true, profanityFilter: false,
+  chatBackgroundOpacity: 50, chatDelaySeconds: 10, chatNotifications: true, commandSuggestions: true, mutedPlayers: [], blockedPlayers: [],
+  multiplayerEnabled: true, lastServer: '',
+  touchEnabled: true, touchLookSensitivity: 1, touchMoveScale: 1, touchButtonScale: 1, touchHoldMs: 200, touchSprint: true,
+  touchJumpButton: true, touchSneakButton: true, touchSprintButton: false, touchMineButton: true,
+  touchJoystickScale: 1, touchJoystickOpacity: 0.55, touchButtonOpacity: 0.7, touchSplitControls: true, touchCrosshair: false, touchLeftHanded: false,
+  touchJoystickX: 28, touchJoystickBottom: 110, touchButtonsX: 24, touchButtonsBottom: 110,
+  cameraSmoothing: 0, thirdPersonDistance: 4.5, reachDistance: 4.5, pickupRange: 0.9,
 };
 
 // Settings key history: 'mwe-settings-v1' (previous builds) is migrated on first launch.
@@ -167,9 +348,67 @@ const LEGACY_KEYS = ['mwe-settings-v1'];
  * playtest can prove that an untouched old profile moves over while a deliberately tuned one does
  * not - this runs against real saved profiles, so it is worth being able to test it directly.
  */
+function clampNum(v: number, lo: number, hi: number): number { return Math.max(lo, Math.min(hi, Number.isFinite(v) ? v : lo)); }
+
+/** Entity draw distance in blocks, derived from the % setting (the engine field `entityDistance`). */
+export function effectiveEntityDistance(s: Settings): number {
+  const pct = clampNum(s.entityDistancePercent, 50, 500);
+  return clampNum(Math.round(s.renderDistance * 16 * pct / 100), 16, 1024);
+}
+
+/**
+ * GUI scale actually applied. Manual modes pin 1..4; Auto follows the window like the reference:
+ * one step per 1280x720 tier (1080p -> 1, 1440p -> 2, 4K -> 3), never below 1.
+ */
+export function effectiveUiScale(s: Settings, w?: number, h?: number): number {
+  if (s.guiScaleMode && s.guiScaleMode !== 'auto') return clampNum(parseInt(s.guiScaleMode, 10) || 1, 1, 4);
+  const W = w ?? (typeof window !== 'undefined' ? window.innerWidth : 1280);
+  const H = h ?? (typeof window !== 'undefined' ? window.innerHeight : 720);
+  return clampNum(Math.floor(Math.min(W / 1280, H / 720)), 1, 4);
+}
+
+/** Mesher smooth-lighting level: 0 off, 1 minimum (interpolated light, faint AO), 2 maximum (full AO). */
+export function smoothLevelOf(s: Settings): number {
+  return s.smoothLightingMode === 'maximum' ? 2 : s.smoothLightingMode === 'minimum' ? 1 : 0;
+}
+
+/** The mesher parameters implied by the video settings (see MeshParams in Mesher.ts). */
+export function mesherParamsOf(s: Settings): MeshParams {
+  return {
+    smoothLevel: smoothLevelOf(s),
+    biomeBlend: s.biomeBlend,
+    leavesFast: s.leavesMode === 'fast',
+    shadowMul: s.shadowQuality === 'off' ? 0 : s.shadowQuality === 'low' ? 0.5 : 1,
+    aoMul: s.ambientOcclusion / 100,
+  };
+}
+
+/** Keep the legacy derived fields (clouds/smoothLighting/sprintFov/entityDistance/uiScale) in step. */
+export function syncDerivedSettings(s: Settings): void {
+  s.smoothLighting = s.smoothLightingMode !== 'off';
+  s.clouds = s.cloudsMode !== 'off';
+  s.sprintFov = s.fovEffects > 0;
+  s.entityDistance = effectiveEntityDistance(s);
+  s.uiScale = effectiveUiScale(s);
+}
+
 export function migrateStoredSettings(base: Settings, parsed: Partial<Settings>): Settings {
   let value: Settings = { ...base, ...parsed, keys: { ...base.keys, ...(parsed.keys || {}) } };
-  value.renderDistance = Math.max(2, Math.min(16, value.renderDistance | 0));
+  value.renderDistance = clampNum(value.renderDistance | 0, 2, 32);
+  value.sensitivity = clampNum(value.sensitivity, 0, 2);
+  value.musicFrequency = clampNum(value.musicFrequency, 0, 100);
+  value.speechVolume = clampNum(value.speechVolume, 0, 1);
+  value.audioDeviceId = typeof value.audioDeviceId === 'string' ? value.audioDeviceId.slice(0, 256) : '';
+  value.friendlyCreatureVolume = clampNum(value.friendlyCreatureVolume, 0, 1);
+  value.hostileCreatureVolume = clampNum(value.hostileCreatureVolume, 0, 1);
+  value.footstepVolume = clampNum(value.footstepVolume, 0, 1);
+  value.waterVolume = clampNum(value.waterVolume, 0, 1);
+  value.caveVolume = clampNum(value.caveVolume, 0, 1);
+  value.windVolume = clampNum(value.windVolume, 0, 1);
+  value.mouseAcceleration = clampNum(value.mouseAcceleration, 0, 100);
+  value.wheelSensitivity = clampNum(value.wheelSensitivity, 0.25, 3);
+  value.narratorSpeed = clampNum(value.narratorSpeed, 0.5, 2);
+  value.menuBlur = clampNum(value.menuBlur, 0, 20);
   // Minecraft control scheme (Sneak = Shift, Sprint = Ctrl): players who never rebound keep
   // the old defaults (Sprint = Shift / Sneak = Ctrl) and are switched over automatically.
   if (value.keys.sprint === 'ShiftLeft' && value.keys.sneak === 'ControlLeft') {
@@ -194,7 +433,78 @@ export function migrateStoredSettings(base: Settings, parsed: Partial<Settings>)
   if (!parsed.migratedShaderDefault) {
     value = { ...value, shaders: false, migratedShaderDefault: true, ...(parsed.maxFps === 0 ? { maxFps: 60 } : {}) };
   }
+  // The old untouched profile was capped at 60 fps. Displays now commonly run 120 Hz and the
+  // game can hold it with the performance scaler, so an untouched 60 moves to 120 once; anyone
+  // who deliberately set 60 keeps it (and can set it again after this one-time move).
+  if (!parsed.migratedFps120) {
+    value = { ...value, migratedFps120: true, ...(parsed.maxFps === 60 ? { maxFps: 120 } : {}) };
+  }
+  // Extended options: older profiles predate these fields, so derive the primaries from the legacy
+  // fields they do have (once — a profile that has the new fields keeps exactly what it saved).
+  if (!parsed.smoothLightingMode) value.smoothLightingMode = value.smoothLighting ? 'maximum' : 'off';
+  if (!parsed.cloudsMode) value.cloudsMode = value.clouds ? 'fancy' : 'off';
+  if (parsed.fovEffects === undefined && parsed.sprintFov === false) value.fovEffects = 0;
+  if (parsed.entityDistancePercent === undefined && parsed.entityDistance) {
+    value.entityDistancePercent = clampNum(Math.round(parsed.entityDistance / Math.max(1, value.renderDistance * 16) * 100), 50, 500);
+  }
+  if (!parsed.guiScaleMode && parsed.uiScale !== undefined && parsed.uiScale !== 1) {
+    value.guiScaleMode = String(clampNum(Math.round(parsed.uiScale), 1, 4)) as Settings['guiScaleMode'];
+  }
+  value.simulationDistance = clampNum(value.simulationDistance | 0, 4, 12);
+  value.entityDistancePercent = clampNum(value.entityDistancePercent, 50, 500);
+  value.distortionEffects = clampNum(value.distortionEffects, 0, 100);
+  value.fovEffects = clampNum(value.fovEffects, 0, 100);
+  value.waterTransparency = clampNum(value.waterTransparency, 0, 100);
+  value.ambientOcclusion = clampNum(value.ambientOcclusion, 0, 100);
+  value.bloomStrength = clampNum(value.bloomStrength, 0, 100);
+  value.shaderVignetteStrength = clampNum(value.shaderVignetteStrength, 0, 100);
+  value.motionBlur = clampNum(value.motionBlur, 0, 100);
+  value.depthOfField = clampNum(value.depthOfField, 0, 100);
+  value.volumetricDensity = clampNum(value.volumetricDensity, 0, 100);
+  value.biomeBlend = clampNum(value.biomeBlend | 0, 0, 7);
+  value.mipmapLevels = clampNum(value.mipmapLevels | 0, 0, 4);
+  value.anisotropicFiltering = clampNum(value.anisotropicFiltering | 0, 1, 16);
+  if (![0, 30, 60, 90, 180, 300].includes(value.autosaveSeconds)) value.autosaveSeconds = 90;
+  value.chatOpacity = clampNum(value.chatOpacity, 10, 100);
+  value.chatBackgroundOpacity = clampNum(value.chatBackgroundOpacity, 0, 100);
+  value.chatDelaySeconds = clampNum(value.chatDelaySeconds, 1, 60);
+  value.chatScale = clampNum(value.chatScale || 1, 0.6, 1.6);
+  value.chatWidth = clampNum(value.chatWidth || 70, 30, 90);
+  value.mutedPlayers = Array.isArray(value.mutedPlayers) ? value.mutedPlayers.filter((n): n is string => typeof n === 'string').slice(0, 100) : [];
+  value.blockedPlayers = Array.isArray(value.blockedPlayers) ? value.blockedPlayers.filter((n): n is string => typeof n === 'string').slice(0, 100) : [];
+  value.touchJoystickScale = clampNum(value.touchJoystickScale, 0.7, 1.8);
+  value.touchJoystickOpacity = clampNum(value.touchJoystickOpacity, 0.2, 1);
+  value.touchButtonOpacity = clampNum(value.touchButtonOpacity, 0.2, 1);
+  value.touchJoystickX = clampNum(value.touchJoystickX, 8, 180);
+  value.touchJoystickBottom = clampNum(value.touchJoystickBottom, 20, 220);
+  value.touchButtonsX = clampNum(value.touchButtonsX, 8, 160);
+  value.touchButtonsBottom = clampNum(value.touchButtonsBottom, 20, 220);
+  value.cameraSmoothing = clampNum(value.cameraSmoothing, 0, 100);
+  value.thirdPersonDistance = clampNum(value.thirdPersonDistance, 1, 8);
+  value.reachDistance = clampNum(value.reachDistance, 1, 8);
+  value.pickupRange = clampNum(value.pickupRange, 0.3, 3);
+  value.touchLookSensitivity = clampNum(value.touchLookSensitivity || 1, 0.5, 3);
+  value.touchMoveScale = clampNum(value.touchMoveScale || 1, 0.5, 2);
+  value.touchButtonScale = clampNum(value.touchButtonScale || 1, 0.8, 1.5);
+  value.touchHoldMs = clampNum(value.touchHoldMs || 200, 100, 400);
+  syncDerivedSettings(value);
   return value;
+}
+
+/** The fast/fancy/fabulous graphics bundles (applied like quality presets, over the current profile). */
+export const GRAPHICS_MODE_BUNDLES: Record<'fast' | 'fancy' | 'fabulous', Partial<Settings>> = {
+  fast: { leavesMode: 'fast', cloudsMode: 'fast', smoothLightingMode: 'minimum' },
+  fancy: { leavesMode: 'fancy', cloudsMode: 'fancy', smoothLightingMode: 'maximum' },
+  fabulous: { leavesMode: 'fancy', cloudsMode: 'fancy', smoothLightingMode: 'maximum', shaderWater: true, ambientOcclusion: 100, waterTransparency: 100 },
+};
+
+/** Which graphics bundle the current knobs match ('custom' once any of them is moved by hand). */
+export function graphicsModeOf(s: Settings = settings.value): 'fast' | 'fancy' | 'fabulous' | 'custom' {
+  const match = (b: Partial<Settings>) => (Object.keys(b) as (keyof Settings)[]).every((k) => s[k] === b[k]);
+  if (match(GRAPHICS_MODE_BUNDLES.fast)) return 'fast';
+  if (match(GRAPHICS_MODE_BUNDLES.fancy)) return s.graphicsMode === 'fabulous' && match(GRAPHICS_MODE_BUNDLES.fabulous) ? 'fabulous' : 'fancy';
+  if (match(GRAPHICS_MODE_BUNDLES.fabulous)) return 'fabulous';
+  return 'custom';
 }
 
 class SettingsStore {
@@ -212,6 +522,13 @@ class SettingsStore {
   applyPreset(preset: QualityPreset): void {
     if (preset === 'custom') { this.set('quality', 'custom'); return; }
     this.value = { ...this.value, ...QUALITY_PRESETS[preset], quality: preset };
+    syncDerivedSettings(this.value);
+    this.save();
+  }
+  /** Apply a Fast/Fancy/Fabulous graphics bundle over the current profile. */
+  applyGraphicsMode(mode: 'fast' | 'fancy' | 'fabulous'): void {
+    this.value = { ...this.value, ...GRAPHICS_MODE_BUNDLES[mode], graphicsMode: mode };
+    syncDerivedSettings(this.value);
     this.save();
   }
   /** Returns the preset that matches the current video values, or 'custom'. */
@@ -223,8 +540,29 @@ class SettingsStore {
     }
     return 'custom';
   }
+  /** Update a related group of settings and notify live consumers once (used by preset/profile apply). */
+  setMany(patch: Partial<Settings>): void {
+    const value = { ...this.value, ...patch };
+    if (patch.smoothLighting !== undefined && patch.smoothLightingMode === undefined) value.smoothLightingMode = patch.smoothLighting ? 'maximum' : 'off';
+    if (patch.clouds !== undefined && patch.cloudsMode === undefined) value.cloudsMode = patch.clouds ? 'fancy' : 'off';
+    if (patch.sprintFov !== undefined && patch.fovEffects === undefined) value.fovEffects = patch.sprintFov ? 100 : 0;
+    if (patch.entityDistance !== undefined && patch.entityDistancePercent === undefined) value.entityDistancePercent = clampNum(Math.round(patch.entityDistance / Math.max(1, value.renderDistance * 16) * 100), 50, 500);
+    if (patch.uiScale !== undefined && patch.guiScaleMode === undefined) value.guiScaleMode = String(clampNum(Math.round(patch.uiScale), 1, 4)) as Settings['guiScaleMode'];
+    this.value = value;
+    syncDerivedSettings(this.value);
+    if (patch.quality === undefined && Object.keys(patch).some((key) => key in QUALITY_PRESETS.medium)) this.value.quality = this.detectPreset();
+    this.save();
+  }
   set<K extends keyof Settings>(k: K, v: Settings[K]): void {
-    this.value = { ...this.value, [k]: v };
+    const value = { ...this.value, [k]: v };
+    // Legacy writers (older code paths/tests) set the derived field; fold them back into the primary.
+    if (k === 'smoothLighting') value.smoothLightingMode = v ? 'maximum' : 'off';
+    if (k === 'clouds') value.cloudsMode = v ? 'fancy' : 'off';
+    if (k === 'sprintFov') value.fovEffects = v ? 100 : 0;
+    if (k === 'entityDistance') value.entityDistancePercent = clampNum(Math.round((v as number) / Math.max(1, value.renderDistance * 16) * 100), 50, 500);
+    if (k === 'uiScale') value.guiScaleMode = String(clampNum(Math.round(v as number), 1, 4)) as Settings['guiScaleMode'];
+    this.value = value;
+    syncDerivedSettings(this.value);
     if (k !== 'quality' && k in QUALITY_PRESETS.medium) this.value.quality = this.detectPreset();
     this.save();
   }
@@ -266,7 +604,26 @@ export function postFxActive(s: Settings = settings.value): boolean {
   // Widen the gate as new composite stages arrive: bloom / vignette / temperature used to be the only
   // reason to pay for the chain, but sun glare, filmic grading and volume haze are now real work too.
   // Colour grading (shaderGrade) is a chunk-shader feature and must NOT enable this pass.
-  return s.shaders && (s.shaderBloom || s.shaderVignette || Math.abs(s.shaderColorTemp) > 0.01 || s.shaderSunshafts || s.shaderVolumetrics || s.shaderGrade2);
+  return (s.shaders && (s.shaderBloom || (s.vignette && s.shaderVignette) || Math.abs(s.shaderColorTemp) > 0.01 || s.shaderSunshafts || s.shaderVolumetrics || s.shaderGrade2))
+    || s.antialias !== 'off' || s.motionBlur > 0 || s.depthOfField > 0 || s.screenSpaceReflections;
+}
+
+/**
+ * Cheap "is this a weak device" heuristic, used once to offer the performance preset:
+ * few CPU cores, little RAM (Chromebooks are typically 4 cores / 4 GB), a mobile-class GPU
+ * or a mobile browser. GPU name needs a WebGL context, so Game.ts passes it in when it has one.
+ */
+export function isWeakDevice(gpu = ''): boolean {
+  try {
+    const nav = typeof navigator !== 'undefined' ? navigator : undefined;
+    if (!nav) return false;
+    const cores = nav.hardwareConcurrency || 8;
+    const mem = (nav as Navigator & { deviceMemory?: number }).deviceMemory || 8;
+    const ua = nav.userAgent || '';
+    const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+    const gpuWeak = /swiftshader|llvmpipe|softpipe|software raster|mali|adreno [3-6]\d\d|apple a[0-9]\b|intel.*\b(hd|uhd) ?(4|5|6)\d\d/i.test(gpu);
+    return cores <= 4 || mem <= 4 || mobile || gpuWeak;
+  } catch { return false; }
 }
 
 export function keyName(code: string): string {
@@ -281,7 +638,7 @@ export function keyName(code: string): string {
 type Dict = Record<string, string>;
 const en: Dict = {
   options: 'Options...', quit: 'Quit Game', game_menu: 'Game Menu', play_selected: 'Play Selected World', more_options: 'More World Options...', disconnect: 'Disconnect', video: 'Video Settings...', music_sounds: 'Music & Sounds...', controls_btn: 'Controls...', language_btn: 'Language...', accessibility_btn: 'Accessibility Settings...', fov: 'FOV', difficulty_label: 'Difficulty', saving: 'Saving world', saved: 'Saved!',
-  play: 'Play', singleplayer: 'Singleplayer', multiplayer: 'Multiplayer', settings: 'Settings', language: 'Language', credits: 'Credits',
+  play: 'Play', singleplayer: 'Single Player', multiplayer: 'Multiplayer', settings: 'Settings', language: 'Language', credits: 'Credits',
   back: 'Back', done: 'Done', cancel: 'Cancel', create_world: 'Create New World', world_name: 'World Name', seed: 'Seed',
   game_mode: 'Game Mode', difficulty: 'Difficulty', world_type: 'World Type', structures: 'Generate Structures', bonus_items: 'Bonus Starting Items',
   keep_inventory: 'Keep Inventory', cheats: 'Allow Cheats', generate: 'Generate World', select_world: 'Select World', delete: 'Delete', rename: 'Rename',
@@ -387,9 +744,28 @@ const zh: Dict = {
   connect: '连接', server_address: '服务器地址', no_worlds: '还没有世界。创建一个开始游戏。', last_played: '上次游玩',
   new_world: '新的世界', random: '随机', direct_connect: '直接连接', reset: '重置',
 };
+const ko: Dict = {
+  options: '설정...', quit: '게임 종료', game_menu: '게임 메뉴', play_selected: '선택한 월드 플레이', more_options: '월드 추가 설정...', disconnect: '연결 끊기', video: '비디오 설정...', music_sounds: '음악 및 소리...', controls_btn: '조작...', language_btn: '언어...', accessibility_btn: '접근성 설정...', fov: '시야', difficulty_label: '난이도', saving: '월드 저장 중', saved: '저장됨!',
+  play: '플레이', singleplayer: '싱글플레이', multiplayer: '멀티플레이', settings: '설정', language: '언어', credits: '제작진',
+  back: '뒤로', done: '완료', cancel: '취소', create_world: '새 월드 만들기', world_name: '월드 이름', seed: '시드',
+  game_mode: '게임 모드', difficulty: '난이도', world_type: '월드 유형', structures: '구조물 생성', bonus_items: '보너스 상자',
+  keep_inventory: '인벤토리 유지', cheats: '치트 허용', generate: '월드 생성', select_world: '월드 선택', delete: '삭제', rename: '이름 변경',
+  resume: '게임으로 돌아가기', save: '월드 저장', exit_menu: '저장 후 나가기', you_died: '사망했습니다!', respawn: '리스폰', main_menu: '메인 메뉴', game_over: '게임 오버!', hardcore_hint: '하드코어: 사망하면 월드가 삭제됩니다!', delete_world: '월드 삭제',
+  survival: '서바이벌', creative: '크리에이티브', spectator: '관전자', hardcore: '하드코어', peaceful: '평화로움', easy: '쉬움', normal: '보통', hard: '어려움',
+  loading: '월드 불러오는 중...', on: '켜짐', off: '꺼짐', graphics: '그래픽', audio: '오디오', controls: '조작', accessibility: '접근성',
+  connect: '연결', server_address: '서버 주소', no_worlds: '월드가 없습니다. 새 월드를 만들어 시작하세요.', last_played: '최근 플레이',
+  new_world: '새 월드', random: '무작위', direct_connect: '직접 연결', reset: '초기화',
+};
 export const LANGUAGES: Record<string, { name: string; dict: Dict }> = {
-  en: { name: 'English', dict: en }, es: { name: 'Español', dict: es }, de: { name: 'Deutsch', dict: de }, fr: { name: 'Français', dict: fr },
-  it: { name: 'Italiano', dict: it }, pt: { name: 'Português (BR)', dict: pt }, ru: { name: 'Русский', dict: ru }, ja: { name: '日本語', dict: ja }, zh: { name: '简体中文', dict: zh },
+  en: { name: 'English', dict: en }, 'en-US': { name: 'English (US)', dict: en }, 'en-GB': { name: 'English (UK)', dict: en },
+  'en-CA': { name: 'English (Canada)', dict: en }, 'en-AU': { name: 'English (Australia)', dict: en },
+  es: { name: 'Español', dict: es }, 'es-MX': { name: 'Español (México)', dict: es }, de: { name: 'Deutsch', dict: de }, fr: { name: 'Français', dict: fr },
+  it: { name: 'Italiano', dict: it }, pt: { name: 'Português (Brasil)', dict: pt }, 'pt-PT': { name: 'Português (Portugal)', dict: pt },
+  ru: { name: 'Русский', dict: ru }, ja: { name: '日本語', dict: ja }, ko: { name: '한국어', dict: ko }, zh: { name: '简体中文', dict: zh },
+  nl: { name: 'Nederlands', dict: en }, pl: { name: 'Polski', dict: en }, uk: { name: 'Українська', dict: en }, tr: { name: 'Türkçe', dict: en },
+  sv: { name: 'Svenska', dict: en }, da: { name: 'Dansk', dict: en }, cs: { name: 'Čeština', dict: en }, ro: { name: 'Română', dict: en },
+  el: { name: 'Ελληνικά', dict: en }, hi: { name: 'हिन्दी', dict: en }, id: { name: 'Bahasa Indonesia', dict: en }, vi: { name: 'Tiếng Việt', dict: en },
+  'zh-TW': { name: '繁體中文', dict: en },
 };
 export function t(key: string): string {
   const lang = LANGUAGES[settings.value.language] || LANGUAGES.en;

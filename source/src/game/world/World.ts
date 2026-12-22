@@ -3,7 +3,7 @@ import GenWorker from './worker?worker&inline';
 import { B, BLOCKS, LIGHT } from '../blocks/Blocks';
 import { CHUNK_HEIGHT, CHUNK_SIZE, Emitter, blockIndex, chunkKey, type ItemStack } from '../core/types';
 import type { GenOptions, LootHint, SpawnHint } from './Generator';
-import type { MeshBuffers } from './Mesher';
+import { DEFAULT_MESH_PARAMS, type MeshBuffers, type MeshParams } from './Mesher';
 import { createChunkMaterial, setShaderFeatures, type ShaderFeatures } from '../renderer/Shaders';
 import { getAtlas } from '../blocks/TextureAtlas';
 
@@ -69,20 +69,58 @@ export class World {
   stats = { loaded: 0, meshed: 0, pendingGen: 0 };
   dimension: 'overworld' | 'void';
 
-  constructor(public opts: GenOptions, smooth: boolean) {
+  mesherParams: MeshParams;
+
+  constructor(public opts: GenOptions, smooth: boolean | number = true, mesher?: Partial<MeshParams>) {
     this.dimension = opts.dimension;
     const atlas = getAtlas();
     this.opaqueMat = createChunkMaterial(atlas.texture, false);
     this.waterMat = createChunkMaterial(atlas.texture, true);
+    this.mesherParams = { ...DEFAULT_MESH_PARAMS, ...mesher, smoothLevel: typeof smooth === 'number' ? smooth : smooth ? 2 : 0 };
+    if (mesher?.smoothLevel !== undefined) this.mesherParams.smoothLevel = mesher.smoothLevel;
     this.worker = new GenWorker();
     this.worker.onmessage = (e: MessageEvent) => this.onWorkerMessage(e.data);
-    this.worker.postMessage({ type: 'init', opts, smooth });
+    this.worker.postMessage({ type: 'init', opts, smooth: this.mesherParams.smoothLevel > 0, mesh: this.mesherParams });
   }
 
   setSmooth(smooth: boolean): void {
-    this.worker.postMessage({ type: 'settings', smooth });
+    this.setMesherParams({ smoothLevel: smooth ? 2 : 0 });
+  }
+
+  /**
+   * Mesher parameters behind Video Settings (smooth level, biome blend, leaves, shadow, AO).
+   * No-ops when nothing actually changed, so Game.applySettings can call this on every settings
+   * write without triggering a remesh storm while unrelated sliders drag.
+   */
+  setMesherParams(p: Partial<MeshParams>): void {
+    const next = { ...this.mesherParams, ...p };
+    if ((Object.keys(next) as (keyof MeshParams)[]).every((k) => next[k] === this.mesherParams[k])) return;
+    this.mesherParams = next;
+    this.worker.postMessage({ type: 'settings', smooth: next.smoothLevel > 0, mesh: next });
     for (const c of this.chunks.values()) c.dirty = true;
     this.anyDirty = true;
+  }
+
+  /** Rebind the (possibly rebuilt) atlas texture after a mipmap/resolution change. */
+  applyAtlasTexture(): void {
+    const atlas = getAtlas();
+    for (const m of [this.opaqueMat, this.waterMat]) {
+      m.uniforms.uAtlas.value = atlas.texture;
+      (m.uniforms.uTexelInset.value as THREE.Vector2).set(0.5 / atlas.effTilePx, 0.5 / atlas.effTilePx);
+      m.needsUpdate = true;
+    }
+  }
+
+  /** Water transparency (0..1) and reflection strength (0..1) for the water material. */
+  setWaterParams(opacity: number, reflect: number): void {
+    this.waterMat.uniforms.uWaterOpacity.value = opacity;
+    this.waterMat.uniforms.uReflect.value = reflect;
+  }
+
+  /** Dynamic lighting: block light on/off in the chunk shader (both materials share the uniform). */
+  setDynamicLighting(on: boolean): void {
+    this.opaqueMat.uniforms.uDynLight.value = on ? 1 : 0;
+    this.waterMat.uniforms.uDynLight.value = on ? 1 : 0;
   }
 
   private onWorkerMessage(m: any): void {
