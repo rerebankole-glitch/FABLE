@@ -1,5 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { store, useStore } from './store';
+import { getAtlas } from '../game/blocks/TextureAtlas';
+import { T, TILE_PX } from '../game/blocks/Tiles';
 import { itemIcon } from '../game/items/Icons';
 import { itemDef, maxDurability } from '../game/items/Items';
 import type { ItemStack } from '../game/core/types';
@@ -466,6 +468,7 @@ export function HUD({ game }: { game: Game }) {
     <div className={'hud' + (settings.value.showHud ? '' : ' hud-hidden')}>
       {hud.underwater && <div className="overlay-water" style={{ opacity: settings.value.motionEffects ? settings.value.distortionEffects / 100 : 0 }} />}
       {hud.effects.includes('burning') && <div className="overlay-fire" />}
+      {hud.effects.includes('freezing') && <div className="overlay-freezing" />}
       {hud.hurt > 0 && settings.value.damageTint && <div className={`overlay-hurt cause-${hud.hurtCause}`} style={{ opacity: Math.min(0.6, hud.hurt) }} />}
       {hud.portal > 0 && <div className="overlay-portal" style={{ opacity: settings.value.motionEffects ? hud.portal * 0.85 * (settings.value.distortionEffects / 100) : 0, animation: settings.value.motionEffects && !settings.value.reducedFlashing ? undefined : 'none' }} />}
       {settings.value.vignette && !postFxActive(settings.value) && <div className="overlay-vignette" />}
@@ -489,7 +492,7 @@ export function HUD({ game }: { game: Game }) {
       {settings.value.showHud && popups.map((p, i) => <div key={i} className={'dmg-popup' + (p.text.startsWith('*') ? ' crit' : '')} style={{ left: p.x, top: p.y, opacity: p.a }}>{p.text.replace('*', '')}</div>)}
       {settings.value.showHud && settings.value.showStatusEffects && hud.effects.length > 0 && (
         <div className="effects">
-          {hud.effects.map((e) => <div key={e} className={'effect effect-' + e}>{e}</div>)}
+          {hud.effects.map((e) => <div key={e} className={'effect effect-' + e}>{e === 'freezing' ? 'Freezing' : e}</div>)}
         </div>
       )}
       {settings.value.showHud && settings.value.showHitMarkers && hitMarkerAt > 0 && now - hitMarkerAt < 260 && <div className="hit-marker" aria-hidden="true" />}
@@ -605,6 +608,46 @@ export function WinScreen({ game, onQuit }: { game: Game; onQuit: () => void }) 
   );
 }
 
+const LOADING_BLOCK_TILES: { tile: number; tint?: [number, number, number] }[] = [
+  { tile: T.grass_side, tint: [0x91 / 255, 0xbd / 255, 0x59 / 255] },
+  { tile: T.dirt },
+  { tile: T.stone },
+  { tile: T.cobblestone },
+  { tile: T.oak_planks },
+  { tile: T.sand },
+  { tile: T.snow },
+  { tile: T.packed_ice },
+];
+
+/** Draw the actual atlas pixels into one seamless strip so the loading blocks never show CSS grid seams. */
+function LoadingBlockProgress({ progress }: { progress: number }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [atlasRevision, setAtlasRevision] = useState(0);
+  useEffect(() => settings.subscribe(() => setAtlasRevision((n) => n + 1)), []);
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!canvas || !ctx) return;
+    const atlas = getAtlas();
+    canvas.width = LOADING_BLOCK_TILES.length * TILE_PX;
+    canvas.height = TILE_PX;
+    ctx.imageSmoothingEnabled = false;
+    LOADING_BLOCK_TILES.forEach(({ tile, tint }, i) => {
+      atlas.drawTile(ctx, tile, i * TILE_PX, 0, TILE_PX, tint);
+    });
+  }, [atlasRevision]);
+
+  const percent = Math.round(progress * 100);
+  const loadedBlocks = Math.round(progress * LOADING_BLOCK_TILES.length);
+  const style = { '--loading-blocks-filled': `${loadedBlocks / LOADING_BLOCK_TILES.length * 100}%` } as React.CSSProperties;
+  return (
+    <div className="progress loading-block-progress" role="progressbar" aria-label="World loading" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-valuetext={`${percent}%`} style={style}>
+      <canvas ref={canvasRef} className="loading-block-textures" aria-hidden="true" />
+      <span className="loading-blocks-unloaded" aria-hidden="true" />
+    </div>
+  );
+}
+
 const TIPS = [
   'Torches keep hostile creatures from spawning nearby.',
   'Hold Ctrl (or double-tap W) to sprint; Shift sneaks.',
@@ -622,14 +665,16 @@ export function LoadingScreen() {
   const loading = useStore((s) => s.loading);
   const worldName = useStore((s) => s.worldName);
   const now = useClock(400);
+  const progress = Number.isFinite(loading.progress) ? Math.max(0, Math.min(1, loading.progress)) : 0;
+  const percent = Math.round(progress * 100);
   const [tip] = useState(() => TIPS[Math.floor(Math.random() * TIPS.length)]);
   return (
     <div className="menu-screen dirt-bg loading-screen">
       <div className="menu-center">
         <h2 className="menu-title">{worldName || t('loading')}</h2>
         <p className="menu-text">{(loading.stage || t('loading')).replace(/\.{3}$/, '')}{'.'.repeat(1 + (Math.floor(now / 400) % 3))}</p>
-        <div className="progress"><div className="progress-fill" style={{ width: `${Math.round(Math.min(1, loading.progress) * 100)}%` }} /></div>
-        <p className="menu-text small muted">{loading.detail || `${Math.round(Math.min(1, loading.progress) * 100)}%`}</p>
+        <LoadingBlockProgress progress={progress} />
+        <p className="menu-text small muted">{loading.detail || `${percent}%`}</p>
         <p className="loading-tip">{tip}</p>
       </div>
     </div>

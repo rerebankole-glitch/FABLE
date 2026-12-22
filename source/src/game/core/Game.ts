@@ -142,6 +142,8 @@ export class Game {
   private attackCooldown = 0;
   private brittleIcePos = '';
   private brittleIceTimer = 0;
+  /** Temporary frosted-water blocks placed by Cold Sulfur Cubes; these melt back into water. */
+  private frostedIceTimers = new Map<string, { x: number; y: number; z: number; remaining: number }>();
   /** Vanilla's 5-tick pause after a block breaks before the next can be started. */
   private breakDelay = 0;
   private hudTimer = 0;
@@ -154,7 +156,7 @@ export class Game {
   private saving = false;
   private lastPosSend = 0;
   private hurtFlash = 0;
-  private hurtCause: 'hurt' | 'drown' | 'starve' = 'hurt';
+  private hurtCause: 'hurt' | 'drown' | 'starve' | 'freezing' = 'hurt';
   openContainer: ArrayContainer | null = null;
   openEntity: BlockEntity | null = null;
   craftGrid = new ArrayContainer(9);
@@ -295,7 +297,7 @@ export class Game {
       this.hurtFlash = 1;
       // The tint colour tells the player WHY they are losing health: green for poison/starvation,
       // blue for drowning, red for everything physical. Reuses the existing damageTint overlay.
-      this.hurtCause = src === 'starve' ? 'starve' : src === 'drown' ? 'drown' : 'hurt';
+      this.hurtCause = src === 'freezing' ? 'freezing' : src === 'starve' ? 'starve' : src === 'drown' ? 'drown' : 'hurt';
       audio.play('hurt');
       if (settings.value.cameraShake) this.camShake = 0.3;
       void dmg;
@@ -406,6 +408,8 @@ export class Game {
     this.scene.add(this.world.group);
     this.entityCtx = {
       world: this.world, player: this.player, particles: this.particles, daylight: 1, isNight: false, difficulty: this.options.difficulty, dimension: dim, weatherBad: false, mobGriefing: this.options.mobGriefing !== false,
+      setBlock: (x, y, z, id, record = true) => this.setEntityBlock(x, y, z, id, record),
+      freezeWater: (x, y, z) => this.freezeWater(x, y, z),
       dropItem: (x, y, z, s, vx = 0, vy = 2, vz = 0) => this.dropItem(x, y, z, s, vx, vy, vz),
       spawnXp: (x, y, z, n) => this.spawnXp(x, y, z, n),
       spawnMob: (t, x, y, z) => this.entities.spawnMob(t, x, y, z),
@@ -1009,28 +1013,51 @@ export class Game {
     if (riding) p.survivalOnly(dt, this.world, this.env.daylight);
     else p.update(dt, this.world, this.env.daylight);
     this.tickBrittleIce(dt);
+    this.tickFrostedIce(dt);
     // world streaming (chunks in front of the camera are generated/meshed first)
     this.world.viewDirX = -Math.sin(p.yaw);
     this.world.viewDirZ = -Math.cos(p.yaw);
     this.world.update(p.body.x, p.body.z);
     this.world.setTime(this.playTime);
     // environment
-    const biome = BIOMES[this.world.getBiome(Math.floor(p.body.x), Math.floor(p.body.z))];
+    const bx = Math.floor(p.body.x), by = Math.floor(p.body.y), bz = Math.floor(p.body.z);
+    const biome = BIOMES[this.world.getBiome(bx, bz)];
     const biomeRain = biome.rain;
     this.env.cold = biome.temperature < 0.2;
     const dimDef = DIMENSIONS[this.dimension];
     this.env.weather = !dimDef.sky ? 'clear' : biomeRain ? this.weather.type : 'clear';
     this.env.renderPrecipitation = settings.value.weather;
     this.env.biomeFog = dimDef.fog ?? biome.fog ?? null;
-    const eyeId = this.world.getBlock(Math.floor(p.body.x), Math.floor(p.eyeY), Math.floor(p.body.z));
+    const eyeId = this.world.getBlock(bx, Math.floor(p.eyeY), bz);
     this.env.underwater = eyeId === B.WATER;
+    const iceNearby = [
+      this.world.getBlock(bx, by - 1, bz), this.world.getBlock(bx, by, bz), this.world.getBlock(bx, by + 1, bz),
+      this.world.getBlock(bx + 1, by, bz), this.world.getBlock(bx - 1, by, bz),
+      this.world.getBlock(bx, by, bz + 1), this.world.getBlock(bx, by, bz - 1),
+    ].some((id) => id === B.BRITTLE_ICE || id === B.ICE || id === B.PACKED_ICE || id === B.BLUE_ICE || id === B.FROSTED_ICE);
+    this.env.coldCave = this.dimension === 'overworld' && by < 48 && iceNearby && this.world.getLight(bx, by + 1, bz)[0] < 12;
+    const exposedToSky = this.world.getLight(bx, Math.floor(p.eyeY), bz)[0] >= 12;
+    let coldIntensity = 0;
+    if (this.dimension === 'overworld' && exposedToSky && this.env.cold) {
+      coldIntensity = 0.28 + (this.env.weather === 'clear' ? 0 : 0.42);
+    }
+    if (this.env.coldCave) coldIntensity = Math.max(coldIntensity, 0.52);
+    const leatherPieces = p.inventory.armor.items.reduce((count, item) => count + (item?.id.startsWith('leather_') ? 1 : 0), 0);
+    coldIntensity *= 1 - Math.min(0.6, leatherPieces * 0.12);
+    p.tickColdExposure(dt, coldIntensity);
     this.weatherTick(dt);
     this.env.update(dt, dimDef.fixedTime ?? this.dayTime, this.camera.position, (x, z) => this.world.getTop(x, z), settings.value.cloudsMode !== 'off' && dimDef.sky);
     const [near, far] = this.env.fogRange(this.effRenderDistance());
     // sun strength: only while the sun is up and not hidden by weather (drives the shader-pack sun highlight / glitter / fog glow)
     const sunUp = !dimDef.sky ? 0 : Math.max(0, Math.min(1, (this.env.sunDir.y + 0.05) / 0.25)) * (1 - this.env.weatherIntensity * 0.85);
     const wind = this.env.weatherIntensity * (this.weather.type === 'storm' ? 1 : 0.5);
-    this.world.setLighting(dimDef.ambient ?? this.env.daylight, this.env.fogColor, settings.value.fog ? near : far * 4, settings.value.fog ? far : far * 5, this.env.sunTint, this.env.sunDir, sunUp, wind);
+    this.world.setLighting(
+      dimDef.ambient ?? this.env.daylight, this.env.fogColor,
+      settings.value.fog ? near : far * 4, settings.value.fog ? far : far * 5,
+      this.env.sunTint, this.env.sunDir, sunUp, wind,
+      settings.value.fog && settings.value.improvedFog && dimDef.sky && !this.env.underwater && !this.env.coldCave && exposedToSky,
+      this.env.skyTopColor, this.env.skyTint,
+    );
     this.scene.background = null;
     // entities
     this.entityCtx.daylight = dimDef.ambient ?? this.env.daylight;
@@ -1097,6 +1124,35 @@ export class Game {
   }
 
   isNight(): boolean { return this.dayTime > 12800 && this.dayTime < 23200; }
+
+  private setEntityBlock(x: number, y: number, z: number, id: number, record = true): boolean {
+    if (!this.world.setBlock(x, y, z, id, record)) return false;
+    if (this.transport.connected) this.transport.send({ t: 'block', x, y, z, id });
+    return true;
+  }
+
+  /** Freeze a water source briefly in the Cold Sulfur Cube's wake. This state is not saved. */
+  private freezeWater(x: number, y: number, z: number): boolean {
+    if (this.world.getBlock(x, y, z) !== B.WATER || !this.world.setBlock(x, y, z, B.FROSTED_ICE, false)) return false;
+    if (this.transport.connected) this.transport.send({ t: 'block', x, y, z, id: B.FROSTED_ICE });
+    this.frostedIceTimers.set(`${x},${y},${z}`, { x, y, z, remaining: 12 + Math.random() * 8 });
+    return true;
+  }
+
+  private tickFrostedIce(dt: number): void {
+    for (const [key, frost] of this.frostedIceTimers) {
+      if (this.world.getBlock(frost.x, frost.y, frost.z) !== B.FROSTED_ICE) {
+        this.frostedIceTimers.delete(key);
+        continue;
+      }
+      frost.remaining -= dt;
+      if (frost.remaining > 0) continue;
+      if (this.world.setBlock(frost.x, frost.y, frost.z, B.WATER, false) && this.transport.connected) {
+        this.transport.send({ t: 'block', x: frost.x, y: frost.y, z: frost.z, id: B.WATER });
+      }
+      this.frostedIceTimers.delete(key);
+    }
+  }
 
   private tickBrittleIce(dt: number): void {
     const p = this.player;
@@ -2255,6 +2311,17 @@ export class Game {
     }
     // Fishing Rod: cast / reel in / strike on the bite (see useFishingRod).
     if (held.id === 'fishing_rod' && initial) { this.useFishingRod(); return; }
+    // Ice Ball: a short frost projectile that deals light damage and chills a struck creature.
+    if (held?.id === 'ice_ball' && initial) {
+      const power = 21;
+      const [dx, dy, dz] = p.lookDir();
+      this.entities.add(new Projectile('iceball', p.body.x + dx * 0.5, p.eyeY - 0.1, p.body.z + dz * 0.5,
+        dx * power, dy * power + 1.2, dz * power, true, 2));
+      audio.play('bow', { volume: 0.32, pitch: 1.3 });
+      if (p.mode !== 'creative') { p.inventory.main.remove('ice_ball', 1); store.bump(); p.exhaustion += 0.05; }
+      this.startSwing();
+      return;
+    }
     // Ender Pearl: throw it, and teleport to wherever it lands. This is the item that makes the
     // Enderman's ability something the player shares rather than only a mob behaviour.
     if (held?.id === 'ender_pearl' && initial) {
@@ -2972,6 +3039,7 @@ export class Game {
     for (const k of Object.keys(this.savedBlockEntities)) if (k.startsWith(prefix)) delete this.savedBlockEntities[k];
     Object.assign(this.savedBlockEntities, bes);
     this.entities.clear();
+    this.frostedIceTimers.clear();
     this.clearBobber();
     this.dimension = dim;
     const scale = dim === 'void' ? 1 / 8 : 8;

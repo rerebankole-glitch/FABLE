@@ -29,24 +29,43 @@ function writeLastServer(value: string): void {
   try { localStorage.setItem(LAST_SERVER_KEY, value); } catch { /* the address just is not remembered */ }
 }
 
+interface SavedFriendServer { id: string; name: string; address: string }
+const FRIENDS_KEY = 'fable.friends';
+function readFriends(): SavedFriendServer[] {
+  try {
+    const raw = localStorage.getItem(FRIENDS_KEY);
+    if (!raw) return [];
+    const value: unknown = JSON.parse(raw);
+    if (!Array.isArray(value)) return [];
+    return value.filter((friend): friend is SavedFriendServer => !!friend && typeof friend === 'object' &&
+      typeof friend.id === 'string' && typeof friend.name === 'string' && typeof friend.address === 'string')
+      .slice(0, 100);
+  } catch { return []; }
+}
+function writeFriends(friends: SavedFriendServer[]): boolean {
+  try { localStorage.setItem(FRIENDS_KEY, JSON.stringify(friends)); return true; }
+  catch { return false; }
+}
+
 export function MainMenu() {
   const splash = useStore((s) => s.splash);
   const error = useStore((s) => s.error);
   return (
     <div className="menu-screen title-menu-screen">
       <div className="menu-center main-menu title-main-menu">
-        <div className="logo-wrap title-logo-wrap">
-          <Logo text="FABLE" className="logo" animated />
-          <span className="splash">{splash}</span>
+        <div className="title-logo-wrap">
+          <Logo text="FABLE" className="logo fable-wordmark" animated />
           <span className="logo-sub">BROWSER EDITION</span>
+          <span className="splash">{splash}</span>
         </div>
         {error && <div className="menu-error" onClick={() => store.set({ error: null })}>{error}</div>}
         <nav className="main-menu-actions" aria-label="Primary menu">
           <Btn onClick={() => store.goto('singleplayer')}>{t('singleplayer')}</Btn>
           <Btn onClick={() => store.goto('multiplayer')}>{t('multiplayer')}</Btn>
+          <Btn onClick={() => store.goto('realms')}>{t('realms')}</Btn>
           <Btn onClick={() => store.goto('marketplace')}>{mt('marketplace')}</Btn>
         </nav>
-        <nav className="main-menu-shortcuts" aria-label="Quick settings">
+        <nav className="main-menu-shortcuts" aria-label="Quick settings and social">
           <Btn className="mc-btn-icon" onClick={() => store.gotoSettings('character')} aria-label="Character" title="Character">
             <CharacterIcon />
           </Btn>
@@ -55,6 +74,9 @@ export function MainMenu() {
           </Btn>
           <Btn className="mc-btn-icon" onClick={() => store.gotoSettings('accessibility')} aria-label={t('accessibility_btn')} title={t('accessibility_btn')}>
             <AccessibilityIcon />
+          </Btn>
+          <Btn className="mc-btn-icon" onClick={() => store.goto('friends')} aria-label={t('friends')} title={t('friends')}>
+            <FriendsIcon />
           </Btn>
         </nav>
         <div className="main-menu-bottom">
@@ -69,8 +91,10 @@ export function MainMenu() {
 
 /** Browsers only let a page close itself if it opened the tab; otherwise tell the player how to leave. */
 function quitGame(): void {
-  window.close();
-  setTimeout(() => { if (!window.closed) store.set({ error: 'Close this browser tab to quit the game.' }); }, 150);
+  try { window.close(); } catch { /* browsers may reject closing a tab they did not open */ }
+  window.setTimeout(() => {
+    if (!window.closed) store.set({ error: 'Your browser blocked closing this tab. Close the tab to quit the game.' });
+  }, 150);
 }
 
 function CharacterIcon() {
@@ -98,6 +122,19 @@ function AccessibilityIcon() {
       <rect x="10" y="9" width="2" height="5" fill="#e8e8e8" />
       <rect x="2" y="5" width="2" height="2" fill="#a0a0a0" />
       <rect x="12" y="5" width="2" height="2" fill="#a0a0a0" />
+    </svg>
+  );
+}
+
+function FriendsIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 16 16" shapeRendering="crispEdges" aria-hidden="true">
+      <rect x="3" y="1" width="4" height="4" fill="#e8e8e8" />
+      <rect x="10" y="3" width="4" height="4" fill="#a0a0a0" />
+      <rect x="1" y="6" width="9" height="7" fill="#e8e8e8" />
+      <rect x="8" y="8" width="7" height="6" fill="#a0a0a0" />
+      <rect x="3" y="13" width="2" height="2" fill="#e8e8e8" />
+      <rect x="11" y="14" width="2" height="1" fill="#a0a0a0" />
     </svg>
   );
 }
@@ -265,6 +302,95 @@ export function CreateWorld() {
   );
 }
 
+export function RealmsScreen() {
+  const lastServer = readLastServer();
+  return (
+    <div className="menu-screen dirt-bg">
+      <div className="menu-header">{t('realms')}</div>
+      <div className="menu-center menu-scroll">
+        <div className="menu-list realms-panel">
+          <h2 className="menu-title">FABLE Realms</h2>
+          <p className="menu-text">Official Minecraft Realms accounts and hosted worlds are not connected to FABLE.</p>
+          <p className="menu-text small muted">For online play, connect to a self-hosted FABLE server. Enter a server address in Multiplayer, or save a friend's address in the Friends menu. LAN hosts can share their local address; browsers do not support automatic LAN discovery.</p>
+          {lastServer && <p className="menu-text small realms-last-server">Last server: <code>{lastServer}</code></p>}
+        </div>
+      </div>
+      <div className="menu-bottom">
+        <div className="menu-row">
+          {lastServer && <Btn onClick={() => { void joinServer(lastServer); }}>Join Last Server</Btn>}
+          <Btn onClick={() => store.goto('multiplayer')}>{t('multiplayer')}</Btn>
+          <Btn onClick={() => store.goto('friends')}>{t('friends')}</Btn>
+          <Btn onClick={() => store.back()}>{t('back')}</Btn>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function FriendsScreen() {
+  const [friends, setFriends] = useState<SavedFriendServer[]>(readFriends);
+  const [name, setName] = useState('');
+  const [address, setAddress] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const save = (next: SavedFriendServer[], message: string) => {
+    setFriends(next);
+    setNotice(writeFriends(next) ? message : 'Saved for this session only; browser storage is unavailable.');
+  };
+  const addFriend = () => {
+    const cleanName = name.trim();
+    const cleanAddress = address.trim();
+    if (!cleanName || !cleanAddress) { setNotice('Enter both a name and a FABLE server address.'); return; }
+    if (friends.some((friend) => friend.address.trim().toLocaleLowerCase() === cleanAddress.toLocaleLowerCase())) {
+      setNotice('That server is already in your friends list.'); return;
+    }
+    if (friends.length >= 100) { setNotice('Friends list is full (100 maximum).'); return; }
+    const friend: SavedFriendServer = { id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, name: cleanName, address: cleanAddress };
+    save([...friends, friend], `${cleanName} added.`);
+    setName(''); setAddress('');
+  };
+  const joinFriend = (friend: SavedFriendServer) => {
+    writeLastServer(friend.address);
+    void joinServer(friend.address);
+  };
+
+  return (
+    <div className="menu-screen dirt-bg">
+      <div className="menu-header">{t('friends')}</div>
+      <div className="menu-center menu-scroll friends-screen-scroll">
+        <div className="menu-list friends-form">
+          <p className="menu-text small muted">Friends are saved on this browser. FABLE has no global presence or matchmaking service, so add a friend's FABLE server address to connect.</p>
+          <TextInput label="Friend name" value={name} onChange={setName} maxLength={32} autoFocus />
+          <TextInput label="FABLE server address" value={address} onChange={setAddress} placeholder="ws://host:port or wss://host:port" maxLength={256} onEnter={addFriend} />
+          <Btn disabled={!name.trim() || !address.trim()} onClick={addFriend}>Add Friend</Btn>
+          {notice && <div className="menu-text small muted" role="status">{notice}</div>}
+        </div>
+        <div className="friends-list" aria-label="Saved friends">
+          {!friends.length && <div className="menu-text muted">No friends saved yet.</div>}
+          {friends.map((friend) => (
+            <div className="friend-entry" key={friend.id}>
+              <div className="friend-entry-info">
+                <strong>{friend.name}</strong>
+                <span className="friend-address">{friend.address}</span>
+              </div>
+              <div className="friend-entry-actions">
+                <Btn small onClick={() => joinFriend(friend)}>Join</Btn>
+                <Btn small danger onClick={() => save(friends.filter((f) => f.id !== friend.id), `${friend.name} removed.`)}>Remove</Btn>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="menu-bottom">
+        <div className="menu-row">
+          <Btn onClick={() => store.goto('multiplayer')}>{t('multiplayer')}</Btn>
+          <Btn onClick={() => store.back()}>{t('back')}</Btn>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function Multiplayer() {
   const [addr, setAddr] = useState(readLastServer);
   const [name, setName] = useState(settings.value.playerName);
@@ -288,14 +414,14 @@ export function Multiplayer() {
           <TextInput label={t('server_address')} value={addr} onChange={setAddr} placeholder="ws://host:port" onEnter={connect} autoFocus />
           {error && <div className="menu-error" onClick={() => store.set({ error: null })}>{error}</div>}
           <div className="menu-text small muted">
-            <b>Self-hosted only</b> — there is no matchmaking or public server list. Run your own {GAME_TITLE} server (npm run server) or a friend's, then enter its address. The server is authoritative for blocks, time and other players.
+            <b>Self-hosted only</b> — there is no matchmaking or public server list. Run your own {GAME_TITLE} server (npm run server) or a friend's, then enter its address. For LAN, enter the host computer's local IP and port; automatic LAN discovery is blocked by browser security. Browsers may block <code>ws://</code> from an HTTPS game page; in that case, the server must provide <code>wss://</code>.
           </div>
         </div>
       </div>
       <div className="menu-bottom">
         <div className="menu-row">
           <Btn onClick={connect} disabled={!addr.trim() || busy}>{busy ? 'Connecting...' : t('direct_connect')}</Btn>
-          <Btn onClick={() => { store.set({ error: null }); store.goto('menu'); }}>{t('back')}</Btn>
+          <Btn onClick={() => { store.set({ error: null }); store.back(); }}>{t('back')}</Btn>
         </div>
       </div>
     </div>

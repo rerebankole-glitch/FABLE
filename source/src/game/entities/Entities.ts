@@ -201,6 +201,19 @@ export interface MobDef {
   explodes?: boolean;
 }
 
+const sulfurCubeBuild = (bodyColor: number, eyeColor: number, frost = false): Builder => (m) => {
+  const body = m.box(14, 14, 14, bodyColor, 0, 7, 0, false, 0, 'body');
+  m.box(2, 2, 1, eyeColor, -2.5, 9, -7.6, false, frost ? 0.25 : 0, 'accent');
+  m.box(2, 2, 1, eyeColor, 2.5, 9, -7.6, false, frost ? 0.25 : 0, 'accent');
+  if (frost) {
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      m.box(3, 3, 3, 0xdffaff, sx * 5, 14, sz * 5, false, 0.15, 'accent');
+    }
+    m.box(5, 2, 5, 0xaddde8, 0, 14, 0, false, 0.08, 'body');
+  }
+  return { legs: [], arms: [], wings: [], body, head: new THREE.Group() };
+};
+
 export const MOBS: Record<string, MobDef> = {
   bovin: { type: 'bovin', name: 'Bovin', w: 0.45, h: 1.3, speed: 1.6, health: 10, damage: 0, hostile: false, xp: 2, sound: 'bovin', food: ['wheat'],
     drops: [{ item: 'raw_beef', min: 1, max: 3, chance: 1 }, { item: 'leather', min: 0, max: 2, chance: 1 }],
@@ -361,12 +374,10 @@ export const MOBS: Record<string, MobDef> = {
     } },
   sulfur_cube: { type: 'sulfur_cube', name: 'Sulfur Cube', w: 0.9, h: 0.9, speed: 1.35, health: 18, damage: 3, hostile: true, xp: 5, sound: 'slime',
     drops: [{ item: 'sulfur', min: 1, max: 3, chance: 1 }],
-    build: (m) => {
-      const body = m.box(14, 14, 14, 0xd4c83a, 0, 7, 0, false, 0, 'body');
-      m.box(2, 2, 1, 0x2a2810, -2.5, 9, -7.6, false, 0, 'head');
-      m.box(2, 2, 1, 0x2a2810, 2.5, 9, -7.6, false, 0, 'head');
-      return { legs: [], arms: [], wings: [], body, head: new THREE.Group() };
-    } },
+    build: sulfurCubeBuild(0xd4c83a, 0x2a2810) },
+  cold_sulfur_cube: { type: 'cold_sulfur_cube', name: 'Cold Sulfur Cube', w: 0.9, h: 0.9, speed: 2.0, health: 20, damage: 3, hostile: true, xp: 6, sound: 'slime',
+    drops: [{ item: 'sulfur', min: 1, max: 3, chance: 1 }, { item: 'ice', min: 0, max: 1, chance: 0.6 }],
+    build: sulfurCubeBuild(0x83bac6, 0xf2df77, true) },
   keeper: { type: 'keeper', name: 'Keeper', w: 0.3, h: 1.9, speed: 1.4, health: 20, damage: 0, hostile: false, xp: 0, sound: 'keeper', trader: true, drops: [],
     build: keeperBuild },
   night_stalker: { type: 'night_stalker', name: 'Night Stalker', w: 0.3, h: 1.9, speed: 2.3, health: 20, damage: 4, hostile: true, xp: 5, sound: 'night_stalker', burnsInSun: true,
@@ -436,6 +447,41 @@ export const MOBS: Record<string, MobDef> = {
     } },
 };
 
+export interface BlockPosition { x: number; y: number; z: number }
+
+/** Blue Ice is the material trigger for the Cold Sulfur Cube archetype; it is not a natural spawn. */
+export function sulfurCubeArchetypeForAbsorption(type: string, blockId: number): string | null {
+  return type === 'sulfur_cube' && blockId === B.BLUE_ICE ? 'cold_sulfur_cube' : null;
+}
+
+/** Return Blue Ice touching a Sulfur Cube's feet or body, including the block it stands on. */
+export function findBlueIceForSulfurCube(world: Pick<World, 'getBlock'>, x: number, y: number, z: number): BlockPosition | null {
+  const bx = Math.floor(x), bz = Math.floor(z);
+  const footY = Math.floor(y - 0.05), bodyY = Math.floor(y + 0.45);
+  const candidates: BlockPosition[] = [
+    { x: bx, y: footY, z: bz },
+    { x: bx, y: bodyY, z: bz },
+  ];
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+    candidates.push({ x: bx + dx, y: footY, z: bz + dz }, { x: bx + dx, y: bodyY, z: bz + dz });
+  }
+  for (const pos of candidates) if (world.getBlock(pos.x, pos.y, pos.z) === B.BLUE_ICE) return pos;
+  return null;
+}
+
+/** Cold Sulfur Cubes keep momentum on frozen surfaces instead of braking like a normal mob. */
+export function isColdCubeSlidingSurface(blockId: number): boolean {
+  return blockId === B.ICE || blockId === B.PACKED_ICE || blockId === B.BRITTLE_ICE ||
+    blockId === B.BLUE_ICE || blockId === B.FROSTED_ICE;
+}
+
+/** The temporary frosted-ice trail only forms under a moving Cold Sulfur Cube over water. */
+export function coldCubeWaterTrail(world: Pick<World, 'getBlock'>, type: string, x: number, y: number, z: number, speed: number): BlockPosition | null {
+  if (type !== 'cold_sulfur_cube' || speed <= 0.25) return null;
+  const pos = { x: Math.floor(x), y: Math.floor(y - 0.05), z: Math.floor(z) };
+  return world.getBlock(pos.x, pos.y, pos.z) === B.WATER ? pos : null;
+}
+
 // ------------------------------------------------------------ spawn eggs
 // One creative spawn egg per mob type, coloured like the creature it hatches (base + spots,
 // like the reference spawn eggs). Registered here because the mob roster lives here; Items.ts
@@ -445,6 +491,7 @@ const EGG_COLORS: Record<string, [string, string]> = {
   clucker: ['#e8e4da', '#b0a284'], creeper: ['#35a83e', '#0d2b08'], zombie: ['#3a6e46', '#14261a'],
   frostbite_zombie: ['#bfe0ea', '#6e9ab0'], skeleton: ['#c8c8c8', '#5f5f5f'], spider: ['#4a3a30', '#7a2a1a'],
   enderman: ['#181818', '#6a3aa0'], slime: ['#7ed957', '#3d9142'], sulfur_cube: ['#d8c84a', '#8a7414'],
+  cold_sulfur_cube: ['#a9dbe5', '#f2df77'],
   keeper: ['#2e6ea8', '#173d5e'], night_stalker: ['#2a2438', '#0f0c16'], void_archer: ['#5a2a6e', '#241032'],
   cave_crawler: ['#6e5a44', '#2e2118'], shadow_flyer: ['#23233a', '#6a7ac8'], stone_guardian: ['#8a8a92', '#4a4a52'],
   void_wyrm: ['#2a1a44', '#60ffe0'],
@@ -472,11 +519,15 @@ export interface EntityContext {
   weatherBad: boolean;
   /** world rule: mob explosions may edit blocks */
   mobGriefing?: boolean;
+  /** Apply an entity-caused block change and keep multiplayer peers in sync when available. */
+  setBlock?(x: number, y: number, z: number, id: number, record?: boolean): boolean;
+  /** Replace a water source with short-lived frosted ice (used by a moving Cold Sulfur Cube). */
+  freezeWater?(x: number, y: number, z: number): boolean;
   dropItem(x: number, y: number, z: number, stack: ItemStack, vx?: number, vy?: number, vz?: number): void;
   spawnXp(x: number, y: number, z: number, amount: number): void;
   spawnMob(type: string, x: number, y: number, z: number): Mob | null;
   spawnProjectile(p: Projectile): void;
-  damagePlayer(amount: number, source: 'mob' | 'arrow' | 'explosion', fromX: number, fromZ: number): void;
+  damagePlayer(amount: number, source: 'mob' | 'arrow' | 'explosion' | 'freezing', fromX: number, fromZ: number): void;
   /** Move the player to a landing point (Ender Pearl). Returns false if the spot is unsafe. */
   teleportPlayer(x: number, y: number, z: number): boolean;
   explode(x: number, y: number, z: number, radius: number, breakBlocks: boolean): void;
@@ -616,6 +667,8 @@ export class Mob extends Entity {
   moveDirX = 0; moveDirZ = 0;
   hurtFlash = 0;
   attackCooldown = 0;
+  /** Seconds of chill left from an Ice Ball; movement is slowed while it lasts. */
+  frozenTimer = 0;
   /** Creeper fuse in seconds; negative means not lit. */
   fuse = -1;
 
@@ -711,6 +764,23 @@ export class Mob extends Entity {
     if (b) this.growTimer = 120;
   }
 
+  private absorbBlueIce(ctx: EntityContext): void {
+    if (this.def.type !== 'sulfur_cube') return;
+    const ice = findBlueIceForSulfurCube(ctx.world, this.body.x, this.body.y, this.body.z);
+    if (!ice) return;
+    const setBlock = ctx.setBlock ?? ((x: number, y: number, z: number, id: number) => ctx.world.setBlock(x, y, z, id));
+    if (!setBlock(ice.x, ice.y, ice.z, B.AIR)) return;
+    const archetype = sulfurCubeArchetypeForAbsorption(this.def.type, B.BLUE_ICE);
+    if (!archetype) return;
+    this.def = MOBS[archetype]!;
+    this.maxHealth = this.def.health;
+    this.health = Math.min(this.health, this.maxHealth);
+    this.body.w = this.def.w * (this.baby ? 0.5 : 1);
+    this.body.h = this.def.h * (this.baby ? 0.5 : 1);
+    this.reskin();
+    ctx.particles.magic(ice.x + 0.5, ice.y + 0.5, ice.z + 0.5, 14, [0.45, 0.82, 1]);
+  }
+
   damage(amount: number, fromX: number, fromZ: number, byPlayer: boolean, ctx: EntityContext, knock = 1): void {
     if (this.dead) return;
     this.health -= amount;
@@ -791,7 +861,10 @@ export class Mob extends Entity {
       if (this.deathTimer <= 0) this.removed = true;
       return;
     }
+    this.frozenTimer = Math.max(0, this.frozenTimer - dt);
     if (!near) return;
+    this.absorbBlueIce(ctx);
+    if (this.frozenTimer > 0 && Math.random() < dt * 2) ctx.particles.magic(this.body.x, this.body.y + this.body.h * 0.7, this.body.z, 1, [0.62, 0.9, 1]);
     const p = ctx.player;
     const dx = p.body.x - b.x, dz = p.body.z - b.z, dy = p.body.y - b.y;
     const dist = Math.hypot(dx, dz, dy);
@@ -806,7 +879,9 @@ export class Mob extends Entity {
     else this.passiveAI(dt, ctx, dist, dx, dz);
 
     // movement
-    const speed = this.def.speed * (this.state === 'chase' || this.state === 'flee' ? 1 : 0.55) * (this.baby ? 1.2 : 1) * (this.phase === 3 ? 1.5 : 1);
+    const supportId = ctx.world.getBlock(Math.floor(b.x), Math.floor(b.y - 0.05), Math.floor(b.z));
+    const sliding = this.def.type === 'cold_sulfur_cube' && isColdCubeSlidingSurface(supportId);
+    const speed = this.def.speed * (this.state === 'chase' || this.state === 'flee' ? 1 : 0.55) * (this.baby ? 1.2 : 1) * (this.phase === 3 ? 1.5 : 1) * (this.frozenTimer > 0 ? 0.42 : 1) * (sliding ? 1.25 : 1);
     // walkers only move when the AI asks; flyers keep a slow cruise so they never freeze in the air
     const wantMove = this.state !== 'idle' || this.moveDirAmount > 0;
     const cruise = this.moveDirAmount || 1;
@@ -816,11 +891,13 @@ export class Mob extends Entity {
       const ty = (this.targetY - b.y) * 1.5;
       b.vy += (Math.max(-6, Math.min(6, ty)) - b.vy) * Math.min(1, 3 * dt);
     } else {
-      const acc = b.onGround ? 10 : 2;
+      // Cold cubes accelerate slowly and preserve momentum on ice: they glide past the player
+      // instead of stopping as soon as their wander heading changes.
+      const acc = b.onGround ? (sliding ? (wantMove ? 3 : 0.35) : 10) : 2;
       b.vx += (tx - b.vx) * Math.min(1, acc * dt); b.vz += (tz - b.vz) * Math.min(1, acc * dt);
       if (b.inWater) { b.vy += (1.5 - b.vy) * Math.min(1, 3 * dt); }
       else { b.vy -= 28 * dt; if (b.vy < -50) b.vy = -50; }
-      if (this.def.type === 'sulfur_cube' && b.onGround && this.jumpCooldown <= 0) {
+      if ((this.def.type === 'sulfur_cube' || this.def.type === 'cold_sulfur_cube') && b.onGround && this.jumpCooldown <= 0) {
         b.vy = 5.2;
         this.jumpCooldown = 0.9;
       }
@@ -845,6 +922,10 @@ export class Mob extends Entity {
     }
     const prevY = b.y;
     moveBody(ctx.world, b, dt);
+    if (ctx.freezeWater) {
+      const frost = coldCubeWaterTrail(ctx.world, this.def.type, b.x, b.y, b.z, Math.hypot(b.vx, b.vz));
+      if (frost) ctx.freezeWater(frost.x, frost.y, frost.z);
+    }
     if (!this.def.flying && !b.onGround && !b.inWater && b.vy < 0) this.fallDistance += prevY - b.y;
     if (b.onGround) { if (this.fallDistance > 4 && !this.def.boss) this.damage(Math.floor(this.fallDistance - 3), b.x, b.z, false, ctx, 0); this.fallDistance = 0; }
     if (b.inWater) this.fallDistance = 0;
@@ -1118,7 +1199,12 @@ export class Mob extends Entity {
           // short hop towards the player so the hit reads visually
           if (this.body.onGround) { this.body.vx += (dx / l) * 2.5; this.body.vz += (dz / l) * 2.5; this.body.vy = Math.max(this.body.vy, 2.5); }
           ctx.damagePlayer(this.def.damage, 'mob', this.body.x, this.body.z);
-          if (this.def.type === 'frostbite_zombie') p.effects.slowness = Math.max(p.effects.slowness ?? 0, 4);
+          if (this.def.type === 'frostbite_zombie') {
+            p.effects.slowness = Math.max(p.effects.slowness ?? 0, 4);
+            p.effects.freezing = Math.max(p.effects.freezing ?? 0, 4);
+          } else if (this.def.type === 'cold_sulfur_cube') {
+            p.effects.freezing = Math.max(p.effects.freezing ?? 0, 2.5);
+          }
           audio.play('hit', { pos: [p.body.x, p.body.y, p.body.z] });
           this.parts.arms.forEach((a) => (a.rotation.x = -2.2));
         }
@@ -1303,7 +1389,7 @@ export class Projectile extends Entity {
   burnOnHit = false;
   kbOnHit = 0;
   diskSpin: THREE.Object3D | null = null;
-  constructor(public kind: 'arrow' | 'fireball' | 'pearl' | 'disk' | 'trident', x: number, y: number, z: number, vx: number, vy: number, vz: number, public fromPlayer: boolean, public damage: number) {
+  constructor(public kind: 'arrow' | 'fireball' | 'pearl' | 'disk' | 'trident' | 'iceball', x: number, y: number, z: number, vx: number, vy: number, vz: number, public fromPlayer: boolean, public damage: number) {
     super(x, y, z, 0.1, 0.1);
     this.body.vx = vx; this.body.vy = vy; this.body.vz = vz;
     if (kind === 'arrow') {
@@ -1343,6 +1429,11 @@ export class Projectile extends Entity {
         new THREE.MeshLambertMaterial({ color: 0x2a7a68, emissive: 0x5ac8a8, emissiveIntensity: 0.8 }),
       );
       this.obj.add(m);
+    } else if (kind === 'iceball') {
+      // Chunky, faceted ice glow: original FABLE colours rather than a copied game texture.
+      const shell = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.24, 0.24), new THREE.MeshLambertMaterial({ color: 0x83d8f2, emissive: 0x4fb9dc, emissiveIntensity: 0.38 }));
+      const core = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.11), new THREE.MeshLambertMaterial({ color: 0xf4fdff, emissive: 0x9be5fa, emissiveIntensity: 0.25 }));
+      this.obj.add(shell, core);
     } else {
       const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), new THREE.MeshBasicMaterial({ color: 0x60ffe0 }));
       this.obj.add(m);
@@ -1362,6 +1453,7 @@ export class Projectile extends Entity {
     }
     if (this.kind === 'arrow') b.vy -= 16 * dt;
     else if (this.kind === 'disk' || this.kind === 'trident') { b.vy -= (this.kind === 'disk' ? 4.5 : 6) * dt; if (this.diskSpin) this.diskSpin.rotation.z += dt * (this.kind === 'disk' ? 24 : 16); }
+    else if (this.kind === 'iceball') { b.vy -= 4.5 * dt; if (Math.random() < 0.8) ctx.particles.magic(b.x, b.y, b.z, 1, [0.62, 0.9, 1]); }
     else if (Math.random() < 0.8) ctx.particles.magic(b.x, b.y, b.z, 1, [0.4, 1, 0.9]);
     const steps = 3;
     for (let s = 0; s < steps; s++) {
@@ -1379,6 +1471,11 @@ export class Projectile extends Entity {
           if (this.fromPlayer) ctx.teleportPlayer(lx, ly, lz);
           this.removed = true; return;
         }
+        if (this.kind === 'iceball') {
+          ctx.particles.magic(b.x, b.y, b.z, 8, [0.62, 0.9, 1]);
+          audio.play('dig.glass', { pos: [b.x, b.y, b.z], volume: 0.35 });
+          this.removed = true; return;
+        }
         this.stuck = true; audio.play('arrowhit', { pos: [b.x, b.y, b.z], volume: 0.6 });
         b.vx = b.vy = b.vz = 0;
         return;
@@ -1390,8 +1487,12 @@ export class Projectile extends Entity {
           if (m.dead) continue;
           if (Math.abs(m.x - b.x) < m.body.w + 0.2 && Math.abs(m.z - b.z) < m.body.w + 0.2 && b.y > m.y - 0.2 && b.y < m.y + m.body.h + 0.2) {
             m.damage(this.damage, b.x - b.vx, b.z - b.vz, true, ctx, 0.6 + this.kbOnHit * 0.7);
+            if (this.kind === 'iceball' && !m.dead) {
+              m.frozenTimer = Math.max(m.frozenTimer, 3.5);
+              ctx.particles.magic(b.x, b.y, b.z, 10, [0.62, 0.9, 1]);
+            }
             if (this.burnOnHit) m.fireTicks = Math.max(m.fireTicks, 5);
-            audio.play('arrowhit', { pos: [b.x, b.y, b.z] });
+            audio.play(this.kind === 'iceball' ? 'dig.glass' : 'arrowhit', { pos: [b.x, b.y, b.z] });
             // A disk that hits keeps flying in stories but not here: it drops at the hit so you can pick it back up.
             if (this.kind === 'disk' || this.kind === 'trident') ctx.dropItem(b.x, b.y, b.z, makeStack(this.kind === 'disk' ? 'throwing_disk' : 'trident', 1));
             this.removed = true; return;
@@ -1401,7 +1502,10 @@ export class Projectile extends Entity {
         const p = ctx.player;
         if (Math.abs(p.body.x - b.x) < 0.45 && Math.abs(p.body.z - b.z) < 0.45 && b.y > p.body.y - 0.1 && b.y < p.body.y + p.body.h + 0.1) {
           if (this.kind === 'fireball') ctx.explode(b.x, b.y, b.z, 2, false);
-          else ctx.damagePlayer(this.damage, 'arrow', b.x - b.vx, b.z - b.vz);
+          else if (this.kind === 'iceball') {
+            ctx.damagePlayer(this.damage, 'freezing', b.x - b.vx, b.z - b.vz);
+            p.effects.freezing = Math.max(p.effects.freezing ?? 0, 2.5);
+          } else ctx.damagePlayer(this.damage, 'arrow', b.x - b.vx, b.z - b.vz);
           this.removed = true; return;
         }
       }
@@ -1824,6 +1928,13 @@ export class Skiff extends Vehicle {
   }
 }
 
+/** Pick a cave hostile from the natural-spawn roll; Cold Sulfur Cubes are acquired by absorption. */
+export function selectCaveHostile(rr: number, coldCave: boolean, sulfurNearby: boolean, y: number): string {
+  if (sulfurNearby && rr < 0.3) return 'sulfur_cube';
+  if (coldCave && rr < 0.38) return 'frostbite_zombie';
+  return rr < 0.28 ? 'cave_crawler' : rr < 0.46 ? 'spider' : rr < 0.60 ? 'skeleton' : rr < 0.74 ? 'night_stalker' : rr < 0.92 || y > 30 ? 'void_archer' : 'stone_guardian';
+}
+
 export class EntityManager {
   entities: Entity[] = [];
   group = new THREE.Group();
@@ -1986,9 +2097,7 @@ export class EntityManager {
             const block = ctx.world.getBlock(x + dx, y + dy, z + dz);
             return block === B.SULFUR_BLOCK || block === B.SULFUR_ORE;
           });
-        type = sulfurNearby && rr < 0.3 ? 'sulfur_cube'
-          : coldCave && rr < 0.38 ? 'frostbite_zombie'
-            : rr < 0.28 ? 'cave_crawler' : rr < 0.46 ? 'spider' : rr < 0.60 ? 'skeleton' : rr < 0.74 ? 'night_stalker' : rr < 0.92 || y > 30 ? 'void_archer' : 'stone_guardian';
+        type = selectCaveHostile(rr, coldCave, sulfurNearby, y);
       }
       else if (rr < 0.22) type = 'zombie';
       else if (rr < 0.40) type = 'creeper';

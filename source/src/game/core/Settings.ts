@@ -8,6 +8,8 @@ export interface Settings {
   viewBobbing: boolean;
   clouds: boolean;
   fog: boolean;
+  /** Blend the sky gradient into render-distance fog to soften the sky/terrain seam. */
+  improvedFog: boolean;
   chunkSpeed: number; // 1..3
   masterVolume: number;
   musicVolume: number;
@@ -302,7 +304,7 @@ export const DEFAULT_SETTINGS: Settings = {
   // looking open rather than boxed in. 8 is a deliberate middle -- it is a material improvement in
   // how far a vista reads while still being a load most devices already handle at 'medium', and
   // the quality presets below still scale all the way down to 4 for weaker hardware.
-  renderDistance: 8, fov: 75, smoothLighting: true, particles: 2, viewBobbing: true, clouds: true, fog: true, chunkSpeed: 2,
+  renderDistance: 8, fov: 75, smoothLighting: true, particles: 2, viewBobbing: true, clouds: true, fog: true, improvedFog: true, chunkSpeed: 2,
   masterVolume: 0.8, musicVolume: 0.5, envVolume: 0.8, weatherVolume: 0.8, mobVolume: 0.9, blockVolume: 0.9, uiVolume: 0.8, playerVolume: 1,
   friendlyCreatureVolume: 1, hostileCreatureVolume: 1, footstepVolume: 1, waterVolume: 1, caveVolume: 1, windVolume: 1,
   musicFrequency: 50, positionalAudio: true, speechVolume: 0.8, audioDeviceId: '',
@@ -638,7 +640,7 @@ export function keyName(code: string): string {
 type Dict = Record<string, string>;
 const en: Dict = {
   options: 'Options...', quit: 'Quit Game', game_menu: 'Game Menu', play_selected: 'Play Selected World', more_options: 'More World Options...', disconnect: 'Disconnect', video: 'Video Settings...', music_sounds: 'Music & Sounds...', controls_btn: 'Controls...', language_btn: 'Language...', accessibility_btn: 'Accessibility Settings...', fov: 'FOV', difficulty_label: 'Difficulty', saving: 'Saving world', saved: 'Saved!',
-  play: 'Play', singleplayer: 'Single Player', multiplayer: 'Multiplayer', settings: 'Settings', language: 'Language', credits: 'Credits',
+  play: 'Play', singleplayer: 'Single Player', multiplayer: 'Multiplayer', realms: 'Minecraft Realms', friends: 'Friends', settings: 'Settings', language: 'Language', credits: 'Credits',
   back: 'Back', done: 'Done', cancel: 'Cancel', create_world: 'Create New World', world_name: 'World Name', seed: 'Seed',
   game_mode: 'Game Mode', difficulty: 'Difficulty', world_type: 'World Type', structures: 'Generate Structures', bonus_items: 'Bonus Starting Items',
   keep_inventory: 'Keep Inventory', cheats: 'Allow Cheats', generate: 'Generate World', select_world: 'Select World', delete: 'Delete', rename: 'Rename',

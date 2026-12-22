@@ -3,6 +3,7 @@
 // mesher. These checks compare the two meshers face-by-face over real generated terrain.
 import { Generator } from '../src/game/world/Generator';
 import { Region, meshChunk } from '../src/game/world/Mesher';
+import { ATLAS_COLS, ATLAS_ROWS } from '../src/game/blocks/Tiles';
 
 let pass = 0, fail = 0;
 const ok = (c: boolean, m: string): void => { if (c) pass++; else { fail++; console.error('FAIL: ' + m); } };
@@ -48,16 +49,25 @@ for (const smooth of [true, false]) {
   if (!smooth) ok(drop > 25, `flat lighting should merge a lot, only got ${drop.toFixed(1)}%`);
 }
 
-// every quad must carry a valid atlas cell
+// Every quad, including non-greedy foliage/partial blocks and water, must carry a single atlas cell.
+// Absolute atlas UVs on non-greedy faces used to sample the neighbouring cell at the last texel.
 region.load(src, 0, 0); region.computeLight();
 const m = meshChunk(region, 0, 0, true, true);
-let badTile = 0;
-for (let i = 0; i < m.opaque.tile.length; i += 4) {
-  const uw = m.opaque.tile[i + 2], vh = m.opaque.tile[i + 3];
-  if (!(uw > 0 && uw <= 1 && vh > 0 && vh <= 1)) badTile++;
+function checkTileCells(label: string, buf: { pos: Float32Array; uv: Float32Array; tile: Float32Array }): void {
+  let badTile = 0, badUv = 0;
+  for (let i = 0; i < buf.tile.length; i += 4) {
+    const u0 = buf.tile[i], v0 = buf.tile[i + 1], uw = buf.tile[i + 2], vh = buf.tile[i + 3];
+    if (Math.abs(uw - 1 / ATLAS_COLS) > 1e-6 || Math.abs(vh - 1 / ATLAS_ROWS) > 1e-6 ||
+      Math.abs(u0 * ATLAS_COLS - Math.round(u0 * ATLAS_COLS)) > 1e-5 ||
+      Math.abs(v0 * ATLAS_ROWS - Math.round(v0 * ATLAS_ROWS)) > 1e-5) badTile++;
+    if (!Number.isFinite(buf.uv[(i / 4) * 2]) || !Number.isFinite(buf.uv[(i / 4) * 2 + 1])) badUv++;
+  }
+  ok(badTile === 0, `${label}: ${badTile} vertices do not carry exactly one atlas tile`);
+  ok(badUv === 0, `${label}: ${badUv} vertices have non-finite tile-local UVs`);
+  ok(buf.tile.length / 4 === buf.pos.length / 3, `${label}: one atlas cell per vertex`);
 }
-ok(badTile === 0, `${badTile} vertices have an invalid atlas cell`);
-ok(m.opaque.tile.length / 4 === m.opaque.pos.length / 3, 'one atlas cell per vertex');
+checkTileCells('opaque mesh', m.opaque);
+checkTileCells('water mesh', m.water);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

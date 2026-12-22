@@ -92,6 +92,7 @@ mat('leather', 'Leather', 'leather', { A: '#a8623a', B: '#7a4424' });
 mat('clay_ball', 'Clay Ball', 'lump', { A: '#9ea4b0', B: '#6e7480' });
 mat('brick', 'Brick', 'ingot', { A: '#9a4a3a', B: '#6a2a20', C: '#c07060' });
 mat('snowball', 'Snowball', 'ball', { A: '#f4f8ff', B: '#c0d0e0' }, { maxStack: 16 });
+mat('ice_ball', 'Ice Ball', 'ball', { A: '#dcfaff', B: '#83d8f2', C: '#ffffff' }, { maxStack: 16, type: 'misc', desc: 'A packed frost projectile. Right-click to chill a creature.' });
 mat('bone', 'Bone', 'bone', { A: '#f0ead8', B: '#cbc4a8', o: '#9a967e' });
 mat('wheat', 'Wheat', 'wheat', { A: '#d8b040', B: '#a88020', C: '#e8d060' });
 mat('wheat_seeds', 'Wheat Seeds', 'seeds', { A: '#c8d488', B: '#8aa84f', o: '#6a8a3e' });

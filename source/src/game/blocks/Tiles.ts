@@ -35,8 +35,8 @@ export const TILE_NAMES = [
   'carpet_yellow', 'carpet_lime', 'carpet_pink', 'carpet_gray',
   'carpet_light_gray', 'carpet_cyan', 'carpet_purple', 'carpet_blue',
   'carpet_brown', 'carpet_green', 'carpet_red', 'carpet_black',
-  // Emberdeep basalt (appended: tile indices must stay stable for the atlas)
-  'basalt',
+  // Emberdeep basalt and Deep Freeze ice states (appended: tile indices stay stable for the atlas)
+  'basalt', 'blue_ice', 'frosted_ice',
 ] as const;
 
 export type TileName = (typeof TILE_NAMES)[number];

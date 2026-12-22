@@ -39,6 +39,7 @@
     "test:blade": "node tools/blade-build.mjs && node dist/blade.test.mjs",
     "test:vehicles": "node tools/vehicles-build.mjs && node dist/vehicles.test.mjs",
     "test:dom": "node tools/build-dom-test.mjs && node run-dom.mjs",
+    "test:menu": "node tools/menu-dom-build.mjs && node run-menu-dom.mjs",
     "test:building": "node tools/building-build.mjs && node dist/building.test.mjs",
     "test:heldpose": "node tools/heldpose-build.mjs && node run-heldpose.mjs",
     "test:gamma": "node tools/gamma-build.mjs && node dist/gamma.test.mjs",

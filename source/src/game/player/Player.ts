@@ -46,7 +46,7 @@ const JUMP_EXHAUSTION: Record<string, number> = { peaceful: 0.03, easy: 0.03, no
 /** Real seconds per idle hunger point on hard/hardcore (~1 point per 2.5 minutes). */
 const IDLE_DRAIN_SECONDS = 150;
 
-export type DamageSource = 'fall' | 'mob' | 'lava' | 'fire' | 'drown' | 'starve' | 'suffocate' | 'cactus' | 'arrow' | 'void' | 'explosion';
+export type DamageSource = 'fall' | 'mob' | 'lava' | 'fire' | 'drown' | 'starve' | 'suffocate' | 'cactus' | 'arrow' | 'void' | 'explosion' | 'freezing';
 
 export class Player {
   body: Body = makeBody(0, 80, 0, 0.3, 1.8);
@@ -77,6 +77,9 @@ export class Player {
   bobPhase = 0;
   bobAmount = 0;
   effects: Record<string, number> = {};
+  /** Accumulated cold exposure in seconds; warm shelter steadily brings it back down. */
+  coldExposure = 0;
+  private coldDamageTimer = 0;
   private regenTimer = 0;
   private starveTimer = 0;
   private lavaTimer = 0;
@@ -117,6 +120,32 @@ export class Player {
 
   hasEffect(name: string): boolean {
     return (this.effects[name] ?? 0) > 0;
+  }
+
+  /**
+   * Accumulate environmental chill in cold weather or an ice cave. At four exposure seconds the
+   * Freezing status slows movement; prolonged exposure eventually deals periodic, survivable cold
+   * damage. A warm/sheltered area clears exposure faster than the weather builds it.
+   */
+  tickColdExposure(dt: number, intensity: number): void {
+    const step = Math.max(0, Math.min(1, Number.isFinite(dt) ? dt : 0));
+    if (!this.isSurvival || this.dead) {
+      this.coldExposure = Math.max(0, this.coldExposure - step * 2);
+      this.coldDamageTimer = 0;
+      if (!this.isSurvival) delete this.effects.freezing;
+      return;
+    }
+    const chill = Math.max(0, Math.min(1.5, Number.isFinite(intensity) ? intensity : 0));
+    if (chill > 0) this.coldExposure = Math.min(12, this.coldExposure + step * chill);
+    else this.coldExposure = Math.max(0, this.coldExposure - step * 1.25);
+    if (this.coldExposure >= 4) this.effects.freezing = Math.max(this.effects.freezing ?? 0, 0.65);
+    if (this.coldExposure >= 10) {
+      this.coldDamageTimer += step;
+      if (this.coldDamageTimer >= 4) {
+        this.coldDamageTimer -= 4;
+        this.damage(1, 'freezing');
+      }
+    } else if (this.coldExposure < 8) this.coldDamageTimer = 0;
   }
 
   update(dt: number, world: BlockGetter, dayLight: number): void {
@@ -160,6 +189,7 @@ export class Player {
     if (this.sneaking) speed *= 0.3;
     if (this.hasEffect('speed')) speed *= 1.3;
     if (this.hasEffect('slowness')) speed *= 0.65;
+    if (this.hasEffect('freezing')) speed *= 0.72;
     if (this.flying) speed *= this.sprinting ? 3.2 : 2.2;
     if (this.mode === 'spectator') speed *= 1.5;
     speed *= this.velocityScale;
@@ -465,7 +495,7 @@ export class Player {
     this.dead = false;
     this.health = this.maxHealth;
     this.hunger = 20; this.saturation = 5; this.exhaustion = 0; this.air = 300; this.fireTicks = 0;
-    this.effects = {};
+    this.effects = {}; this.coldExposure = 0; this.coldDamageTimer = 0;
     this.body.vx = this.body.vy = this.body.vz = 0;
     this.fallDistance = 0;
   }
