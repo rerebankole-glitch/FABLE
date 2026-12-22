@@ -101,6 +101,9 @@ export class Game {
   private crackMesh: THREE.Mesh;
   private crackTextures: THREE.CanvasTexture[] = [];
   private crackStage = -1;
+  /** Camera perspective: 0 first person, 1 third person behind, 2 third person front (F5 cycles). */
+  camMode = 0;
+  private avatar: Mob | null = null;
   private selection: THREE.LineSegments;
   private preview: THREE.Mesh;
   private hand = new THREE.Group();
@@ -634,6 +637,7 @@ export class Game {
     }
     if (st.dead || st.paused) return;
     if (e.code === 'F2' && !e.repeat) { e.preventDefault(); this.downloadScreenshot(); return; }
+    if (e.code === 'F5' && !e.repeat) { e.preventDefault(); this.camMode = (this.camMode + 1) % 3; this.message(['First person camera', 'Third person camera', 'Third person (front) camera'][this.camMode]); return; }
     if (st.overlay) {
       if (e.code === k.inventory) this.closeOverlay();
       return;
@@ -907,6 +911,7 @@ export class Game {
       rp.x += (rp.tx - rp.x) * Math.min(1, dt * 10); rp.y += (rp.ty - rp.y) * Math.min(1, dt * 10); rp.z += (rp.tz - rp.z) * Math.min(1, dt * 10);
       rp.mob.body.x = rp.x; rp.mob.body.y = rp.y; rp.mob.body.z = rp.z; rp.mob.yaw = rp.yaw; rp.mob.syncObj();
     }
+    this.syncAvatar();
     this.particles.setView(this.renderer.domElement.height, this.camera.fov);
     this.particles.update(dt);
     // interaction
@@ -994,8 +999,20 @@ export class Game {
     const bob = settings.value.viewBobbing ? p.bobAmount * steady : 0;
     const bx = Math.sin(p.bobPhase) * 0.035 * bob, by = Math.abs(Math.cos(p.bobPhase)) * 0.05 * bob;
     const shake = this.camShake > 0 && settings.value.cameraShake ? this.camShake * 0.05 * steady : 0;
-    this.camera.position.set(p.body.x + Math.cos(p.yaw) * bx + (Math.random() - 0.5) * shake, p.eyeY + by + (Math.random() - 0.5) * shake, p.body.z - Math.sin(p.yaw) * bx);
-    this.camera.rotation.set(p.pitch, p.yaw, Math.sin(p.bobPhase) * 0.01 * bob);
+    const shX = (Math.random() - 0.5) * shake, shY = (Math.random() - 0.5) * shake;
+    if (this.camMode === 0) {
+      this.camera.position.set(p.body.x + Math.cos(p.yaw) * bx + shX, p.eyeY + by + shY, p.body.z - Math.sin(p.yaw) * bx);
+      this.camera.rotation.set(p.pitch, p.yaw, Math.sin(p.bobPhase) * 0.01 * bob);
+    } else {
+      // Third person: pull the camera back along the look direction (or in front of the player
+      // for the front view), stopping short of solid blocks so it never clips through walls.
+      const sign = this.camMode === 1 ? -1 : 1;
+      const d = this.thirdPersonDistance(sign);
+      const [fx, fy, fz] = p.lookDir();
+      this.camera.position.set(p.body.x + fx * d * sign + shX, p.eyeY + fy * d * sign + shY, p.body.z + fz * d * sign);
+      if (sign < 0) this.camera.rotation.set(p.pitch, p.yaw, 0);
+      else this.camera.lookAt(p.body.x, p.eyeY, p.body.z);
+    }
     // "Motion Effects" (accessibility) disables the sprint FOV zoom, bow zoom and portal/water distortions
     const motion = settings.value.motionEffects;
     // "Optics Zoom" client mod: hold C to zoom in (smoothed by the fovCurrent lerp below)
@@ -1006,13 +1023,16 @@ export class Game {
     this.feedPostFx();
       if (this.postFx.enabled) this.postFx.render(this.scene, this.camera);
     else this.renderer.render(this.scene, this.camera);
-    // first-person viewmodel pass: always over the world, correct internal occlusion
-    const r = this.renderer;
-    const prevClear = r.autoClear;
-    r.autoClear = false;
-    r.clearDepth();
-    r.render(this.handScene, this.camera);
-    r.autoClear = prevClear;
+    // First-person viewmodel pass: always over the world, correct internal occlusion. Skipped in
+    // third person, where the player avatar itself is on screen instead of the hand.
+    if (this.camMode === 0) {
+      const r = this.renderer;
+      const prevClear = r.autoClear;
+      r.autoClear = false;
+      r.clearDepth();
+      r.render(this.handScene, this.camera);
+      r.autoClear = prevClear;
+    }
   }
 
   /** Swing progress 0..1 where 0 = a swing just started (pose at rest) and 1 = rest; `swingRate` sets the swing/chop speed. */
@@ -2577,6 +2597,43 @@ export class Game {
       if (!best || d < best.d) best = { x: bx, y: lowY, z: bz, d };
     }
     return best ? { x: best.x, y: best.y, z: best.z } : null;
+  }
+
+  /**
+   * The local player's own body for third-person view: the same keeper model remote players use,
+   * driven by copying the player transform each tick (never added to the entity manager, so it
+   * never runs AI or takes damage — exactly like remote avatars). Hidden in first person/death.
+   */
+  private syncAvatar(): void {
+    const p = this.player;
+    if (this.camMode === 0 || p.dead) {
+      if (this.avatar) { this.avatar.obj.visible = false; this.avatar.shadow.visible = false; }
+      return;
+    }
+    if (!this.avatar) {
+      this.avatar = new Mob(MOBS.keeper, p.body.x, p.body.y, p.body.z);
+      this.avatar.obj.name = 'player:self';
+      this.scene.add(this.avatar.obj, this.avatar.shadow);
+    }
+    this.avatar.body.x = p.body.x; this.avatar.body.y = p.body.y; this.avatar.body.z = p.body.z;
+    this.avatar.yaw = p.yaw;
+    this.avatar.obj.visible = true; this.avatar.shadow.visible = true;
+    this.avatar.syncObj();
+  }
+
+  /** How far the third-person camera can sit from the eye along the look direction (sign picks
+      behind/front) before a solid block or an unloaded chunk edge pulls it in. */
+  private thirdPersonDistance(sign: number): number {
+    const p = this.player;
+    const [fx, fy, fz] = p.lookDir();
+    const wanted = 4.5;
+    let free = wanted;
+    for (let t = 0.4; t <= wanted; t += 0.2) {
+      const bx = Math.floor(p.body.x + fx * t * sign), by = Math.floor(p.eyeY + fy * t * sign), bz = Math.floor(p.body.z + fz * t * sign);
+      if (!this.world.isLoaded(bx, bz) || BLOCKS[this.world.getBlock(bx, by, bz)]?.solid) { free = Math.max(0.3, t - 0.2); break; }
+      free = t;
+    }
+    return free;
   }
 
   async switchDimension(dim: Dim): Promise<void> {

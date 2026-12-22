@@ -1,0 +1,68 @@
+# FABLE Upgrade Roadmap — mega-prompt audit, staged
+
+Audit method: every item below was verified by reading the code in this repo
+(not assumed). Status key: ✅ done · 🟡 partial · ❌ missing.
+Ship order follows the requested staging: Visuals → World → Gameplay → Audio → Polish.
+Companion plan: `docs/improvement-prompt.md` (P1–P6); this doc maps the big
+"ultimate upgrade" prompt onto reality so no stage is rebuilt from scratch.
+
+## Stage 1 — Visuals (§2, §12) — largely done in earlier batches
+
+| Item | Status | Where |
+|---|---|---|
+| 64×64 procedural textures + icons, audited vs vanilla | ✅ | `blocks/painters.ts`, `reference/vanilla-tex/` |
+| Water: animated ripples, fresnel, sky-reflection tint, transparency | ✅ | `renderer/Shaders.ts` (`WATER_FX`) |
+| Sun / moon / stars, sunrise–sunset colour, moving clouds | ✅ | `renderer/Environment.ts` |
+| Per-corner baked ambient occlusion | ✅ | `world/Mesher.ts` |
+| Smooth fog; underwater fog + audio ducking | ✅ | `Environment.ts`, `audio/Audio.ts` |
+| Rain, storms, lightning strikes; snow in cold biomes (temp < 0.2) | ✅ | `Game.weatherTick`, `Environment` precip |
+| Leaves/plants sway in wind (shader `uWind`) | ✅ | `Shaders.ts` |
+| Block-break particles tinted per block; crack-stage overlay; selection preview | ✅ | `Particles.blockBreakFx`, `Game` crack mesh |
+| Snow/ice *accumulation* over time | ❌ | weather-depth item (P6) |
+| True planar water reflections | 🟡 | fresnel tint by design (perf) |
+
+## Stage 2 — World (§3) — solid base, contents next
+
+- ✅ 19 overworld biomes (forest→ocean), rivers/lakes, caves, ravines, underground lakes.
+- ✅ Structures: villages, desert temple, ruined tower, surface ruins, underground dungeons + chests.
+- ✅ The Emberdeep: 3 noise-chosen regions (Ashen Wastes / Basalt Spires / Lumen Caverns), region ores + resident spawns.
+- ❌ Emberdeep fortress + Void Wyrm arena (**next**, P1.2) and Emberdeep-exclusive loot (P1.3).
+- ❌ Ocean monument; lush/dripstone-style cave flavours; mineshafts; ruined portals (P3).
+
+## Stage 3 — Gameplay (§5–7, §9) — core done, depth next
+
+- ✅ Survival loop: health/hunger/fall damage/regen/death/respawn/armour, day–night pressure.
+- ✅ Player: sprint (Ctrl + double-tap W), sneak/crouch with edge safety, swimming, jumping, view bobbing, hand/tool viewmodel animation.
+- ✅ **Third-person camera** — F5 cycles first → behind → front, collision-clamped, avatar shown (this batch).
+- ✅ ~20 mobs (passive/hostile/boss) with AI, models, drops, spawn rules.
+- ❌ Void Wyrm payoff / win state; advancements tree (P2).
+- ❌ Taming, breeding, mounts; ambient critters; Emberdeep trader (P4).
+
+## Stage 4 — Audio (§8) — done to a high bar
+
+- ✅ Music: file-backed soundtrack + synth fallback, scheduled sparsely (7–15 min in, like the reference).
+- ✅ Context ambience: wind/rain/underwater/cave/night/void layers cross-faded per frame.
+- ✅ Per-material footsteps + dig sounds calibrated against vanilla recordings; block/place/combat/UI sounds; positional playback for world events.
+- 🟡 Ambient birds/crickets per-biome layering — candidate polish.
+
+## Stage 5 — Polish (§10–15) — foundations in, QoL next
+
+- ✅ Inventory: vanilla-layout survival + creative catalogue/search, recipe book, tooltips, durability bars, container UIs. Smelting/furnaces/chests/crafting tables, 232 recipes.
+- ✅ Settings actually wired: quality presets + dynamic resolution, render distance, FOV, clouds, bobbing/shake toggles, keybinds.
+- ✅ Saving: IndexedDB — per-dimension edits, player, inventory, chests/block entities, time/weather, settings.
+- ✅ Multiplayer foundation: names, movement/block sync, chat, join/leave; connection errors surfaced honestly.
+- ❌ Portal travel while multiplayer-connected (currently disabled; P6 decision).
+- ❌ Redstone consumers: pistons/hoppers end-to-end (P5); colour-blind palettes; deeper keyboard-only inventory nav (P6).
+
+## QA (§17)
+
+Every batch: `typecheck` + `npm test` (5,481) + `npm run test:hand` (1,878) + production build,
+plus a viewed proof sheet where the sandbox allows. The sandbox has no browser/WebGL, so 3D
+features (e.g. third-person) get an in-browser feel pass by the user after each push.
+
+## Next batches, in order
+
+1. **P1.2** Emberdeep fortress + Wyrm arena · **P1.3** Emberdeep loot (Stage 2)
+2. Ocean monument + two cave flavours (Stage 2)
+3. Wyrm payoff/win state + advancements; taming/breeding (Stage 3)
+4. Piston/hopper consumers; multiplayer dimension travel decision (Stage 5)
