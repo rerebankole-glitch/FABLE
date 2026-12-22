@@ -26,16 +26,16 @@ Companion plan: `docs/improvement-prompt.md` (P1–P6); this doc maps the big
 - ✅ 19 overworld biomes (forest→ocean), rivers/lakes, caves, ravines, underground lakes.
 - ✅ Structures: villages, desert temple, ruined tower, surface ruins, underground dungeons + chests.
 - ✅ The Emberdeep: 3 noise-chosen regions (Ashen Wastes / Basalt Spires / Lumen Caverns), region ores + resident spawns.
-- ❌ Emberdeep fortress + Void Wyrm arena (**next**, P1.2) and Emberdeep-exclusive loot (P1.3).
+- ✅ Emberdeep fortress (walled stronghold, beacon towers, arena, garrison) with the Void Wyrm holding court; fortress treasury loot table; conquered Wyrm never respawns (P1.2/P1.3).
 - ❌ Ocean monument; lush/dripstone-style cave flavours; mineshafts; ruined portals (P3).
 
 ## Stage 3 — Gameplay (§5–7, §9) — core done, depth next
 
 - ✅ Survival loop: health/hunger/fall damage/regen/death/respawn/armour, day–night pressure.
 - ✅ Player: sprint (Ctrl + double-tap W), sneak/crouch with edge safety, swimming, jumping, view bobbing, hand/tool viewmodel animation.
-- ✅ **Third-person camera** — F5 cycles first → behind → front, collision-clamped, avatar shown (this batch).
+- ✅ **Third-person camera** — F5 cycles first → behind → front, collision-clamped; avatar walks with a leg-swing cycle driven by your movement and its head follows your aim.
 - ✅ ~20 mobs (passive/hostile/boss) with AI, models, drops, spawn rules.
-- ❌ Void Wyrm payoff / win state; advancements tree (P2).
+- 🟡 Void Wyrm payoff done: drops, discovery, and a YOU WIN screen on the kill (persisted via the journal). Advancements tree still missing (P2).
 - ❌ Taming, breeding, mounts; ambient critters; Emberdeep trader (P4).
 
 ## Stage 4 — Audio (§8) — done to a high bar
@@ -62,7 +62,6 @@ features (e.g. third-person) get an in-browser feel pass by the user after each 
 
 ## Next batches, in order
 
-1. **P1.2** Emberdeep fortress + Wyrm arena · **P1.3** Emberdeep loot (Stage 2)
-2. Ocean monument + two cave flavours (Stage 2)
-3. Wyrm payoff/win state + advancements; taming/breeding (Stage 3)
-4. Piston/hopper consumers; multiplayer dimension travel decision (Stage 5)
+1. Ocean monument + two cave flavours (Stage 2) — **next**
+2. Advancements tree; taming/breeding (Stage 3)
+3. Piston/hopper consumers; multiplayer dimension travel decision (Stage 5)

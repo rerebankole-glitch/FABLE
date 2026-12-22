@@ -77,6 +77,13 @@ export const LOOT_TABLES: Record<string, LootEntry[]> = {
     { id: 'crystal_sword', min: 1, max: 1, weight: 2, ench: true }, { id: 'crystal_pickaxe', min: 1, max: 1, weight: 2, ench: true }, { id: 'crystal_helmet', min: 1, max: 1, weight: 2, ench: true },
     { id: 'ember_dust', min: 3, max: 8, weight: 10 }, { id: 'lumen_shard', min: 2, max: 6, weight: 8 }, { id: 'voidstone', min: 2, max: 8, weight: 6 }, { id: 'gold_ingot', min: 2, max: 6, weight: 5 },
   ],
+  // The fortress treasury: voidsteel and essence in bulk — the Emberdeep's endgame haul.
+  fortress: [
+    { id: 'voidsteel_ingot', min: 2, max: 5, weight: 6 }, { id: 'void_essence', min: 4, max: 9, weight: 12 }, { id: 'sky_crystal', min: 2, max: 5, weight: 8 },
+    { id: 'lumen_shard', min: 3, max: 8, weight: 10 }, { id: 'shadow_wing', min: 1, max: 3, weight: 7 }, { id: 'ember_dust', min: 4, max: 10, weight: 10 },
+    { id: 'crystal_chestplate', min: 1, max: 1, weight: 2, ench: true }, { id: 'crystal_sword', min: 1, max: 1, weight: 2, ench: true },
+    { id: 'gold_ingot', min: 3, max: 7, weight: 6 }, { id: 'honey_apple', min: 1, max: 3, weight: 4 }, { id: 'cooked_beef', min: 2, max: 5, weight: 6 },
+  ],
 };
 
 function enchantFor(id: string, rnd: () => number): Record<string, number> | undefined {

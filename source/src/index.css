@@ -271,6 +271,7 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
 /* death */
 .death-screen { background: rgba(160, 0, 0, 0.55); }
 .death-title { font-size: 2.2em; color: #fff; margin: 0 0 12px; font-weight: normal; }
+.win-title { color: #ffd75e; }
 .menu-title { font-size: 1em; margin: 0 0 12px; text-align: center; font-weight: normal; }
 .pause-menu .menu-center { gap: 0; }
 .pause-menu .menu-title { margin-bottom: 30px; }

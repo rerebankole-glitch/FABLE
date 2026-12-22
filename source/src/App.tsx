@@ -3,7 +3,7 @@ import { store, useStore } from './ui/store';
 import { MainMenu, SinglePlayer, CreateWorld, Multiplayer, LanguageScreen, CreditsScreen } from './ui/Menus';
 import { SkinMarketplace } from './ui/SkinMarketplace';
 import { SettingsScreen } from './ui/SettingsScreen';
-import { HUD, PauseMenu, DeathScreen, LoadingScreen } from './ui/HUD';
+import { HUD, PauseMenu, DeathScreen, WinScreen, LoadingScreen } from './ui/HUD';
 import { InventoryScreen } from './ui/InventoryScreen';
 import { MobileControls } from './ui/Mobile';
 import { MenuBackground } from './ui/MenuBackground';
@@ -30,13 +30,14 @@ function GameLayer({ game }: { game: Game }) {
   const overlay = useStore((s) => s.overlay);
   const paused = useStore((s) => s.paused);
   const dead = useStore((s) => s.dead);
+  const won = useStore((s) => s.won);
   const mobile = useStore((s) => s.mobile);
   const screen = useStore((s) => s.screen);
   const quit = () => { quitToTitle(); };
   // Release the pointer whenever a UI layer needs the mouse.
   useEffect(() => {
-    if ((dead || paused || overlay || screen !== 'game') && document.pointerLockElement) document.exitPointerLock();
-  }, [dead, paused, overlay, screen]);
+    if ((dead || won || paused || overlay || screen !== 'game') && document.pointerLockElement) document.exitPointerLock();
+  }, [dead, won, paused, overlay, screen]);
   if (screen !== 'game') return null;
   return (
     <>
@@ -45,6 +46,7 @@ function GameLayer({ game }: { game: Game }) {
       {overlay && !dead && <InventoryScreen game={game} />}
       {paused && !dead && <PauseMenu game={game} onQuit={quit} />}
       {dead && <DeathScreen game={game} onQuit={quit} />}
+      {won && !dead && <WinScreen game={game} onQuit={quit} />}
     </>
   );
 }

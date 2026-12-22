@@ -99,6 +99,7 @@ mat('fire_striker', 'Fire Striker', 'striker', { A: '#909090', B: '#3a3a3a', C: 
 mat('oak_door', 'Oak Door', 'door', { A: '#9c7a4a', B: '#6a4f2c', C: '#bfe8ff', D: '#2e2e38' }, { block: B.DOOR_LOWER_Z, type: 'block' });
 mat('spider_silk', 'Crawler Silk', 'string', { A: '#c8c0e0', B: '#8880a0' });
 mat('void_essence', 'Void Essence', 'gem', { A: '#7a3ad0', B: '#3a1a70', C: '#d0a0ff' });
+mat('voidsteel_ingot', 'Voidsteel Ingot', 'ingot', { A: '#9a6ae8', B: '#5a34b0', C: '#d8bcff' });
 mat('shadow_wing', 'Shadow Wing', 'feather', { A: '#3a3050', B: '#201a30', C: '#6a5a90' });
 
 // The pail and its two filled states. Fluids in FABLE are static sources, so the pail is a
@@ -153,6 +154,7 @@ const TIERS: Tier[] = [
   { name: 'crystal', label: 'Crystal', tier: 4, speed: 8, dmg: 3, dur: 950, colors: { M: '#4ad8cc', m: '#1e8a80' } },
   { name: 'diamond', label: 'Diamond', tier: 4, speed: 8, dmg: 3, dur: 1561, colors: { M: '#33ebcb', m: '#189a90' } },
   { name: 'netherite', label: 'Netherite', tier: 5, speed: 9, dmg: 4, dur: 2031, colors: { M: '#6a5c54', m: '#453a34' } },
+  { name: 'voidsteel', label: 'Voidsteel', tier: 5, speed: 9, dmg: 5, dur: 2400, colors: { M: '#8a5ae0', m: '#4a2a8a' } },
 ];
 const TOOL_BASE: Record<string, number> = { sword: 4, axe: 3, pickaxe: 2, shovel: 1.5, hoe: 1, spear: 3 };
 for (const t of TIERS) {
@@ -376,6 +378,7 @@ const ARMOR_TIERS: ArmorTier[] = [
   { name: 'crystal', label: 'Crystal', def: [3, 8, 6, 3], dur: 520, colors: { A: '#6ae8dc', B: '#3ac0b4', C: '#b8f8f0', D: '#28a098', N: '#14504a', o: '#1a5a52' } },
   { name: 'diamond', label: 'Diamond', def: [3, 8, 6, 3], dur: 364, colors: { A: '#4aedd9', B: '#20c5b5', C: '#a1fbe8', D: '#1aaaa7', N: '#082520', o: '#0e3f36' } },
   { name: 'netherite', label: 'Netherite', def: [3, 8, 7, 3], dur: 407, colors: { A: '#6a5c52', B: '#4a3c34', C: '#8a7868', D: '#38291f', N: '#1e1611', o: '#2a2019' } },
+  { name: 'voidsteel', label: 'Voidsteel', def: [3, 8, 7, 3], dur: 720, colors: { A: '#9a6ae8', B: '#5f3ab8', C: '#c9a8ff', D: '#452a86', N: '#241245', o: '#3a2670' } },
 ];
 const ARMOR_SLOTS = ['helmet', 'chestplate', 'leggings', 'boots'];
 for (const a of ARMOR_TIERS) {

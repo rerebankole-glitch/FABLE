@@ -456,6 +456,8 @@ export interface EntityContext {
   explode(x: number, y: number, z: number, radius: number, breakBlocks: boolean): void;
   message(text: string): void;
   onBossUpdate(boss: Mob | null): void;
+  /** Fired once when a boss dies by any means (the world reacts: win state for the Wyrm). */
+  onBossDefeated?(boss: Mob): void;
   /** one-of-a-kind find (boss kills, ...): celebrated once per world by the discovery journal */
   discover(key: string, label: string, xp: number): void;
 }
@@ -728,8 +730,25 @@ export class Mob extends Entity {
       ctx.message('The Void Wyrm has been defeated!');
       ctx.discover('wyrm', 'the Void Wyrm', 50);
       ctx.onBossUpdate(null);
+      ctx.onBossDefeated?.(this);
       audio.play('explosion', { volume: 1 });
     }
+  }
+
+  /**
+   * Walk-cycle pose for a body that is driven externally (the local player's third-person
+   * avatar): advances the same legPhase the AI update uses and swings the limbs by ground
+   * speed, so the avatar steps as the player moves instead of sliding like a statue.
+   */
+  avatarPose(dt: number, groundSpeed: number, pitch: number): void {
+    this.legPhase += dt * groundSpeed * 3.5;
+    const amp = Math.min(1, groundSpeed / 2) * 0.8;
+    this.parts.legs.forEach((l, i) => {
+      l.rotation.x = Math.sin(this.legPhase + (i % 2 ? Math.PI : 0) + (i >= 2 ? Math.PI : 0)) * amp;
+    });
+    // keeper sleeves stay folded (same rule as the live update); the head follows the player's aim
+    this.parts.arms.forEach((a) => { a.rotation.x = 0; });
+    if (this.parts.head) this.parts.head.rotation.x = pitch * 0.8;
   }
 
   update(dt: number, ctx: EntityContext, near: boolean): void {

@@ -747,7 +747,59 @@ export class Generator {
       heights[lx * S + lz] = top;
       biomes[lx * S + lz] = BIOME.BADLANDS;
     }
-    if (hash2(this.seed ^ 0xf0f, cx, cz) < 0.05) {
+    // ---- Emberdeep fortress: a walled stronghold raised around the Wyrm's arena. Rare, and
+    // only where the centre column stands on rock above the lava sea. The island body is filled
+    // down to the lava so the walls always have somewhere to stand.
+    let fortressBuilt = false;
+    if (hash2(this.seed ^ 0xf5f, cx, cz) < 0.012) {
+      const fy = heights[8 * S + 8];
+      const fTop = data[blockIndex(8, fy, 8)];
+      if ((fTop === B.HELLSTONE || fTop === B.BASALT) && fy > LAVA + 2 && fy < 100) {
+        fortressBuilt = true;
+        const setB = (lx: number, y: number, lz: number, id: number) => {
+          if (lx >= 1 && lx <= 15 && lz >= 1 && lz <= 15 && y >= 0 && y < H) data[blockIndex(lx, y, lz)] = id;
+        };
+        for (let lx = 1; lx <= 15; lx++) for (let lz = 1; lz <= 15; lz++) {
+          for (let y = LAVA; y < fy; y++) setB(lx, y, lz, B.HELLSTONE);
+          setB(lx, fy, lz, B.VOIDSTONE);
+          for (let y = fy + 1; y <= fy + 16; y++) setB(lx, y, lz, B.AIR);
+        }
+        // perimeter wall with a basalt coping row and a south entrance
+        for (let lx = 1; lx <= 15; lx++) for (let lz = 1; lz <= 15; lz++) {
+          if (lx !== 1 && lx !== 15 && lz !== 1 && lz !== 15) continue;
+          for (let y = fy + 1; y <= fy + 5; y++) {
+            if (lz === 15 && lx >= 7 && lx <= 8 && y <= fy + 3) continue;
+            setB(lx, y, lz, y === fy + 5 ? B.BASALT : B.VOIDSTONE);
+          }
+        }
+        // corner beacon towers
+        for (const [lx, lz] of [[2, 2], [13, 2], [2, 13], [13, 13]]) {
+          for (let y = fy + 1; y <= fy + 9; y++) for (let dx = 0; dx <= 1; dx++) for (let dz = 0; dz <= 1; dz++) setB(lx + dx, y, lz + dz, B.BASALT);
+          setB(lx, fy + 10, lz, B.LUMEN); setB(lx + 1, fy + 10, lz + 1, B.LUMEN);
+        }
+        // arena: four basalt pillars with lumen caps around a raised centre dais
+        for (const [lx, lz] of [[5, 5], [10, 5], [5, 10], [10, 10]]) {
+          for (let y = fy + 1; y <= fy + 4; y++) setB(lx, y, lz, B.BASALT);
+          setB(lx, fy + 5, lz, B.LUMEN);
+        }
+        for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) setB(8 + dx, fy + 1, 8 + dz, B.BASALT);
+        // treasure corners and the garrison — the Wyrm itself holds court above the dais
+        setB(3, fy + 1, 3, B.CHEST); loot.push({ x: ox + 3, y: fy + 1, z: oz + 3, table: 'fortress' });
+        setB(12, fy + 1, 12, B.CHEST); loot.push({ x: ox + 12, y: fy + 1, z: oz + 12, table: 'fortress' });
+        spawns.push({ type: 'void_wyrm', x: ox + 8.5, y: fy + 7, z: oz + 8.5 });
+        spawns.push({ type: 'stone_guardian', x: ox + 5.5, y: fy + 1, z: oz + 8.5 });
+        spawns.push({ type: 'stone_guardian', x: ox + 10.5, y: fy + 1, z: oz + 8.5 });
+        spawns.push({ type: 'void_archer', x: ox + 3.5, y: fy + 10, z: oz + 2.5 });
+        spawns.push({ type: 'void_archer', x: ox + 13.5, y: fy + 10, z: oz + 14.5 });
+        // heights must describe the fortress, not the buried terrain
+        for (let lx = 1; lx <= 15; lx++) for (let lz = 1; lz <= 15; lz++) {
+          let y = H - 4;
+          while (y > 0 && data[blockIndex(lx, y, lz)] === B.AIR) y--;
+          heights[lx * S + lz] = y;
+        }
+      }
+    }
+    if (!fortressBuilt && hash2(this.seed ^ 0xf0f, cx, cz) < 0.05) {
       const lx = 8, lz = 8, y = heights[lx * S + lz];
       const topId = data[blockIndex(lx, y, lz)];
       if (topId === B.HELLSTONE || topId === B.BASALT) {

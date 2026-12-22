@@ -367,6 +367,8 @@ export class Game {
       if (!first) return;
       for (const l of loot) if (!this.world.getBlockEntity(l.x, l.y, l.z)) this.world.setBlockEntity(l.x, l.y, l.z, { type: 'chest', items: generateLoot(l.table, hash2(this.options.seed, l.x * 31 + l.y, l.z) * 1e9), loot: l.table });
       for (const s of spawns) {
+        // a conquered Wyrm stays conquered: the fortress arena does not restock its boss
+        if (s.type === 'void_wyrm' && this.discovery.has('r:wyrm')) continue;
         if (MOBS[s.type]?.hostile && this.options.difficulty === 'peaceful') continue;
         const m = this.entities.spawnMob(s.type, s.x, s.y, s.z);
         if (m && (s.type === 'keeper' || s.type === 'stone_guardian')) m.persistent = true;
@@ -385,6 +387,7 @@ export class Game {
       explode: (x, y, z, r, brk) => this.explode(x, y, z, r, brk),
       message: (t) => this.message(t),
       onBossUpdate: (boss) => store.setHud({ bossName: boss ? boss.def.name : null, bossHp: boss ? boss.health / boss.maxHealth : 0 }),
+      onBossDefeated: (boss) => { if (boss.def.type === 'void_wyrm') this.winGame(); },
       discover: (key, label, xp) => { if (this.discovery.rare(key, label, xp)) this.particles.magic(this.player.body.x, this.player.body.y + 1.2, this.player.body.z, 16, [1, 0.85, 0.4]); },
     };
   }
@@ -626,6 +629,7 @@ export class Game {
     if (!this.running) return;
     const st = store.state;
     if (st.chatOpen) return;
+    if (st.won) return; // win screen is up: no world input until dismissed
     if (e.code === 'KeyC') this.zoomHeld = true; // Optics Zoom client mod (checked in render)
     const k = settings.value.keys;
     if (e.code === 'Escape') {
@@ -911,7 +915,7 @@ export class Game {
       rp.x += (rp.tx - rp.x) * Math.min(1, dt * 10); rp.y += (rp.ty - rp.y) * Math.min(1, dt * 10); rp.z += (rp.tz - rp.z) * Math.min(1, dt * 10);
       rp.mob.body.x = rp.x; rp.mob.body.y = rp.y; rp.mob.body.z = rp.z; rp.mob.yaw = rp.yaw; rp.mob.syncObj();
     }
-    this.syncAvatar();
+    this.syncAvatar(dt);
     this.particles.setView(this.renderer.domElement.height, this.camera.fov);
     this.particles.update(dt);
     // interaction
@@ -2604,7 +2608,7 @@ export class Game {
    * driven by copying the player transform each tick (never added to the entity manager, so it
    * never runs AI or takes damage — exactly like remote avatars). Hidden in first person/death.
    */
-  private syncAvatar(): void {
+  private syncAvatar(dt: number): void {
     const p = this.player;
     if (this.camMode === 0 || p.dead) {
       if (this.avatar) { this.avatar.obj.visible = false; this.avatar.shadow.visible = false; }
@@ -2619,6 +2623,18 @@ export class Game {
     this.avatar.yaw = p.yaw;
     this.avatar.obj.visible = true; this.avatar.shadow.visible = true;
     this.avatar.syncObj();
+    // step cycle follows the player's own movement (still limbs while standing/flying)
+    const hs = p.flying ? 0 : Math.hypot(p.body.vx, p.body.vz);
+    this.avatar.avatarPose(dt, hs, p.pitch);
+  }
+
+  /** The Void Wyrm has fallen: show the win screen once (the discovery journal remembers
+      the kill permanently, so the arena boss never respawns). */
+  private winGame(): void {
+    if (store.state.won) return;
+    store.set({ won: true });
+    document.exitPointerLock?.();
+    this.message('The Void Wyrm is defeated — the Emberdeep is yours!');
   }
 
   /** How far the third-person camera can sit from the eye along the look direction (sign picks

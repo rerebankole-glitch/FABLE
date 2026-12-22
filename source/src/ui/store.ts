@@ -55,6 +55,8 @@ export interface StoreState {
   paused: boolean;
   dead: boolean;
   deathMessage: string;
+  /** the Void Wyrm has been defeated in this session: the win screen is showing */
+  won: boolean;
   overlay: Overlay | null;
   chatOpen: boolean;
   chat: ChatLine[];
@@ -88,7 +90,7 @@ const initialHud: HudState = {
 const isMobile = typeof window !== 'undefined' && (('ontouchstart' in window && navigator.maxTouchPoints > 0) || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) && !window.matchMedia('(pointer: fine)').matches;
 
 let state: StoreState = {
-  screen: 'menu', prevScreen: 'menu', session: 0, paused: false, dead: false, deathMessage: '', overlay: null,
+  screen: 'menu', prevScreen: 'menu', session: 0, paused: false, dead: false, deathMessage: '', won: false, overlay: null,
   chatOpen: false, chat: [], messages: [], debug: null, loading: { stage: '', progress: 0 }, worldName: '',
   mobile: isMobile, tooltipItem: null, hud: initialHud, inv: 0, error: null, popups: [],
   splash: SPLASHES[Math.floor(Math.random() * SPLASHES.length)],
@@ -142,7 +144,7 @@ export const store = {
   /** Reset everything that belongs to a play session. */
   resetSession(): void {
     state = {
-      ...state, session: state.session + 1, paused: false, dead: false, deathMessage: '', overlay: null, chatOpen: false, chat: [], messages: [],
+      ...state, session: state.session + 1, paused: false, dead: false, deathMessage: '', won: false, overlay: null, chatOpen: false, chat: [], messages: [],
       debug: null, tooltipItem: null, hud: initialHud, worldName: '',
     };
     notify();

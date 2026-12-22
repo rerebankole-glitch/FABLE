@@ -496,6 +496,23 @@ export function DeathScreen({ game, onQuit }: { game: Game; onQuit: () => void }
   );
 }
 
+export function WinScreen({ game, onQuit }: { game: Game; onQuit: () => void }) {
+  const hud = useStore((s) => s.hud);
+  return (
+    <div className="menu-screen death-screen">
+      <div className="menu-center">
+        <h1 className="menu-title win-title">YOU WIN</h1>
+        <p className="menu-text">The Void Wyrm has fallen. The Emberdeep is yours.</p>
+        <p className="menu-text">Score: {hud.level * 10}</p>
+        <div className="menu-list">
+          <Btn onClick={() => store.set({ won: false })}>Keep exploring</Btn>
+          <Btn onClick={onQuit}>Main menu</Btn>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const TIPS = [
   'Torches keep hostile creatures from spawning nearby.',
   'Hold Ctrl (or double-tap W) to sprint; Shift sneaks.',

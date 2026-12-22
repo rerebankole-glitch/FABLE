@@ -109,6 +109,8 @@ shaped('bow', 1, [' SW', 'S W', ' SW'], { S: 'stick', W: 'string' });
 shaped('shield', 1, ['PIP', 'PPP', ' P '], { P: 'tag:planks', I: 'iron_ingot' });
 shaped('arrow', 4, ['F', 'S', 'E'], { F: 'flint', S: 'stick', E: 'feather' });
 shaped('voidstone', 4, ['EOE', 'OEO', 'EOE'], { E: 'ember_dust', O: 'cobblestone' });
+// Voidsteel: Wyrm essence folded into iron — the Emberdeep's answer to netherite.
+shapeless('voidsteel_ingot', 1, ['void_essence', 'void_essence', 'iron_ingot']);
 shaped('rune_altar', 1, ['CLC', 'SVS', 'SSS'], { C: 'sky_crystal', L: 'lumen_shard', S: 'stone_bricks', V: 'voidstone' });
 // Spark circuitry. Dust is the cheap bulk item; everything else is a small step up from it, so a
 // player who has found ember and copper can wire a door the same session.
@@ -143,7 +145,7 @@ shaped('melon', 1, ['MMM', 'MMM', 'MMM'], { M: 'melon_slice' });
 
 // Tools
 const TOOL_MATS: Record<string, string> = {
-  wood: 'tag:planks', stone: 'tag:stone_tool_material', copper: 'copper_ingot', iron: 'iron_ingot', gold: 'gold_ingot', crystal: 'sky_crystal', diamond: 'diamond', netherite: 'netherite_ingot',
+  wood: 'tag:planks', stone: 'tag:stone_tool_material', copper: 'copper_ingot', iron: 'iron_ingot', gold: 'gold_ingot', crystal: 'sky_crystal', diamond: 'diamond', netherite: 'netherite_ingot', voidsteel: 'voidsteel_ingot',
 };
 for (const [tier, m] of Object.entries(TOOL_MATS)) {
   shaped(`${tier}_pickaxe`, 1, ['MMM', ' S ', ' S '], { M: m, S: 'stick' });
@@ -185,7 +187,7 @@ shapeless('fermented_spider_eye', 1, ['spider_eye', 'sugar', 'brown_mushroom']);
 shapeless('suspicious_stew', 1, ['bowl', 'sweet_berries', 'brown_mushroom']);
 shaped('trident', 1, ['P P', ' P ', ' S '], { P: 'prismarine_shard', S: 'stick' });
 // Armor
-const ARMOR_MATS: Record<string, string> = { leather: 'leather', iron: 'iron_ingot', gold: 'gold_ingot', crystal: 'sky_crystal', diamond: 'diamond', netherite: 'netherite_ingot' };
+const ARMOR_MATS: Record<string, string> = { leather: 'leather', iron: 'iron_ingot', gold: 'gold_ingot', crystal: 'sky_crystal', diamond: 'diamond', netherite: 'netherite_ingot', voidsteel: 'voidsteel_ingot' };
 for (const [tier, m] of Object.entries(ARMOR_MATS)) {
   shaped(`${tier}_helmet`, 1, ['AAA', 'A A'], { A: m });
   shaped(`${tier}_chestplate`, 1, ['A A', 'AAA', 'AAA'], { A: m });
