@@ -46,7 +46,7 @@ export function MobileControls({ game }: { game: Game }) {
           if (Math.abs(dx) + Math.abs(dy) > 8 && !mining) moved.current = true;
           lookLast.current = { x: t.clientX, y: t.clientY };
           const ls = 2.2 * settings.value.touchLookSensitivity;
-          game.look(dx * ls, dy * ls);
+          game.look(dx * ls, dy * ls, 'touch');
         }
       }
       e.preventDefault();
@@ -88,7 +88,7 @@ export function MobileControls({ game }: { game: Game }) {
       if (t.identifier !== joyId.current) continue;
       let dx = t.clientX - joyOrigin.current.x, dy = t.clientY - joyOrigin.current.y;
       const len = Math.hypot(dx, dy);
-      const max = 50;
+      const max = 50 * settings.value.touchJoystickScale;
       if (len > max) { dx = (dx / len) * max; dy = (dy / len) * max; }
       setKnob({ x: dx, y: dy, active: true });
       // moveZ negative = forward; sprint when pushed all the way forward (Touch setting can disable it)
@@ -104,21 +104,26 @@ export function MobileControls({ game }: { game: Game }) {
     <button className={'touch-btn ' + cls} onTouchStart={down} onTouchEnd={() => up?.()} onTouchCancel={() => up?.()} onContextMenu={(e) => e.preventDefault()}>{label}</button>
   );
 
+  const touch = settings.value;
+  const leftHanded = touch.touchLeftHanded;
   return (
     <div className="mobile-controls">
-      <div ref={lookRef} className={'touch-look' + (mining ? ' touch-mining' : '')} />
-      <div className="joystick" onTouchStart={joyStart} onTouchMove={joyMove} onTouchEnd={joyEnd} onTouchCancel={joyEnd}>
-        <div className="joystick-knob" style={{ transform: `translate(${knob.x}px, ${knob.y}px)`, opacity: knob.active ? 1 : 0.6 }} />
+      <div ref={lookRef} className={'touch-look' + (mining ? ' touch-mining' : '')}
+        style={touch.touchSplitControls ? { width: '55%', left: leftHanded ? 0 : 'auto', right: leftHanded ? 'auto' : 0 } : { inset: 0, width: '100%' }} />
+      <div className="joystick" onTouchStart={joyStart} onTouchMove={joyMove} onTouchEnd={joyEnd} onTouchCancel={joyEnd}
+        style={{ left: leftHanded ? 'auto' : `${touch.touchJoystickX}px`, right: leftHanded ? `${touch.touchJoystickX}px` : 'auto', bottom: `${touch.touchJoystickBottom}px`, width: `${130 * touch.touchJoystickScale}px`, height: `${130 * touch.touchJoystickScale}px`, opacity: touch.touchJoystickOpacity }}>
+        <div className="joystick-knob" style={{ width: `${56 * touch.touchJoystickScale}px`, height: `${56 * touch.touchJoystickScale}px`, transform: `translate(${knob.x}px, ${knob.y}px)`, opacity: knob.active ? 1 : 0.6 }} />
       </div>
-      <div className="touch-right" style={{ transform: `scale(${settings.value.touchButtonScale})`, transformOrigin: 'bottom right' }}>
-        {btn('▲', () => game.mobileAction('jump', true), () => game.mobileAction('jump', false), 'touch-jump')}
-        {btn('▼', () => game.mobileAction('sneak', true), () => game.mobileAction('sneak', false), 'touch-sneak')}
-        {btn('MINE', () => game.mobileAction('mine', true), () => game.mobileAction('mine', false), 'touch-mine')}
+      <div className="touch-right" style={{ left: leftHanded ? `${touch.touchButtonsX}px` : 'auto', right: leftHanded ? 'auto' : `${touch.touchButtonsX}px`, bottom: `${touch.touchButtonsBottom}px`, opacity: touch.touchButtonOpacity, transform: `scale(${touch.touchButtonScale})`, transformOrigin: leftHanded ? 'bottom left' : 'bottom right' }}>
+        {touch.touchJumpButton && btn('▲', () => game.mobileAction('jump', true), () => game.mobileAction('jump', false), 'touch-jump')}
+        {touch.touchSneakButton && btn('▼', () => game.mobileAction('sneak', true), () => game.mobileAction('sneak', false), 'touch-sneak')}
+        {touch.touchSprintButton && btn('RUN', () => game.mobileAction('sprint', true), () => game.mobileAction('sprint', false), 'touch-sprint')}
+        {touch.touchMineButton && btn('MINE', () => game.mobileAction('mine', true), () => game.mobileAction('mine', false), 'touch-mine')}
       </div>
-      <div className="touch-top" style={{ transform: `scale(${settings.value.touchButtonScale})`, transformOrigin: 'top right' }}>
+      <div className="touch-top" style={{ left: leftHanded ? 12 : 'auto', right: leftHanded ? 'auto' : 12, transform: `scale(${touch.touchButtonScale})`, transformOrigin: leftHanded ? 'top left' : 'top right', opacity: touch.touchButtonOpacity }}>
         {btn('||', () => game.pause(), undefined, 'touch-pause')}
         {btn('INV', () => game.openOverlay({ kind: 'inventory' }), undefined, 'touch-inv')}
-        {settings.value.chatEnabled && btn('CHAT', () => store.set({ chatOpen: true }), undefined, 'touch-chat')}
+        {touch.chatEnabled && btn('CHAT', () => store.set({ chatOpen: true, chatDraft: '' }), undefined, 'touch-chat')}
       </div>
     </div>
   );

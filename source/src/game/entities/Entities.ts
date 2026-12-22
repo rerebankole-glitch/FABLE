@@ -15,6 +15,7 @@ import type { Player } from '../player/Player';
 import type { World } from '../world/World';
 import type { ParticleSystem } from '../particles/Particles';
 import { audio } from '../audio/Audio';
+import { settings } from '../core/Settings';
 import { BIOME, BIOMES } from '../world/Biomes';
 import { entityPalette, packedColor, packGeneration, type EntityPalette, type PartRole } from '../core/PackEntities';
 import { boxTexture, plainTexture, remapFaceUV, type BoxSkin, type FaceArt } from './MobArt';
@@ -469,6 +470,8 @@ export interface EntityContext {
   dimension: string;
   /** true while rain/storm is falling in the overworld: hostiles venture out more boldly */
   weatherBad: boolean;
+  /** world rule: mob explosions may edit blocks */
+  mobGriefing?: boolean;
   dropItem(x: number, y: number, z: number, stack: ItemStack, vx?: number, vy?: number, vz?: number): void;
   spawnXp(x: number, y: number, z: number, amount: number): void;
   spawnMob(type: string, x: number, y: number, z: number): Mob | null;
@@ -719,7 +722,7 @@ export class Mob extends Entity {
     if (!this.def.boss) {
       this.body.vx += (dx / l) * 5 * knock; this.body.vz += (dz / l) * 5 * knock; this.body.vy = Math.max(this.body.vy, 4 * knock);
     }
-    audio.play(`mob.${this.def.sound}_hurt`, { pos: [this.body.x, this.body.y + 1, this.body.z], volume: 0.8 });
+    audio.play(`mob.${this.def.sound}_hurt`, { pos: [this.body.x, this.body.y + 1, this.body.z], volume: 0.8, bus: this.def.hostile ? 'hostile' : 'friendly' });
     ctx.particles.hit(this.body.x, this.body.y, this.body.z);
     if (byPlayer) this.lastAttacker = 'player';
     // A hurt Enderman blinks away; that is its defining defensive behaviour, and it is why chasing
@@ -740,7 +743,7 @@ export class Mob extends Entity {
     if (this.dead) return;
     this.dead = true;
     this.deathTimer = 0.8;
-    audio.play(`mob.${this.def.sound}_hurt`, { pos: [this.body.x, this.body.y + 1, this.body.z], pitch: 0.7 });
+    audio.play(`mob.${this.def.sound}_hurt`, { pos: [this.body.x, this.body.y + 1, this.body.z], pitch: 0.7, bus: this.def.hostile ? 'hostile' : 'friendly' });
     const looting = byPlayer ? (ctx.player.inventory.held?.ench?.looting ?? 0) : 0;
     for (const d of this.def.drops) {
       if (Math.random() > d.chance) continue;
@@ -860,7 +863,7 @@ export class Mob extends Entity {
     }
     // sounds
     this.soundTimer -= dt;
-    if (this.soundTimer <= 0) { this.soundTimer = 6 + Math.random() * 14; audio.play(`mob.${this.def.sound}`, { pos: [b.x, b.y + 1, b.z], volume: 0.7 }); }
+    if (this.soundTimer <= 0) { this.soundTimer = 6 + Math.random() * 14; audio.play(`mob.${this.def.sound}`, { pos: [b.x, b.y + 1, b.z], volume: 0.7, bus: this.def.hostile ? 'hostile' : 'friendly' }); }
     // animation
     const hs = Math.hypot(b.vx, b.vz);
     this.legPhase += dt * (this.def.flying ? 12 : hs * 3.5);
@@ -1016,7 +1019,7 @@ export class Mob extends Entity {
     // Leave a puff where it was, and another where it arrives -- the two puffs are what make the
     // move read as a teleport rather than as a dropped frame.
     ctx.particles.magic(this.body.x, this.body.y + this.body.h * 0.5, this.body.z, 14, [0.55, 0.2, 0.85]);
-    audio.play('mob.enderman', { pos: [this.body.x, this.body.y + 1, this.body.z], volume: 0.7, pitch: 1.3 });
+    audio.play('mob.enderman', { pos: [this.body.x, this.body.y + 1, this.body.z], volume: 0.7, pitch: 1.3, bus: 'hostile' });
     this.body.x = landed[0];
     this.body.y = landed[1];
     this.body.z = landed[2];
@@ -1033,7 +1036,7 @@ export class Mob extends Entity {
     if (canSee && this.state !== 'chase') {
       // "noticed you": growl + a small dark puff, and a short startle hop so the change of state reads visually
       this.state = 'chase';
-      audio.play(`mob.${this.def.sound}`, { pos: [this.body.x, this.body.y + 1, this.body.z], volume: 0.9, pitch: 1.15 });
+      audio.play(`mob.${this.def.sound}`, { pos: [this.body.x, this.body.y + 1, this.body.z], volume: 0.9, pitch: 1.15, bus: 'hostile' });
       ctx.particles.smoke(this.body.x, this.body.y + this.body.h + 0.2, this.body.z, 3, true);
       if (this.body.onGround && !this.def.flying) this.body.vy = Math.max(this.body.vy, 3.5);
       this.soundTimer = 4 + Math.random() * 4;
@@ -1061,7 +1064,7 @@ export class Mob extends Entity {
       if (!canSee && dist > sight * 1.5) {
         // lost the player: give up with a quieter call and a random new heading
         this.state = 'wander'; this.stateTimer = 2 + Math.random() * 3; this.turnRandom();
-        audio.play(`mob.${this.def.sound}`, { pos: [this.body.x, this.body.y + 1, this.body.z], volume: 0.5, pitch: 0.85 });
+        audio.play(`mob.${this.def.sound}`, { pos: [this.body.x, this.body.y + 1, this.body.z], volume: 0.5, pitch: 0.85, bus: 'hostile' });
         return;
       }
       const l = Math.hypot(dx, dz) || 1;
@@ -1104,7 +1107,7 @@ export class Mob extends Entity {
           const swell = 1 + (1 - Math.max(0, this.fuse) / 1.5) * 0.18;
           this.parts.body?.scale.setScalar(swell);
           if (this.fuse <= 0) {
-            ctx.explode(this.body.x, this.body.y + 0.6, this.body.z, 3, ctx.dimension !== 'overworld');
+            ctx.explode(this.body.x, this.body.y + 0.6, this.body.z, 3, ctx.mobGriefing !== false && ctx.dimension !== 'overworld');
             this.removed = true;
             this.dead = true;
           }
@@ -1150,7 +1153,7 @@ export class Mob extends Entity {
     if (newPhase !== this.phase) {
       this.phase = newPhase;
       ctx.message(newPhase === 2 ? 'The Void Wyrm calls its brood!' : 'The Void Wyrm is enraged!');
-      audio.play('mob.boss', { volume: 1 });
+      audio.play('mob.boss', { volume: 1, bus: 'hostile' });
       ctx.particles.magic(this.x, this.y + 1, this.z, 40, [0.4, 1, 0.9]);
     }
     ctx.onBossUpdate(this);
@@ -1245,10 +1248,11 @@ export class ItemEntity extends Entity {
     const p = ctx.player;
     const dx = p.body.x - b.x, dy = p.body.y + 0.8 - b.y, dz = p.body.z - b.z;
     const d = Math.hypot(dx, dy, dz);
-    if (this.pickupDelay <= 0 && d < 3.4 && !p.dead && p.mode !== 'spectator') {
+    const pickupRange = settings.value.pickupRange;
+    if (this.pickupDelay <= 0 && d < 3.4 * pickupRange / 0.9 && !p.dead && p.mode !== 'spectator') {
       const s = 12 / Math.max(0.5, d);
       b.vx = dx / d * s; b.vy = dy / d * s; b.vz = dz / d * s;
-      if (d < 0.9) {
+      if (d < pickupRange) {
         const left = p.inventory.add({ ...this.stack });
         if (left < this.stack.count) { audio.play('pickup', { volume: 0.5 }); p.inventory.onChange?.(); }
         if (left <= 0) { this.removed = true; return; }
@@ -1281,7 +1285,7 @@ export class XpOrb extends Entity {
     if (d < 6 && this.age > 0.5 && !p.dead) {
       const s = 10;
       b.vx += dx / d * s * dt * 3; b.vy += dy / d * s * dt * 3; b.vz += dz / d * s * dt * 3;
-      if (d < 0.8) { p.addXp(this.amount); audio.play('orb', { volume: 0.4 }); this.removed = true; return; }
+      if (d < settings.value.pickupRange) { p.addXp(this.amount); audio.play('orb', { volume: 0.4 }); this.removed = true; return; }
       moveBody(ctx.world, b, dt, true);
     } else {
       b.vy -= 18 * dt; b.vx *= 1 - dt * 3; b.vz *= 1 - dt * 3;
@@ -1364,7 +1368,7 @@ export class Projectile extends Entity {
       const nx = b.x + b.vx * dt / steps, ny = b.y + b.vy * dt / steps, nz = b.z + b.vz * dt / steps;
       const id = ctx.world.getBlock(Math.floor(nx), Math.floor(ny), Math.floor(nz));
       if (id !== B.AIR && BLOCKS[id].solid) {
-        if (this.kind === 'fireball') { ctx.explode(b.x, b.y, b.z, 2, ctx.dimension === 'void'); this.removed = true; return; }
+        if (this.kind === 'fireball') { ctx.explode(b.x, b.y, b.z, 2, ctx.mobGriefing !== false && ctx.dimension === 'void'); this.removed = true; return; }
         if (this.kind === 'pearl') {
           // Land on the face we hit, nudged back out of the block. Vanilla then applies 5 fall
           // damage to the thrower, which is the cost that stops a pearl being a free escape.
@@ -1833,6 +1837,8 @@ export class EntityManager {
   simDistance = 64;
   /** Entity Shadows setting: blob shadows under entities. */
   shadows = true;
+  /** world rule: stop natural hostile/passive spawning without removing existing creatures */
+  mobSpawningEnabled = true;
   private mobScratch: Mob[] = [];
 
   add(e: Entity): void {
@@ -1881,15 +1887,17 @@ export class EntityManager {
       if (e.removed) { this.group.remove(e.obj); this.group.remove(e.shadow); this.entities.splice(i, 1); if (e === this.boss) { this.boss = null; ctx.onBossUpdate(null); } }
     }
     // natural spawning (hostiles any time it is dark enough; animals restock by day)
-    this.spawnTimer -= dt;
-    if (this.spawnTimer <= 0) {
-      this.spawnTimer = 1.5;
-      this.naturalSpawn(ctx);
-    }
-    this.passiveTimer -= dt;
-    if (this.passiveTimer <= 0) {
-      this.passiveTimer = 4;
-      this.naturalPassiveSpawn(ctx);
+    if (this.mobSpawningEnabled) {
+      this.spawnTimer -= dt;
+      if (this.spawnTimer <= 0) {
+        this.spawnTimer = 1.5;
+        this.naturalSpawn(ctx);
+      }
+      this.passiveTimer -= dt;
+      if (this.passiveTimer <= 0) {
+        this.passiveTimer = 4;
+        this.naturalPassiveSpawn(ctx);
+      }
     }
   }
 

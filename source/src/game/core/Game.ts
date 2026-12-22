@@ -31,7 +31,7 @@ import { generateLoot, makeTrades, type Trade } from '../structures/Loot';
 import { NullTransport, type Transport, type RemotePlayer } from '../network/Network';
 import { mulberry32, hash2 } from '../world/Noise';
 import { CHUNK_HEIGHT, SEA_LEVEL, clamp, seedFromText, type Difficulty, type ItemStack, type WorldOptions, type WorldSave } from './types';
-import { store } from '../../ui/store';
+import { store, filterChatMessage } from '../../ui/store';
 import { DIMENSIONS, dimName, type Dim } from '../world/Dimensions';
 import { propagate, computeField, powerAt, type SignalBlocks } from '../redstone/Signal';
 import { BREW_BASE, BREW_SECONDS, draughtFor, DRAUGHT_BY_ID } from '../brewing/Brewing';
@@ -103,6 +103,12 @@ export class Game {
   private crackStage = -1;
   /** Camera perspective: 0 first person, 1 third person behind, 2 third person front (F5 cycles). */
   camMode = 0;
+  /** Third-person follow filter; first-person aim rotation remains immediate for precise controls. */
+  private cameraSmoothPos = new THREE.Vector3();
+  private cameraSmoothQuat = new THREE.Quaternion();
+  private cameraSmoothTargetPos = new THREE.Vector3();
+  private cameraSmoothTargetQuat = new THREE.Quaternion();
+  private cameraSmoothReady = false;
   private avatar: Mob | null = null;
   private selection: THREE.LineSegments;
   private preview: THREE.Mesh;
@@ -213,7 +219,12 @@ export class Game {
     Game.instance = this;
     // installed marketplace client mods (fullbright etc.) re-apply video settings live
     this.unsubMods = mods.subscribe(() => this.applySettings());
-    this.options = options;
+    this.options = {
+      ...options,
+      mobSpawning: options.mobSpawning !== false, mobGriefing: options.mobGriefing !== false, naturalRegeneration: options.naturalRegeneration !== false,
+      daylightCycle: options.daylightCycle !== false, weatherCycle: options.weatherCycle !== false, immediateRespawn: !!options.immediateRespawn,
+      randomTickSpeed: Number.isFinite(options.randomTickSpeed) ? Math.max(0, Math.min(4, options.randomTickSpeed!)) : 1,
+    };
     this.saveId = saveId;
     this.created = created;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -269,8 +280,11 @@ export class Game {
     this.scene.add(this.crackMesh, this.selection, this.preview);
     this.craftOutput = this.makeCraftOutput();
     this.particles.getBlock = (x, y, z) => { const id = this.world?.getBlock(x, y, z) ?? 0; return BLOCKS[id]?.solid ? id : 0; };
-    this.player.mode = options.mode;
-    this.player.difficulty = options.difficulty;
+    this.player.mode = this.options.mode;
+    this.player.difficulty = this.options.difficulty;
+    this.player.naturalRegeneration = this.options.naturalRegeneration !== false;
+    this.entities.mobSpawningEnabled = this.options.mobSpawning !== false;
+    audio.onCaption = (text) => store.set({ soundCaption: { text, at: performance.now() } });
     // Hardcore rules (locked like Minecraft): Hard difficulty, no keep-inventory, and death is final.
     if (options.mode === 'hardcore') {
       this.options.difficulty = 'hard';
@@ -380,7 +394,7 @@ export class Game {
     this.world.events.on('chunkLoaded', (chunk, spawns, loot, first) => {
       if (!first) return;
       for (const l of loot) if (!this.world.getBlockEntity(l.x, l.y, l.z)) this.world.setBlockEntity(l.x, l.y, l.z, { type: 'chest', items: generateLoot(l.table, hash2(this.options.seed, l.x * 31 + l.y, l.z) * 1e9), loot: l.table });
-      for (const s of spawns) {
+      if (this.options.mobSpawning !== false) for (const s of spawns) {
         // a conquered Wyrm stays conquered: the fortress arena does not restock its boss
         if (s.type === 'void_wyrm' && this.discovery.has('r:wyrm')) continue;
         if (MOBS[s.type]?.hostile && this.options.difficulty === 'peaceful') continue;
@@ -391,7 +405,7 @@ export class Game {
     });
     this.scene.add(this.world.group);
     this.entityCtx = {
-      world: this.world, player: this.player, particles: this.particles, daylight: 1, isNight: false, difficulty: this.options.difficulty, dimension: dim, weatherBad: false,
+      world: this.world, player: this.player, particles: this.particles, daylight: 1, isNight: false, difficulty: this.options.difficulty, dimension: dim, weatherBad: false, mobGriefing: this.options.mobGriefing !== false,
       dropItem: (x, y, z, s, vx = 0, vy = 2, vz = 0) => this.dropItem(x, y, z, s, vx, vy, vz),
       spawnXp: (x, y, z, n) => this.spawnXp(x, y, z, n),
       spawnMob: (t, x, y, z) => this.entities.spawnMob(t, x, y, z),
@@ -558,6 +572,7 @@ export class Game {
     // chain on their own, and must not drag bloom/glare along when the pack is off.
     this.postFx.bloom = s.shaders && s.shaderBloom;
     this.postFx.vignette = s.vignette && (!s.shaders || s.shaderVignette);
+    this.postFx.vignetteStrength = s.shaderVignetteStrength / 100;
     this.postFx.colorTemp = s.shaders ? s.shaderColorTemp : 0;
     this.postFx.sunshafts = s.shaders && s.shaderSunshafts;
     this.postFx.volumetrics = s.shaders && s.shaderVolumetrics;
@@ -657,6 +672,7 @@ export class Game {
   stop(): void {
     this.running = false;
     this.unsubMods();
+    audio.onCaption = undefined;
     audio.stopMusic(); // repository tracks are per-session: silence them when leaving a world
     cancelAnimationFrame(this.raf);
     window.removeEventListener('resize', this.onResize);
@@ -686,7 +702,7 @@ export class Game {
     if (st.won) return; // win screen is up: no world input until dismissed
     if (e.code === 'KeyC') this.zoomHeld = true; // Optics Zoom client mod (checked in render)
     const k = settings.value.keys;
-    if (e.code === 'Escape') {
+    if (e.code === k.pause || (e.code === 'Escape' && !!st.overlay)) {
       e.preventDefault();
       if (st.overlay) this.closeOverlay();
       else if (st.paused) this.resume();
@@ -694,14 +710,22 @@ export class Game {
       return;
     }
     if (st.dead || st.paused) return;
-    if (e.code === 'F2' && !e.repeat) { e.preventDefault(); this.downloadScreenshot(); return; }
-    if (e.code === 'F5' && !e.repeat) { e.preventDefault(); this.camMode = (this.camMode + 1) % 3; this.message(['First person camera', 'Third person camera', 'Third person (front) camera'][this.camMode]); return; }
+    if (e.code === k.screenshot && !e.repeat) { e.preventDefault(); this.downloadScreenshot(); return; }
+    if (e.code === k.perspective && !e.repeat) { e.preventDefault(); this.camMode = (this.camMode + 1) % 3; this.message(['First person camera', 'Third person camera', 'Third person (front) camera'][this.camMode]); return; }
     if (st.overlay) {
       if (e.code === k.inventory) this.closeOverlay();
       return;
     }
+    if (e.code === k.advancements && !e.repeat) { e.preventDefault(); this.pause(); store.set({ pausePanel: 'advancements' }); return; }
+    if (e.code === k.tabPlayers) { e.preventDefault(); store.set({ playerListOpen: true }); return; }
+    if (e.code === k.swapHands && !e.repeat) { this.swapHands(); return; }
     if (e.code === k.inventory) { this.openOverlay({ kind: 'inventory' }); return; }
-    if (settings.value.chatEnabled && (e.code === k.chat || (e.key === '/' && !st.chatOpen))) { e.preventDefault(); store.set({ chatOpen: true }); document.exitPointerLock(); return; }
+    if (settings.value.chatEnabled && (e.code === k.chat || e.key === '/')) {
+      e.preventDefault();
+      store.set({ chatOpen: true, chatDraft: e.key === '/' ? '/' : '' });
+      document.exitPointerLock();
+      return;
+    }
     if (e.code === k.drop) { if (e.ctrlKey) e.preventDefault(); this.dropHeld(e.ctrlKey); return; }
     if (e.code === k.fly && this.player.mode === 'creative') { this.player.flying = !this.player.flying; return; }
     if (e.code === k.debug) { e.preventDefault(); this.debug = !this.debug; if (!this.debug) store.set({ debug: null }); return; }
@@ -721,7 +745,7 @@ export class Game {
     if (e.code === k.back && !e.repeat) { this.sprintLatched = false; this.sprintToggleLatched = false; } // walking backwards cancels sprint
     this.keys.add(e.code);
     // sprint is Ctrl now (Java scheme): stop Ctrl+W/A/S/D/Space from firing browser shortcuts
-    if (e.code === 'Space' || e.code === 'Tab' || (e.ctrlKey && (e.code === k.forward || e.code === k.back || e.code === k.left || e.code === k.right || e.code === k.jump))) e.preventDefault();
+    if (e.code === 'Space' || e.code === k.tabPlayers || (e.ctrlKey && (e.code === k.forward || e.code === k.back || e.code === k.left || e.code === k.right || e.code === k.jump))) e.preventDefault();
   };
   /** state of the sneak toggle (Controls > Sneak: Toggle) */
   private sneakLatched = false;
@@ -732,6 +756,7 @@ export class Game {
   private lastForwardTap = 0;
   private onKeyUp = (e: KeyboardEvent): void => {
     if (e.code === settings.value.keys.forward) this.sprintLatched = false; // releasing forward ends a double-tap sprint
+    if (e.code === settings.value.keys.tabPlayers) store.set({ playerListOpen: false });
     if (e.code === 'KeyC') this.zoomHeld = false;
     this.keys.delete(e.code);
   };
@@ -740,23 +765,33 @@ export class Game {
   private onMouseDown = (e: MouseEvent): void => {
     if (!this.running || store.state.overlay || store.state.paused || store.state.dead || store.state.chatOpen) return;
     if (!this.pointerLocked && !store.state.mobile) { this.requestLock(); return; }
-    this.mouse[e.button] = true;
-    if (e.button === 0) { this.mineProgress = 0; this.attack(); }
-    if (e.button === 2) { this.useHold = 0; this.use(true); }
+    const code = 'Mouse' + e.button;
+    const k = settings.value.keys;
+    if (code === k.attack) { this.mouse[0] = true; this.mineProgress = 0; this.attack(); }
+    if (code === k.use) { this.mouse[2] = true; this.useHold = 0; this.use(true); }
+    if (code === k.pickBlock) this.pickBlock();
   };
   private onMouseUp = (e: MouseEvent): void => {
-    this.mouse[e.button] = false;
-    if (e.button === 2) { this.releaseUse(); }
-    if (e.button === 0) this.mineProgress = 0;
+    const code = 'Mouse' + e.button;
+    const k = settings.value.keys;
+    if (code === k.attack) { this.mouse[0] = false; this.mineProgress = 0; }
+    if (code === k.use) { this.mouse[2] = false; this.releaseUse(); }
   };
   private onMouseMove = (e: MouseEvent): void => {
     if (!this.pointerLocked || store.state.overlay || store.state.paused) return;
     this.look(e.movementX, e.movementY);
   };
+  private wheelAccumulator = 0;
   private onWheel = (e: WheelEvent): void => {
     if (!this.running || store.state.overlay || store.state.paused) return;
-    const d = (e.deltaY > 0 ? 1 : -1) * (settings.value.invertWheel ? -1 : 1);
-    this.selectSlot((this.player.inventory.selected + d + 9) % 9);
+    const unit = e.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : e.deltaMode === WheelEvent.DOM_DELTA_PAGE ? window.innerHeight : 1;
+    const direction = settings.value.invertWheel ? -1 : 1;
+    this.wheelAccumulator += (e.deltaY * unit / 100) * settings.value.wheelSensitivity * direction;
+    const steps = Math.trunc(this.wheelAccumulator);
+    if (steps) {
+      this.wheelAccumulator -= steps;
+      this.selectSlot(((this.player.inventory.selected + steps) % 9 + 9) % 9);
+    }
   };
   private onLockChange = (): void => {
     this.pointerLocked = document.pointerLockElement === this.renderer.domElement;
@@ -766,10 +801,13 @@ export class Game {
   private onContext = (e: Event) => e.preventDefault();
   private onBlur = () => { this.keys.clear(); this.mouse = [false, false, false]; this.sprintLatched = false; this.zoomHeld = false; };
 
-  look(dx: number, dy: number): void {
-    const s = settings.value.sensitivity * 0.004 + 0.0005;
-    this.player.yaw -= dx * s;
-    this.player.pitch -= dy * s * (settings.value.invertMouse ? -1 : 1);
+  look(dx: number, dy: number, source: 'mouse' | 'touch' = 'mouse'): void {
+    const sensitivity = settings.value.sensitivity;
+    const base = source === 'touch' ? 0.0017 : (sensitivity === 0 ? 0 : sensitivity * 0.004 + 0.0005);
+    const acceleration = source === 'mouse' ? 1 + (settings.value.mouseAcceleration / 100) * Math.min(1.5, Math.hypot(dx, dy) / 100) : 1;
+    const scale = base * acceleration;
+    this.player.yaw -= dx * scale;
+    this.player.pitch -= dy * scale * (settings.value.invertMouse ? -1 : 1);
     this.player.pitch = clamp(this.player.pitch, -Math.PI / 2 + 0.01, Math.PI / 2 - 0.01);
   }
 
@@ -802,7 +840,13 @@ export class Game {
     const st = store.state;
     // never grab the pointer while a UI layer needs the mouse (e.g. `/kill` from chat opens the death screen)
     if (st.mobile || st.dead || st.paused || st.overlay || st.chatOpen || st.screen !== 'game') return;
-    try { this.renderer.domElement.requestPointerLock(); } catch { /* ignore */ }
+    try {
+      if (settings.value.rawMouseInput) this.renderer.domElement.requestPointerLock({ unadjustedMovement: true });
+      else this.renderer.domElement.requestPointerLock();
+    } catch {
+      // Raw/unadjusted pointer lock is not implemented by every browser; use normal pointer lock.
+      try { this.renderer.domElement.requestPointerLock(); } catch { /* browser gesture or policy rejected it */ }
+    }
   }
 
   selectSlot(i: number): void {
@@ -810,6 +854,26 @@ export class Game {
     this.player.inventory.selected = i;
     this.bowCharge = -1; this.eatTimer = 0;
     store.setHud({ selected: i });
+  }
+
+  private swapHands(): void {
+    const inv = this.player.inventory;
+    const main = inv.held;
+    const off = inv.offhand.get(0);
+    inv.setHeld(off ? { ...off } : null);
+    inv.offhand.set(0, main ? { ...main } : null);
+    audio.play('inv', { volume: 0.35 });
+  }
+
+  private pickBlock(): void {
+    const target = this.target;
+    if (!target) return;
+    const itemId = BLOCKS[target.id]?.name;
+    if (!itemId || !ITEMS.has(itemId)) return;
+    const inv = this.player.inventory;
+    const slot = inv.main.findSlot((stack) => stack.id === itemId);
+    if (slot >= 0) this.selectSlot(slot);
+    else if (this.player.mode === 'creative') { inv.setHeld(makeStack(itemId, 1)); store.bump(); }
   }
 
   // mobile input hooks
@@ -920,7 +984,7 @@ export class Game {
     const p = this.player;
     this.playTime += dt;
     // time
-    this.dayTime += dt * 20 * settings.value.timeSpeed;
+    if (this.options.daylightCycle !== false) this.dayTime += dt * 20 * settings.value.timeSpeed;
     if (this.dayTime >= 24000) { this.dayTime -= 24000; this.day++; }
     // input → player
     const k = settings.value.keys;
@@ -1080,6 +1144,25 @@ export class Game {
       this.camera.position.set(p.body.x + fx * d * sign + shX, p.eyeY + fy * d * sign + shY, p.body.z + fz * d * sign);
       if (sign < 0) this.camera.rotation.set(p.pitch, p.yaw, 0);
       else this.camera.lookAt(p.body.x, p.eyeY, p.body.z);
+    }
+    const cameraSmoothing = this.camMode === 0 ? 0 : settings.value.cameraSmoothing / 100;
+    if (cameraSmoothing > 0) {
+      this.cameraSmoothTargetPos.copy(this.camera.position);
+      this.cameraSmoothTargetQuat.copy(this.camera.quaternion);
+      if (!this.cameraSmoothReady) {
+        this.cameraSmoothPos.copy(this.cameraSmoothTargetPos);
+        this.cameraSmoothQuat.copy(this.cameraSmoothTargetQuat);
+        this.cameraSmoothReady = true;
+      } else {
+        const response = 24 - cameraSmoothing * 20;
+        const alpha = 1 - Math.exp(-Math.max(0, dt) * response);
+        this.camera.position.copy(this.cameraSmoothPos).lerp(this.cameraSmoothTargetPos, alpha);
+        this.camera.quaternion.copy(this.cameraSmoothQuat).slerp(this.cameraSmoothTargetQuat, alpha);
+        this.cameraSmoothPos.copy(this.camera.position);
+        this.cameraSmoothQuat.copy(this.camera.quaternion);
+      }
+    } else {
+      this.cameraSmoothReady = false;
     }
     // Motion Effects is an accessibility master for moving-camera zooms; Reduced Flashing also
     // suppresses them. The dedicated FOV Effects slider scales both sprint and bow zoom.
@@ -1688,10 +1771,10 @@ export class Game {
   }
 
   // ------------------------------------------------------------------ interaction
-  /** How far the player can target blocks. */
-  blockReach(): number { return this.player.mode === 'creative' ? 5.5 : 4.5; }
-  /** How far the player can hit / interact with entities (shorter than block reach, like most voxel games). */
-  entityReach(): number { return this.player.mode === 'creative' ? 5 : 3; }
+  /** How far the player can target blocks; creative keeps its usual one-block bonus. */
+  blockReach(): number { return clamp(settings.value.reachDistance + (this.player.mode === 'creative' ? 1 : 0), 1, 8); }
+  /** How far the player can hit / interact with entities. */
+  entityReach(): number { return clamp((this.player.mode === 'creative' ? 5 : 3) + settings.value.reachDistance - 4.5, 1, 8); }
 
   private interactionTick(dt: number): void {
     const p = this.player;
@@ -1991,6 +2074,7 @@ export class Game {
       // the entity must still be in reach and in line of sight at the moment of the swing
       if (m.dead || m.distTo(p.body.x, p.eyeY, p.body.z) > this.entityReach() + m.body.w + 0.5) { audio.play('swing', { volume: 0.3 }); this.attackCooldown = 0.25; return; }
       m.damage(dmg, p.body.x, p.body.z, true, this.entityCtx, held?.ench?.knockback ? 1.6 : 1);
+      store.set({ hitMarkerAt: performance.now() });
       const fa = held?.ench?.fire_aspect ?? 0;
       if (fa > 0) m.fireTicks = Math.max(m.fireTicks, fa * 4);
       this.handKick = 1; // viewmodel digs into the connected hit
@@ -2653,15 +2737,18 @@ export class Game {
   }
 
   private tickBlocks(dt: number): void {
-    this.randomTickTimer += dt;
+    const tickSpeed = Math.max(0, Math.min(4, this.options.randomTickSpeed ?? 1));
+    if (tickSpeed === 0) return;
+    this.randomTickTimer += dt * tickSpeed;
     if (this.randomTickTimer < 0.25) return;
     this.randomTickTimer = 0;
+    const randomAttempts = Math.max(1, Math.ceil(6 * tickSpeed));
     const p = this.player;
     const pcx = Math.floor(p.body.x / 16), pcz = Math.floor(p.body.z / 16);
     for (let dx = -3; dx <= 3; dx++) for (let dz = -3; dz <= 3; dz++) {
       const c = this.world.getChunk(pcx + dx, pcz + dz);
       if (!c) continue;
-      for (let n = 0; n < 6; n++) {
+      for (let n = 0; n < randomAttempts; n++) {
         const lx = Math.floor(Math.random() * 16), lz = Math.floor(Math.random() * 16);
         // Pick a y just under the column's surface instead of anywhere in 0..127.
         // Sampling the whole column put ~98% of ticks inside deep stone or empty sky, so crops
@@ -2860,7 +2947,7 @@ export class Game {
   private thirdPersonDistance(sign: number): number {
     const p = this.player;
     const [fx, fy, fz] = p.lookDir();
-    const wanted = 4.5;
+    const wanted = settings.value.thirdPersonDistance;
     let free = wanted;
     for (let t = 0.4; t <= wanted; t += 0.2) {
       const bx = Math.floor(p.body.x + fx * t * sign), by = Math.floor(p.eyeY + fy * t * sign), bz = Math.floor(p.body.z + fz * t * sign);
@@ -2954,17 +3041,19 @@ export class Game {
   }
 
   private weatherTick(dt: number): void {
-    this.weather.timer -= dt;
-    if (this.weather.timer <= 0) {
-      if (this.weather.type === 'clear') { const storm = Math.random() < 0.3; this.weather = { type: storm ? 'storm' : 'rain', timer: 120 + Math.random() * 240 }; }
-      else this.weather = { type: 'clear', timer: 400 + Math.random() * 900 };
+    if (this.options.weatherCycle !== false) {
+      this.weather.timer -= dt;
+      if (this.weather.timer <= 0) {
+        if (this.weather.type === 'clear') { const storm = Math.random() < 0.3; this.weather = { type: storm ? 'storm' : 'rain', timer: 120 + Math.random() * 240 }; }
+        else this.weather = { type: 'clear', timer: 400 + Math.random() * 900 };
+      }
     }
     if (this.weather.type === 'storm' && this.env.weather === 'storm') {
       this.lightningTimer -= dt;
       if (this.lightningTimer <= 0) {
         this.lightningTimer = 4 + Math.random() * 12;
         this.env.flashLightning();
-        audio.play('thunder', { volume: 0.8 });
+        audio.play('thunder', { volume: 0.8, bus: 'weather' });
         if (Math.random() < 0.25) {
           const p = this.player;
           const x = Math.floor(p.body.x + (Math.random() - 0.5) * 40), z = Math.floor(p.body.z + (Math.random() - 0.5) * 40);
@@ -3425,8 +3514,9 @@ export class Game {
 
   // ------------------------------------------------------------------ chat / commands
   chat(text: string): void {
-    const t = text.trim();
-    store.set({ chatOpen: false });
+    const raw = text.trim();
+    const t = raw.startsWith('/') ? raw : filterChatMessage(raw);
+    store.set({ chatOpen: false, chatDraft: '' });
     if (!t) { this.requestLock(); return; }
     if (t.startsWith('/') && !(this.transport.connected && SERVER_COMMANDS.has(t.slice(1).split(/\s+/)[0]))) this.command(t.slice(1));
     else if (this.transport.connected) this.transport.send({ t: 'chat', text: t });

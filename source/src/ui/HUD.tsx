@@ -23,6 +23,10 @@ const CHAT_COLORS: Record<string, string> = {
   'c': '#ff5555', 'd': '#ff55ff', 'e': '#ffff55', 'f': '#ffffff',
 };
 /** Render a chat line, honouring § colour codes when the Chat Colors setting is on. */
+function visibleChatText(text: string): string {
+  return settings.value.chatNames ? text : text.replace(/^<[^>]+>\s*/, '');
+}
+
 function renderChatLine(text: string, colors: boolean): React.ReactNode {
   if (!colors) return text.replace(/§[0-9a-fk-or]/gi, '');
   const parts: React.ReactNode[] = [];
@@ -398,11 +402,27 @@ function useClock(interval: number): number {
   return performance.now();
 }
 
+function PlayerList({ game }: { game: Game }) {
+  const names = [settings.value.playerName, ...Array.from(game.remotePlayers.values(), (player) => player.name)]
+    .filter(Boolean)
+    .sort((a, b) => a.localeCompare(b));
+  return (
+    <div className="player-list" role="status" aria-label="Players online">
+      <div className="player-list-title">{game.transport.connected ? `Players online (${names.length})` : 'Singleplayer'}</div>
+      <div className="player-list-names">{names.map((name, index) => <div key={`${name}-${index}`}>{name}</div>)}</div>
+    </div>
+  );
+}
+
 export function HUD({ game }: { game: Game }) {
   const hud = useStore((s) => s.hud);
   const debug = useStore((s) => s.debug);
   const overlay = useStore((s) => s.overlay);
   const chatOpen = useStore((s) => s.chatOpen);
+  const chatDraft = useStore((s) => s.chatDraft);
+  const playerListOpen = useStore((s) => s.playerListOpen);
+  const soundCaption = useStore((s) => s.soundCaption);
+  const hitMarkerAt = useStore((s) => s.hitMarkerAt);
   const chat = useStore((s) => s.chat);
   const messages = useStore((s) => s.messages);
   const paused = useStore((s) => s.paused);
@@ -411,67 +431,89 @@ export function HUD({ game }: { game: Game }) {
   const popups = useStore((s) => s.popups);
   const [chatText, setChatText] = useState('');
   const chatRef = useRef<HTMLInputElement>(null);
-  const now = useClock(500);
+  const now = useClock(200);
   const survival = hud.mode === 'survival' || hud.mode === 'hardcore';
   const [heldName, setHeldName] = useState<{ text: string; at: number }>({ text: '', at: 0 });
 
-  useEffect(() => { if (chatOpen) setTimeout(() => chatRef.current?.focus(), 10); }, [chatOpen]);
+  useEffect(() => {
+    if (!chatOpen) { setChatText(''); return; }
+    setChatText(chatDraft);
+    const focus = window.setTimeout(() => {
+      const input = chatRef.current;
+      input?.focus();
+      input?.setSelectionRange(chatDraft.length, chatDraft.length);
+    }, 10);
+    return () => window.clearTimeout(focus);
+  }, [chatOpen, chatDraft]);
   const heldId = game.player.inventory.main.get(hud.selected)?.id ?? '';
   useEffect(() => { setHeldName({ text: heldId ? itemName(heldId) : '', at: performance.now() }); }, [heldId, hud.selected, inv]);
 
   const lastMsgId = messages.length ? messages[messages.length - 1].id : -1;
+  const chatDelayMs = settings.value.chatDelaySeconds * 1000;
   // action messages (yellow, centred) are also kept in the chat log for history, but while one is on screen do not show it twice
-  const recentChat = (chatOpen ? chat.slice(-12) : chat.filter((m) => now - m.time < 10000).slice(-6)).filter((m) => chatOpen || m.id !== lastMsgId || now - m.time >= 3000);
+  const recentChat = (chatOpen ? chat.slice(-12) : chat.filter((m) => now - m.time < chatDelayMs).slice(-6)).filter((m) => chatOpen || m.id !== lastMsgId || now - m.time >= 3000);
   const msg = messages.length ? messages[messages.length - 1] : null;
   const showMsg = msg && now - msg.time < 3000;
   const showHeld = !showMsg && settings.value.heldItemTooltips && heldName.text && now - heldName.at < 2500;
+  const commandPool = game.transport.connected
+    ? ['/help', '/list', '/seed', '/spawn', '/time day', '/time night', '/time 1000', '/time 14000', '/save']
+    : ['/help', '/seed', '/spawn', '/time day', '/time night', '/gamemode survival', '/gamemode creative', '/gamemode spectator', '/give', '/tp', '/weather clear', '/weather rain', '/weather storm', '/heal', '/kill', '/xp', '/summon', '/difficulty peaceful', '/difficulty easy', '/difficulty normal', '/difficulty hard', '/setblock'];
+  const suggestions = settings.value.commandSuggestions && chatText.startsWith('/')
+    ? commandPool.filter((command) => command.toLocaleLowerCase().startsWith(chatText.toLocaleLowerCase())).slice(0, 6)
+    : [];
 
   return (
-    <div className="hud">
+    <div className={'hud' + (settings.value.showHud ? '' : ' hud-hidden')}>
       {hud.underwater && <div className="overlay-water" style={{ opacity: settings.value.motionEffects ? settings.value.distortionEffects / 100 : 0 }} />}
       {hud.effects.includes('burning') && <div className="overlay-fire" />}
       {hud.hurt > 0 && settings.value.damageTint && <div className={`overlay-hurt cause-${hud.hurtCause}`} style={{ opacity: Math.min(0.6, hud.hurt) }} />}
       {hud.portal > 0 && <div className="overlay-portal" style={{ opacity: settings.value.motionEffects ? hud.portal * 0.85 * (settings.value.distortionEffects / 100) : 0, animation: settings.value.motionEffects && !settings.value.reducedFlashing ? undefined : 'none' }} />}
       {settings.value.vignette && !postFxActive(settings.value) && <div className="overlay-vignette" />}
       {hud.sleeping > 0 && <div className="overlay-sleep" style={{ opacity: hud.sleeping }} />}
-      {hud.bladePrompt && !overlay && !chatOpen && !paused && (
+      {settings.value.showHud && hud.bladePrompt && !overlay && !chatOpen && !paused && (
         <div className="blade-prompt">{mobile ? 'Tap Use' : 'Right click'} to pull the Ancient Blade free</div>
       )}
-      {!overlay && !chatOpen && !paused && !mobile && <div className={'crosshair crosshair-' + settings.value.crosshairStyle} style={{ ['--ch-size' as any]: settings.value.crosshairSize, ['--ch-color' as any]: settings.value.crosshairColor, opacity: settings.value.crosshairOpacity }} />}
-      {hud.bossName && (
+      {settings.value.showHud && !overlay && !chatOpen && !paused && (!mobile || settings.value.touchCrosshair) && (
+        <div className={'crosshair crosshair-' + settings.value.crosshairStyle} style={{ ['--ch-size' as any]: settings.value.crosshairSize, ['--ch-color' as any]: settings.value.crosshairColor, opacity: settings.value.crosshairOpacity }} />
+      )}
+      {settings.value.showHud && hud.bossName && (
         <div className="boss-bar">
           <div className="boss-name">{hud.bossName}</div>
           <div className="boss-track"><div className="boss-fill" style={{ width: `${hud.bossHp * 100}%` }} /></div>
         </div>
       )}
-      {debug && <div className="debug">{debug.split('\n').map((l, i) => <div key={i}>{l}</div>)}</div>}
-      {!debug && hud.coords && <div className="coords">{hud.coords}</div>}
-      <SaveIndicator saving={hud.saving} savedAt={hud.savedAt} now={now} />
-      {!overlay && !paused && <TargetPlate target={hud.target} />}
-      {popups.map((p, i) => <div key={i} className={'dmg-popup' + (p.text.startsWith('*') ? ' crit' : '')} style={{ left: p.x, top: p.y, opacity: p.a }}>{p.text.replace('*', '')}</div>)}
-      {hud.effects.length > 0 && (
+      {settings.value.showHud && debug && <div className="debug">{debug.split('\n').map((l, i) => <div key={i}>{l}</div>)}</div>}
+      {settings.value.showHud && !debug && hud.coords && <div className="coords">{hud.coords}</div>}
+      {settings.value.showHud && <SaveIndicator saving={hud.saving} savedAt={hud.savedAt} now={now} />}
+      {settings.value.showHud && !overlay && !paused && <TargetPlate target={hud.target} />}
+      {settings.value.showHud && popups.map((p, i) => <div key={i} className={'dmg-popup' + (p.text.startsWith('*') ? ' crit' : '')} style={{ left: p.x, top: p.y, opacity: p.a }}>{p.text.replace('*', '')}</div>)}
+      {settings.value.showHud && settings.value.showStatusEffects && hud.effects.length > 0 && (
         <div className="effects">
           {hud.effects.map((e) => <div key={e} className={'effect effect-' + e}>{e}</div>)}
         </div>
       )}
+      {settings.value.showHud && settings.value.showHitMarkers && hitMarkerAt > 0 && now - hitMarkerAt < 260 && <div className="hit-marker" aria-hidden="true" />}
       {settings.value.chatEnabled && (
-        <div className={'chat-box' + (chatOpen ? ' chat-open' : '')} style={{ width: `min(640px, ${settings.value.chatWidth}vw)`, opacity: settings.value.chatOpacity / 100, fontSize: `calc(16px * var(--text-scale) * ${settings.value.chatScale})` }}>
+        <div className={'chat-box' + (chatOpen ? ' chat-open' : '') + (chatOpen && suggestions.length ? ' chat-suggesting' : '')} style={{ width: `min(640px, ${settings.value.chatWidth}vw)`, opacity: settings.value.chatOpacity / 100, fontSize: `calc(16px * var(--text-scale) * ${settings.value.chatScale})` }}>
           {recentChat.map((m) => (
-            <div key={m.id} className="chat-line" style={{ opacity: chatOpen ? 1 : Math.min(1, (10000 - (now - m.time)) / 1500) }}>
+            <div key={m.id} className="chat-line" style={{ opacity: chatOpen ? 1 : Math.max(0, Math.min(1, (chatDelayMs - (now - m.time)) / 1500)), background: `rgba(0,0,0,${settings.value.chatBackgroundOpacity / 100})` }}>
               {settings.value.chatTimestamps && <span className="chat-time">[{new Date(m.wallTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}] </span>}
-              {renderChatLine(m.text, settings.value.chatColors)}
+              {renderChatLine(visibleChatText(m.text), settings.value.chatColors)}
             </div>
           ))}
         </div>
       )}
       {chatOpen && (
-        <form className="chat-input-wrap" onSubmit={(e) => { e.preventDefault(); const text = chatText; setChatText(''); game.chat(text); }}>
-          <input ref={chatRef} className="chat-input" value={chatText} onChange={(e) => setChatText(e.target.value)} autoComplete="off" spellCheck={false}
-            onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') { setChatText(''); game.chat(''); } }} onKeyUp={(e) => e.stopPropagation()} placeholder="Type a message or /command" />
-        </form>
+        <div className="chat-entry" style={{ width: `min(640px, ${settings.value.chatWidth}vw)` }}>
+          {suggestions.length > 0 && <div className="command-suggestions">{suggestions.map((command) => <button key={command} type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setChatText(command)}>{command}</button>)}</div>}
+          <form className="chat-input-wrap" onSubmit={(e) => { e.preventDefault(); const text = chatText; setChatText(''); game.chat(text); }}>
+            <input ref={chatRef} className="chat-input" value={chatText} onChange={(e) => setChatText(e.target.value)} autoComplete="off" spellCheck={false}
+              onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') { setChatText(''); game.chat(''); } }} onKeyUp={(e) => e.stopPropagation()} placeholder="Type a message or /command" />
+          </form>
+        </div>
       )}
-      <div className="hud-bottom" style={{ opacity: settings.value.hudOpacity, ['--hud-scale' as any]: settings.value.hudScale }}>
-        {showMsg && <div className="action-text">{renderChatLine(msg!.text, settings.value.chatColors)}</div>}
+      {settings.value.showHud && <div className="hud-bottom" style={{ opacity: settings.value.hudOpacity, ['--hud-scale' as any]: settings.value.hudScale }}>
+        {settings.value.showHud && showMsg && <div className="action-text">{renderChatLine(visibleChatText(msg!.text), settings.value.chatColors)}</div>}
         {showHeld && <div className="held-name">{heldName.text}</div>}
         {survival && (
           <div className="status-bars">
@@ -487,7 +529,9 @@ export function HUD({ game }: { game: Game }) {
         )}
         {survival && <XpBar xp={hud.xp} level={hud.level} motion={settings.value.motionEffects && !settings.value.reducedFlashing} />}
         <Hotbar game={game} selected={hud.selected} />
-      </div>
+      </div>}
+      {settings.value.soundCaptions && soundCaption && now - soundCaption.at < 2400 && <div className="sound-caption">{soundCaption.text}</div>}
+      {playerListOpen && !overlay && !paused && !chatOpen && <PlayerList game={game} />}
     </div>
   );
 }

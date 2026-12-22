@@ -9,6 +9,7 @@ import { MobileControls } from './ui/Mobile';
 import { MenuBackground } from './ui/MenuBackground';
 import { CANVAS_ID, currentGame, onGameChange, quitToTitle } from './ui/session';
 import { settings, effectiveUiScale } from './game/core/Settings';
+import { speakText } from './game/core/Speech';
 import { audio } from './game/audio/Audio';
 import { installFullscreenHotkey } from './ui/fullscreen';
 import type { Game } from './game/core/Game';
@@ -21,7 +22,11 @@ function useGame(): Game | null {
 
 function useSettingsVersion(): number {
   const [v, setV] = useState(0);
-  useEffect(() => settings.subscribe(() => setV((n) => n + 1)), []);
+  useEffect(() => settings.subscribe(() => {
+    currentGame()?.applySettings();
+    audio.applyVolumes();
+    setV((n) => n + 1);
+  }), []);
   return v;
 }
 
@@ -60,6 +65,21 @@ export default function App() {
   const showMenuBg = !inWorld && !game;
 
   useEffect(() => installFullscreenHotkey(), []);
+  useEffect(() => {
+    const onFocus = (ev: FocusEvent) => {
+      if (!settings.value.narrator || !settings.value.narrateMenus) return;
+      const target = ev.target as HTMLElement | null;
+      if (!target) return;
+      const control = target.closest('button, input, select, [role="button"], a') as HTMLElement | null;
+      if (!control) return;
+      const label = control.getAttribute('aria-label') || control.getAttribute('title') ||
+        control.querySelector('.mc-btn-inner')?.textContent || control.closest('.mc-input-wrap')?.textContent ||
+        control.textContent || (control as HTMLInputElement).placeholder || '';
+      speakText(label, 'menu');
+    };
+    document.addEventListener('focusin', onFocus, true);
+    return () => document.removeEventListener('focusin', onFocus, true);
+  }, []);
   // Browsers only allow audio to start from a user gesture. Create the mixer on the first gesture
   // anywhere (pointer or key), so the first button press already has a live context and its click
   // sound plays - previously that press was spent merely unlocking audio.
@@ -75,7 +95,10 @@ export default function App() {
   useEffect(() => {
     document.documentElement.style.setProperty('--ui-scale', String(effectiveUiScale(settings.value)));
     document.documentElement.style.setProperty('--text-scale', String(settings.value.textScale));
+    document.documentElement.style.setProperty('--menu-blur', `${settings.value.menuBlur}px`);
     document.documentElement.classList.toggle('reduced-flashing', settings.value.reducedFlashing);
+    document.documentElement.classList.toggle('high-contrast-ui', settings.value.highContrastUI);
+    document.documentElement.classList.toggle('colorblind-ui', settings.value.colorblindUI);
     document.documentElement.lang = settings.value.language;
   });
 

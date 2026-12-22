@@ -155,6 +155,13 @@ export class SaveManager {
     options.bonusItems = !!options.bonusItems;
     options.keepInventory = !!options.keepInventory;
     options.cheats = !!options.cheats;
+    options.mobSpawning = options.mobSpawning !== false;
+    options.mobGriefing = options.mobGriefing !== false;
+    options.naturalRegeneration = options.naturalRegeneration !== false;
+    options.daylightCycle = options.daylightCycle !== false;
+    options.weatherCycle = options.weatherCycle !== false;
+    options.immediateRespawn = !!options.immediateRespawn;
+    options.randomTickSpeed = Number.isFinite(options.randomTickSpeed) ? Math.max(0, Math.min(4, options.randomTickSpeed!)) : 1;
     // migrations / defaults for fields added after the first save format
     if (!s.edits || typeof s.edits !== 'object') s.edits = {};
     if (!s.blockEntities || typeof s.blockEntities !== 'object') s.blockEntities = {};

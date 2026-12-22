@@ -2,9 +2,11 @@ import {
   validateShaderAddon,
   importShaderAddonFromJson,
   exportShaderAddonJson,
+  applyShaderAddon,
+  currentSettingsAsAddon,
   DEFAULT_SHADER_ADDONS,
-  type ShaderAddon,
 } from '../src/game/core/ShaderAddons';
+import { settings } from '../src/game/core/Settings';
 
 let pass = 0, fail = 0;
 const ok = (n: string, c: boolean, x = '') => {
@@ -72,6 +74,24 @@ ok('shader addons: reports missing name error', !nameRes.ok && nameRes.errors.so
 
 const syntaxErr = importShaderAddonFromJson('not valid json at all');
 ok('shader addons: gracefully reports JSON syntax error', !syntaxErr.ok && syntaxErr.errors.some((e) => e.includes('syntax')));
+
+// 6. Applying a safe profile reaches the live settings used by the renderer.
+settings.reset();
+const tuned = {
+  ...first,
+  tuning: { ...first.tuning, bloomStrength: 0.63, vignetteStrength: 0.37 },
+};
+let profileUpdates = 0;
+const unsubscribeProfile = settings.subscribe(() => { profileUpdates++; });
+applyShaderAddon(tuned);
+unsubscribeProfile();
+ok('shader add-on: profile applies with one live settings notification', profileUpdates === 1);
+ok('shader add-on: applying profile enables the master switch', settings.value.shaders);
+ok('shader add-on: bloom tuning reaches the renderer setting', settings.value.bloomStrength === 63);
+ok('shader add-on: vignette tuning reaches the renderer setting', settings.value.shaderVignetteStrength === 37);
+const snapshot = currentSettingsAsAddon();
+ok('shader add-on: current settings snapshot preserves bloom tuning', snapshot.tuning.bloomStrength === 0.63);
+ok('shader add-on: current settings snapshot preserves vignette tuning', snapshot.tuning.vignetteStrength === 0.37);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

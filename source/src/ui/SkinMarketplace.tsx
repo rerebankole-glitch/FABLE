@@ -3,7 +3,7 @@ import { SKIN_PRESETS, builtinSkinCanvas, customAvatarSkinCanvas, presetById, ty
 import { HEADWEAR_ITEMS, getHeadwearById, type HeadwearItem } from '../game/core/Headwear';
 import {
   DEFAULT_SHADER_ADDONS,
-  validateShaderAddon,
+  importShaderAddonFromJson,
   exportShaderAddonJson,
   applyShaderAddon,
   currentSettingsAsAddon,
@@ -331,13 +331,23 @@ export function SkinMarketplace() {
     setShaderSuccess('');
   };
 
+  const loadCurrentShader = () => {
+    const addon = currentSettingsAsAddon();
+    setActiveShader(addon);
+    setShaderJson(exportShaderAddonJson(addon));
+    setShaderErrors([]);
+    setShaderSuccess('Loaded the current shader settings into an exportable profile.');
+  };
+
   const handleApplyShader = () => {
-    const validated = validateShaderAddon(JSON.parse(shaderJson));
+    const validated = importShaderAddonFromJson(shaderJson);
     if (!validated.ok) {
       setShaderErrors(validated.errors);
       setShaderSuccess('');
       return;
     }
+    setActiveShader(validated.addon);
+    setShaderJson(exportShaderAddonJson(validated.addon));
     setShaderErrors([]);
     applyShaderAddon(validated.addon, currentGame());
     setShaderSuccess(`Applied "${validated.addon.name}" to game!`);
@@ -346,17 +356,14 @@ export function SkinMarketplace() {
 
   const handleShaderTextChange = (text: string) => {
     setShaderJson(text);
-    try {
-      const parsed = JSON.parse(text);
-      const res = validateShaderAddon(parsed);
-      if (res.ok) {
-        setActiveShader(res.addon);
-        setShaderErrors([]);
-      } else {
-        setShaderErrors(res.errors);
-      }
-    } catch (e) {
-      setShaderErrors(['Syntax error: ' + (e instanceof Error ? e.message : String(e))]);
+    setShaderSuccess('');
+    if (text.length > 512 * 1024) { setShaderErrors(['Shader add-on JSON must be 512 KB or smaller.']); return; }
+    const res = importShaderAddonFromJson(text);
+    if (res.ok) {
+      setActiveShader(res.addon);
+      setShaderErrors([]);
+    } else {
+      setShaderErrors(res.errors);
     }
   };
 
@@ -364,17 +371,24 @@ export function SkinMarketplace() {
     const f = e.target.files?.[0];
     e.target.value = '';
     if (!f) return;
+    if (f.size > 512 * 1024) {
+      setShaderErrors(['Shader add-on JSON must be 512 KB or smaller.']);
+      setShaderSuccess('');
+      return;
+    }
     const reader = new FileReader();
+    reader.onerror = () => { setShaderErrors(['Could not read the selected shader add-on file.']); setShaderSuccess(''); };
     reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        handleShaderTextChange(reader.result);
-      }
+      if (typeof reader.result === 'string') handleShaderTextChange(reader.result);
+      else setShaderErrors(['The selected shader add-on file was not readable text.']);
     };
     reader.readAsText(f);
   };
 
   const handleExportShader = () => {
-    const blob = new Blob([shaderJson], { type: 'application/json' });
+    const validated = importShaderAddonFromJson(shaderJson);
+    if (!validated.ok) { setShaderErrors(validated.errors); setShaderSuccess(''); return; }
+    const blob = new Blob([exportShaderAddonJson(validated.addon)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -952,6 +966,7 @@ export function SkinMarketplace() {
                 <h2>{mt('nav_shaders')}</h2>
                 <div className="mk-section-actions">
                   <input ref={shaderFileInput} type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={handleShaderFileImport} />
+                  <Btn small onClick={loadCurrentShader}>Use Current Settings</Btn>
                   <Btn small onClick={() => shaderFileInput.current?.click()}>Import JSON</Btn>
                   <Btn small onClick={handleExportShader}><StoreIcon name="download" size={15} /> Export JSON</Btn>
                   <Btn small className="mk-primary" onClick={handleApplyShader}>Apply to Game</Btn>
@@ -1013,6 +1028,9 @@ export function SkinMarketplace() {
                       ['godrays', 'Sun rays & horizon glow'],
                       ['bloom', 'Bloom brightness glow'],
                       ['vignette', 'Vignette edge shading'],
+                      ['sunshafts', 'Sun glare & spectral streaks'],
+                      ['volumetrics', 'Volumetric haze'],
+                      ['filmic', 'Filmic highlight roll-off'],
                     ] as [keyof ShaderAddon['features'], string][]).map(([key, label]) => (
                       <label key={key}>
                         <input type="checkbox" checked={activeShader.features[key]} onChange={(e) => updateActiveShaderField(key, e.target.checked)} />

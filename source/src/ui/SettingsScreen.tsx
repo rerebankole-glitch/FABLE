@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { fullscreenSupported, isFullscreen, onFullscreenChange, toggleFullscreen } from './fullscreen';
 import { Btn, Slider, Toggle, Cycle, TextInput } from './components';
 import { store, useStore } from './store';
-import { settings, t, keyName, KEY_LABELS, DEFAULT_KEYS, LANGUAGES, graphicsModeOf, type Settings, type QualityPreset } from '../game/core/Settings';
+import { settings, t, keyName, KEY_LABELS, DEFAULT_KEYS, graphicsModeOf, type Settings, type QualityPreset } from '../game/core/Settings';
 import { audio } from '../game/audio/Audio';
 import { loadResourcePack, clearResourcePack } from '../game/core/ResourcePacks';
 import { currentGame, loadWorld } from './session';
@@ -11,13 +11,13 @@ import { loadSkinFile, getSkinCanvas, prepareSkinCanvas, activeSkinCanvas, activ
 import { FigureView } from './PlayerPreview';
 import { PresetFigure } from './SkinFigure';
 import { SKIN_PRESETS, presetById, type SkinPreset } from '../game/core/Skins';
-import { DIMENSIONS } from '../game/world/Dimensions';
-import { GAME_NAME } from './Menus';
+import { CreditsContent } from './Menus';
+import { MARKET_LANGUAGE_CODES, MARKET_LANGUAGES } from './market-i18n';
 import type { Difficulty } from '../game/core/types';
 
 const pct = (v: number) => Math.round(v * 100) + '%';
 const wholePct = (v: number) => Math.round(v) + '%';
-type Page = 'main' | 'video' | 'shaders' | 'audio' | 'controls' | 'mouse' | 'language' | 'chat' | 'multiplayer' | 'gameplay' | 'storage' | 'credits' | 'accessibility' | 'interface' | 'skins' | 'packs';
+type Page = 'main' | 'video' | 'shaders' | 'audio' | 'controls' | 'mouse' | 'language' | 'chat' | 'multiplayer' | 'gameplay' | 'storage' | 'credits' | 'accessibility' | 'interface' | 'character' | 'packs' | 'touch' | 'advanced';
 const DIFFS: Difficulty[] = ['peaceful', 'easy', 'normal', 'hard'];
 
 /**
@@ -29,7 +29,10 @@ const DIFFS: Difficulty[] = ['peaceful', 'easy', 'normal', 'hard'];
 export function SettingsScreen() {
   const [, force] = useState(0);
   const [page, setPage] = useState<Page>('main');
+  const [langSearch, setLangSearch] = useState('');
   const [packMsg, setPackMsg] = useState('');
+  const [audioDevices, setAudioDevices] = useState<Array<{ deviceId: string; label: string }>>([]);
+  const [audioDeviceMsg, setAudioDeviceMsg] = useState('');
   const [binding, setBinding] = useState<string | null>(null);
   const [fs, setFs] = useState(isFullscreen());
   const [skinMsg, setSkinMsg] = useState('');
@@ -43,6 +46,9 @@ export function SettingsScreen() {
     sync(isFullscreen());
     return onFullscreenChange(sync);
   }, []);
+  useEffect(() => {
+    if (page === 'language') setLangSearch('');
+  }, [page]);
   const prev = useStore((s) => s.prevScreen);
   const inGame = prev === 'game';
   const game = currentGame();
@@ -50,8 +56,7 @@ export function SettingsScreen() {
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => {
     settings.set(k, v);
     force((n) => n + 1);
-    if (game) game.applySettings();
-    if (k.endsWith('Volume')) audio.applyVolumes();
+    // App's settings subscription applies live game and audio consumers immediately.
   };
   const onSkinFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
@@ -89,6 +94,15 @@ export function SettingsScreen() {
     return () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('mousedown', onMouse, true); };
   }, [binding]);
 
+  useEffect(() => {
+    if (page !== 'audio') return;
+    let alive = true;
+    const loadOutputs = () => { void audio.listOutputDevices().then((devices) => { if (alive) setAudioDevices(devices); }); };
+    loadOutputs();
+    navigator.mediaDevices?.addEventListener?.('devicechange', loadOutputs);
+    return () => { alive = false; navigator.mediaDevices?.removeEventListener?.('devicechange', loadOutputs); };
+  }, [page]);
+
   // Storage page data: the world list plus the browser's own storage estimate.
   useEffect(() => {
     if (page !== 'storage') return;
@@ -100,7 +114,6 @@ export function SettingsScreen() {
   }, [page]);
 
   const back = () => {
-    game?.applySettings();
     if (inGame) store.set({ screen: 'game', prevScreen: 'menu' });
     else store.goto('menu');
   };
@@ -122,12 +135,17 @@ export function SettingsScreen() {
   const cycleDifficulty = () => { if (!game || !canChangeDifficulty) return; const next = DIFFS[(DIFFS.indexOf(difficulty) + 1) % DIFFS.length]; game.setDifficulty(next); force((n) => n + 1); };
   const TITLES: Record<Page, string> = {
     main: t('options').replace('...', ''), video: 'Video Settings', audio: t('music_sounds').replace('...', ''),
-    controls: 'Controls', mouse: 'Mouse Settings',
-    language: t('language'), chat: 'Chat Settings', multiplayer: 'Multiplayer Settings', gameplay: 'Gameplay Settings',
+    controls: 'Controls', mouse: 'Mouse',
+    language: t('language'), chat: 'Chat', multiplayer: 'Multiplayer', gameplay: 'Gameplay',
     storage: 'Storage', credits: t('credits'), shaders: 'Shader Pack', interface: 'Interface & Hand',
-    skins: 'Skin Customization', packs: 'Resource Packs', accessibility: t('accessibility_btn').replace('...', ''),
+    character: 'Character', packs: 'Resource Packs', accessibility: t('accessibility_btn').replace('...', ''),
+    touch: 'Touch Controls', advanced: 'Advanced Settings',
   };
   const title = TITLES[page];
+  const visibleLanguageCodes = MARKET_LANGUAGE_CODES.filter((code) => {
+    const language = MARKET_LANGUAGES[code];
+    return `${language.native} ${language.name} ${code}`.toLocaleLowerCase().includes(langSearch.trim().toLocaleLowerCase());
+  });
   const fmtBytes = (n: number) => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : n >= 1e3 ? Math.round(n / 1e3) + ' KB' : n + ' B';
 
   return (
@@ -143,23 +161,23 @@ export function SettingsScreen() {
               </Btn>
             </div>
             <div className="settings-divider" />
-            <div className="settings-grid">
-              <Btn onClick={() => setPage('accessibility')}>{t('accessibility_btn')}</Btn>
-              <Btn onClick={() => setPage('video')}>{t('video')}</Btn>
-              <Btn onClick={() => setPage('audio')}>{t('music_sounds')}</Btn>
-              <Btn onClick={() => setPage('controls')}>{t('controls_btn')}</Btn>
-              <Btn onClick={() => setPage('mouse')}>Mouse Settings...</Btn>
-              <Btn onClick={() => setPage('language')}>{t('language_btn')}</Btn>
-              <Btn onClick={() => setPage('chat')}>Chat Settings...</Btn>
-              <Btn onClick={() => setPage('multiplayer')}>Multiplayer Settings...</Btn>
-              <Btn onClick={() => setPage('shaders')}>Shader Pack... {s.shaders ? '(On)' : '(Off)'}</Btn>
-              <Btn onClick={() => setPage('interface')}>Interface & Hand...</Btn>
-              <Btn onClick={() => setPage('skins')}>Skin Customization...{s.skinUrl ? ' (File)' : ''}</Btn>
-              <Btn onClick={() => setPage('packs')}>Resource Packs...{s.resourcePack ? ' (On)' : ''}</Btn>
-              <Btn onClick={() => setPage('gameplay')}>Gameplay Settings...</Btn>
-              <Btn onClick={() => setPage('storage')}>Storage...</Btn>
-              <Btn onClick={() => setPage('credits')}>{t('credits')}...</Btn>
-              <Btn danger onClick={() => { settings.reset(); force((n) => n + 1); game?.applySettings(); audio.applyVolumes(); }}>{t('reset')}</Btn>
+            <div className="settings-grid settings-category-grid">
+              <Btn onClick={() => setPage('video')}>Video Settings</Btn>
+              <Btn onClick={() => setPage('audio')}>Audio</Btn>
+              <Btn onClick={() => setPage('controls')}>Controls</Btn>
+              <Btn onClick={() => setPage('mouse')}>Mouse</Btn>
+              <Btn onClick={() => setPage('accessibility')}>Accessibility</Btn>
+              <Btn onClick={() => setPage('touch')}>Touch Controls</Btn>
+              <Btn onClick={() => setPage('language')}>Language</Btn>
+              <Btn onClick={() => setPage('chat')}>Chat</Btn>
+              <Btn onClick={() => setPage('character')}>Character{s.skinUrl ? ' · Custom skin' : ''}</Btn>
+              <Btn onClick={() => setPage('packs')}>Resource Packs{s.resourcePack ? ' · Loaded' : ''}</Btn>
+              <Btn onClick={() => setPage('gameplay')}>Gameplay</Btn>
+              <Btn onClick={() => setPage('multiplayer')}>Multiplayer</Btn>
+              <Btn onClick={() => setPage('interface')}>Interface &amp; HUD</Btn>
+              <Btn onClick={() => setPage('storage')}>Storage</Btn>
+              <Btn onClick={() => setPage('advanced')}>Advanced</Btn>
+              <Btn onClick={() => setPage('credits')}>{t('credits')}</Btn>
             </div>
           </>
         )}
@@ -167,9 +185,9 @@ export function SettingsScreen() {
           <>
           <div className="settings-grid">
             <Cycle label="Graphics" value={s.quality} options={['performance', 'low', 'medium', 'high', 'ultra', 'custom'] as const} labels={{ performance: 'Performance (120 FPS)', low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra', custom: 'Custom' }}
-              onChange={(v: QualityPreset) => { settings.applyPreset(v); force((n) => n + 1); game?.applySettings(); }} />
+              onChange={(v: QualityPreset) => { settings.applyPreset(v); force((n) => n + 1); }} />
             <Cycle label="Graphics Mode" value={graphicsModeOf(s)} options={['fast', 'fancy', 'fabulous', 'custom'] as const} labels={{ fast: 'Fast', fancy: 'Fancy', fabulous: 'Fabulous', custom: 'Custom' }}
-              onChange={(v) => { if (v !== 'custom') { settings.applyGraphicsMode(v); force((n) => n + 1); game?.applySettings(); } }} />
+              onChange={(v) => { if (v !== 'custom') { settings.applyGraphicsMode(v); force((n) => n + 1); } }} />
             <Toggle label="Auto Performance (Dynamic FPS)" value={s.autoPerformance} onChange={(v) => set('autoPerformance', v)} on={t('on')} off={t('off')} />
             {fullscreenSupported() && <Toggle label="Fullscreen" value={fs} onChange={() => { void toggleFullscreen(); }} on={t('on')} off={t('off')} />}
             <Toggle label="VSync" value={s.vsync} onChange={(v) => set('vsync', v)} on={t('on')} off={t('off')} />
@@ -234,6 +252,7 @@ export function SettingsScreen() {
               <Toggle label="Colour Grading" value={s.shaderGrade} onChange={(v) => set('shaderGrade', v)} on={t('on')} off={t('off')} />
               <Toggle label="Bloom" value={s.shaderBloom} onChange={(v) => set('shaderBloom', v)} on={t('on')} off={t('off')} />
               <Toggle label="Shader Pack Vignette" value={s.shaderVignette} onChange={(v) => set('shaderVignette', v)} on={t('on')} off={t('off')} />
+              <Slider label="Vignette Strength" value={s.shaderVignetteStrength} min={0} max={100} step={5} onChange={(v) => set('shaderVignetteStrength', v)} format={wholePct} />
               <Toggle label="Sun Glare &amp; Ghosts" value={s.shaderSunshafts} onChange={(v) => set('shaderSunshafts', v)} on={t('on')} off={t('off')} />
               <Toggle label="Volume Haze" value={s.shaderVolumetrics} onChange={(v) => set('shaderVolumetrics', v)} on={t('on')} off={t('off')} />
               <Toggle label="Filmic Grade" value={s.shaderGrade2} onChange={(v) => set('shaderGrade2', v)} on={t('on')} off={t('off')} />
@@ -259,10 +278,13 @@ export function SettingsScreen() {
             <Slider label="HUD Scale" value={s.hudScale} min={0.6} max={1.6} step={0.1} onChange={(v) => set('hudScale', v)} format={(v) => v.toFixed(1) + 'x'} />
             <Toggle label="Held Item Names" value={s.heldItemTooltips} onChange={(v) => set('heldItemTooltips', v)} on={t('on')} off={t('off')} />
             <Toggle label="Damage Tint" value={s.damageTint} onChange={(v) => set('damageTint', v)} on={t('on')} off={t('off')} />
-            <Btn onClick={() => setPage('skins')}>Open Skin Selector...</Btn>
+            <Toggle label="Show HUD" value={s.showHud} onChange={(v) => set('showHud', v)} on={t('on')} off={t('off')} />
+            <Toggle label="Status Effects" value={s.showStatusEffects} onChange={(v) => set('showStatusEffects', v)} on={t('on')} off={t('off')} />
+            <Toggle label="Hit Markers" value={s.showHitMarkers} onChange={(v) => set('showHitMarkers', v)} on={t('on')} off={t('off')} />
+            <Btn onClick={() => setPage('character')}>Open Character Creator...</Btn>
           </div>
         )}
-        {page === 'skins' && (
+        {page === 'character' && (
           <>
             <div className="menu-text small settings-note">
               Choose a built-in skin or upload your own. Built-in skins are drawn from the same
@@ -304,25 +326,42 @@ export function SettingsScreen() {
           </>
         )}
         {page === 'audio' && (
-          <div className="settings-grid">
-            <Slider label="Master Volume" value={s.masterVolume} min={0} max={1} step={0.05} onChange={(v) => set('masterVolume', v)} format={pct} />
-            <Slider label="Music" value={s.musicVolume} min={0} max={1} step={0.05} onChange={(v) => set('musicVolume', v)} format={pct} />
-            <Slider label="Ambient" value={s.envVolume} min={0} max={1} step={0.05} onChange={(v) => set('envVolume', v)} format={pct} />
-            <Slider label="Weather" value={s.weatherVolume} min={0} max={1} step={0.05} onChange={(v) => set('weatherVolume', v)} format={pct} />
-            <Slider label="Friendly & Hostile Creatures" value={s.mobVolume} min={0} max={1} step={0.05} onChange={(v) => set('mobVolume', v)} format={pct} />
-            <Slider label="Blocks" value={s.blockVolume} min={0} max={1} step={0.05} onChange={(v) => set('blockVolume', v)} format={pct} />
-            <Slider label="Interface" value={s.uiVolume} min={0} max={1} step={0.05} onChange={(v) => { set('uiVolume', v); audio.play('ui'); }} format={pct} />
-            <Slider label="Player" value={s.playerVolume} min={0} max={1} step={0.05} onChange={(v) => set('playerVolume', v)} format={pct} />
-          </div>
+          <>
+            <div className="settings-grid">
+              <Slider label="Master" value={s.masterVolume} min={0} max={1} step={0.05} onChange={(v) => set('masterVolume', v)} format={pct} />
+              <Slider label="Music" value={s.musicVolume} min={0} max={1} step={0.05} onChange={(v) => set('musicVolume', v)} format={pct} />
+              <Slider label="Music Frequency" value={s.musicFrequency} min={0} max={100} step={5} onChange={(v) => set('musicFrequency', v)} format={wholePct} />
+              <Slider label="Weather" value={s.weatherVolume} min={0} max={1} step={0.05} onChange={(v) => set('weatherVolume', v)} format={pct} />
+              <Slider label="Blocks" value={s.blockVolume} min={0} max={1} step={0.05} onChange={(v) => set('blockVolume', v)} format={pct} />
+              <Slider label="Hostile Creatures" value={s.hostileCreatureVolume} min={0} max={1} step={0.05} onChange={(v) => set('hostileCreatureVolume', v)} format={pct} />
+              <Slider label="Friendly Creatures" value={s.friendlyCreatureVolume} min={0} max={1} step={0.05} onChange={(v) => set('friendlyCreatureVolume', v)} format={pct} />
+              <Slider label="Players" value={s.playerVolume} min={0} max={1} step={0.05} onChange={(v) => set('playerVolume', v)} format={pct} />
+              <Slider label="Ambient / Environment" value={s.envVolume} min={0} max={1} step={0.05} onChange={(v) => set('envVolume', v)} format={pct} />
+              <Slider label="Footsteps" value={s.footstepVolume} min={0} max={1} step={0.05} onChange={(v) => set('footstepVolume', v)} format={pct} />
+              <Slider label="Water" value={s.waterVolume} min={0} max={1} step={0.05} onChange={(v) => set('waterVolume', v)} format={pct} />
+              <Slider label="Cave Ambience" value={s.caveVolume} min={0} max={1} step={0.05} onChange={(v) => set('caveVolume', v)} format={pct} />
+              <Slider label="Wind" value={s.windVolume} min={0} max={1} step={0.05} onChange={(v) => set('windVolume', v)} format={pct} />
+              <Slider label="UI" value={s.uiVolume} min={0} max={1} step={0.05} onChange={(v) => { set('uiVolume', v); audio.play('ui'); }} format={pct} />
+              <Slider label="Speech / Narrator" value={s.speechVolume} min={0} max={1} step={0.05} onChange={(v) => set('speechVolume', v)} format={pct} />
+              <Toggle label="Positional Audio" value={s.positionalAudio} onChange={(v) => set('positionalAudio', v)} on={t('on')} off={t('off')} />
+              {audio.supportsOutputDeviceSelection && <label className="mc-input-wrap"><span className="mc-input-label">Output Device</span><select className="mc-input" value={s.audioDeviceId} onChange={(e) => { const id = e.target.value; set('audioDeviceId', id); void audio.setOutputDevice(id).then((ok) => setAudioDeviceMsg(ok ? 'Output device changed.' : 'This browser cannot change the Web Audio output device.')).catch(() => setAudioDeviceMsg('The browser could not switch output devices.')); }}><option value="">System default</option>{audioDevices.map((d) => <option key={d.deviceId} value={d.deviceId}>{d.label}</option>)}</select></label>}
+            </div>
+            {!!audioDeviceMsg && <div className="menu-text small settings-note">{audioDeviceMsg}</div>}
+            <div className="menu-text small settings-note">Audio quality and output routing are browser-managed. FABLE requests a device only when the browser exposes AudioContext.setSinkId; otherwise output-device selection is not available. Voice chat is not part of FABLE multiplayer; Speech uses the browser's built-in narrator.</div>
+          </>
         )}
         {page === 'mouse' && (
           <>
             <div className="settings-grid">
-              <Slider label="Mouse Sensitivity" value={s.sensitivity} min={0.05} max={1} step={0.05} onChange={(v) => set('sensitivity', v)} format={pct} />
+              <Slider label="Mouse Sensitivity" value={s.sensitivity} min={0} max={2} step={0.05} onChange={(v) => set('sensitivity', v)} format={(v) => Math.round(v * 100) + '%'} />
               <Toggle label="Invert Mouse Y" value={s.invertMouse} onChange={(v) => set('invertMouse', v)} on={t('on')} off={t('off')} />
-              <Toggle label="Invert Scroll Wheel" value={s.invertWheel} onChange={(v) => set('invertWheel', v)} on={t('on')} off={t('off')} />
+              <Toggle label="Raw Pointer Input" value={s.rawMouseInput} onChange={(v) => set('rawMouseInput', v)} on={t('on')} off={t('off')} />
+              <Slider label="Mouse Acceleration" value={s.mouseAcceleration} min={0} max={100} step={5} onChange={(v) => set('mouseAcceleration', v)} format={wholePct} />
+              <Slider label="Wheel Sensitivity" value={s.wheelSensitivity} min={0.25} max={3} step={0.25} onChange={(v) => set('wheelSensitivity', v)} format={(v) => v.toFixed(2) + 'x'} />
+              <Toggle label="Invert Hotbar Wheel" value={s.invertWheel} onChange={(v) => set('invertWheel', v)} on={t('on')} off={t('off')} />
+              <Toggle label="Touchscreen Mode" value={s.touchEnabled} onChange={(v) => set('touchEnabled', v)} on={t('on')} off={t('off')} />
             </div>
-            <div className="menu-text small settings-note">Mouse sensitivity applies to pointer-lock look; touch look has its own multiplier under Controls. The wheel option reverses hotbar selection order.</div>
+            <div className="menu-text small settings-note">Raw input requests unadjusted pointer lock; browsers may reject it and FABLE then falls back to standard pointer lock. Pointer lock and device acceleration remain browser/OS controlled.</div>
           </>
         )}
         {page === 'controls' && (
@@ -350,16 +389,36 @@ export function SettingsScreen() {
                 <Btn small onClick={() => { settings.set('keys', { ...DEFAULT_KEYS }); force((n) => n + 1); }}>Reset All Keys</Btn>
               </div>
             </div>
-            <div className="settings-section">Touch Controls</div>
+            <div className="menu-text small settings-note">Bindings apply immediately. A red row means two actions share the same key; press Reset on one action or choose a different key to clear the conflict.</div>
+          </>
+        )}
+        {page === 'touch' && (
+          <>
             <div className="settings-grid">
               <Toggle label="Touch Controls" value={s.touchEnabled} onChange={(v) => set('touchEnabled', v)} on={t('on')} off={t('off')} />
-              <Toggle label="Joystick Sprint at Full Push" value={s.touchSprint} onChange={(v) => set('touchSprint', v)} on={t('on')} off={t('off')} />
-              <Slider label="Look Sensitivity" value={s.touchLookSensitivity} min={0.5} max={3} step={0.1} onChange={(v) => set('touchLookSensitivity', v)} format={(v) => v.toFixed(1) + 'x'} />
+              <Toggle label="Split Look / Move Zones" value={s.touchSplitControls} onChange={(v) => set('touchSplitControls', v)} on={t('on')} off={t('off')} />
+              <Toggle label="Left-Handed Layout" value={s.touchLeftHanded} onChange={(v) => set('touchLeftHanded', v)} on={t('on')} off={t('off')} />
+              <Toggle label="Touch Crosshair" value={s.touchCrosshair} onChange={(v) => set('touchCrosshair', v)} on={t('on')} off={t('off')} />
+              <Slider label="Camera Sensitivity" value={s.touchLookSensitivity} min={0.5} max={3} step={0.1} onChange={(v) => set('touchLookSensitivity', v)} format={(v) => v.toFixed(1) + 'x'} />
               <Slider label="Joystick Sensitivity" value={s.touchMoveScale} min={0.5} max={2} step={0.1} onChange={(v) => set('touchMoveScale', v)} format={(v) => v.toFixed(1) + 'x'} />
-              <Slider label="Button Size" value={s.touchButtonScale} min={0.8} max={1.5} step={0.1} onChange={(v) => set('touchButtonScale', v)} format={(v) => v.toFixed(1) + 'x'} />
-              <Slider label="Hold to Mine Time" value={s.touchHoldMs} min={100} max={400} step={25} onChange={(v) => set('touchHoldMs', v)} format={(v) => v + ' ms'} />
+              <Slider label="Joystick Size" value={s.touchJoystickScale} min={0.7} max={1.8} step={0.1} onChange={(v) => set('touchJoystickScale', v)} format={(v) => v.toFixed(1) + 'x'} />
+              <Slider label="Joystick Opacity" value={s.touchJoystickOpacity} min={0.2} max={1} step={0.05} onChange={(v) => set('touchJoystickOpacity', v)} format={pct} />
+              <Slider label="Joystick Horizontal Position" value={s.touchJoystickX} min={8} max={180} step={4} onChange={(v) => set('touchJoystickX', v)} format={(v) => v + ' px from edge'} />
+              <Slider label="Joystick Bottom Position" value={s.touchJoystickBottom} min={20} max={220} step={5} onChange={(v) => set('touchJoystickBottom', v)} format={(v) => v + ' px'} />
+              <Slider label="Action Button Size" value={s.touchButtonScale} min={0.8} max={1.5} step={0.1} onChange={(v) => set('touchButtonScale', v)} format={(v) => v.toFixed(1) + 'x'} />
+              <Slider label="Action Button Opacity" value={s.touchButtonOpacity} min={0.2} max={1} step={0.05} onChange={(v) => set('touchButtonOpacity', v)} format={pct} />
+              <Slider label="Action Button Horizontal Position" value={s.touchButtonsX} min={8} max={160} step={4} onChange={(v) => set('touchButtonsX', v)} format={(v) => v + ' px from edge'} />
+              <Slider label="Action Button Bottom Position" value={s.touchButtonsBottom} min={20} max={220} step={5} onChange={(v) => set('touchButtonsBottom', v)} format={(v) => v + ' px'} />
+              <Toggle label="Jump Button" value={s.touchJumpButton} onChange={(v) => set('touchJumpButton', v)} on={t('on')} off={t('off')} />
+              <Toggle label="Sneak Button" value={s.touchSneakButton} onChange={(v) => set('touchSneakButton', v)} on={t('on')} off={t('off')} />
+              <Toggle label="Sprint Button" value={s.touchSprintButton} onChange={(v) => set('touchSprintButton', v)} on={t('on')} off={t('off')} />
+              <Toggle label="Sprint at Full Joystick Push" value={s.touchSprint} onChange={(v) => set('touchSprint', v)} on={t('on')} off={t('off')} />
+              <Toggle label="Mine Button" value={s.touchMineButton} onChange={(v) => set('touchMineButton', v)} on={t('on')} off={t('off')} />
+              <Toggle label="Auto Jump" value={s.autoJump} onChange={(v) => set('autoJump', v)} on={t('on')} off={t('off')} />
+              <Toggle label="Show Coordinates" value={s.showCoordinates} onChange={(v) => set('showCoordinates', v)} on={t('on')} off={t('off')} />
+              <Slider label="Hold to Mine" value={s.touchHoldMs} min={100} max={400} step={25} onChange={(v) => set('touchHoldMs', v)} format={(v) => v + ' ms'} />
             </div>
-            <div className="menu-text small settings-note">On touchscreens: move with the left joystick, drag on the right side to look, tap to use and press-and-hold to mine. Turn Touch Controls off to hide the overlays.</div>
+            <div className="menu-text small settings-note">Touch overlays only appear on touch devices. Browser gesture handling can vary by device; use the test layout in a world and adjust positions for your screen.</div>
           </>
         )}
         {page === 'gameplay' && (
@@ -374,14 +433,21 @@ export function SettingsScreen() {
         {page === 'chat' && (
           <>
             <div className="settings-grid">
-              <Toggle label="Chat" value={s.chatEnabled} onChange={(v) => set('chatEnabled', v)} on={t('on')} off={t('off')} />
+              <Toggle label="Chat Visibility" value={s.chatEnabled} onChange={(v) => set('chatEnabled', v)} on={t('on')} off={t('off')} />
               <Toggle label="Chat Colors" value={s.chatColors} onChange={(v) => set('chatColors', v)} on={t('on')} off={t('off')} />
+              <Toggle label="Player Names" value={s.chatNames} onChange={(v) => set('chatNames', v)} on={t('on')} off={t('off')} />
               <Toggle label="Timestamps" value={s.chatTimestamps} onChange={(v) => set('chatTimestamps', v)} on={t('on')} off={t('off')} />
-              <Slider label="Opacity" value={s.chatOpacity} min={10} max={100} step={5} onChange={(v) => set('chatOpacity', v)} format={wholePct} />
-              <Slider label="Scale" value={s.chatScale} min={0.6} max={1.6} step={0.1} onChange={(v) => set('chatScale', v)} format={(v) => v.toFixed(1) + 'x'} />
+              <Toggle label="Message Notifications" value={s.chatNotifications} onChange={(v) => set('chatNotifications', v)} on={t('on')} off={t('off')} />
+              <Toggle label="Command Suggestions" value={s.commandSuggestions} onChange={(v) => set('commandSuggestions', v)} on={t('on')} off={t('off')} />
+              <Toggle label="Basic Profanity Filter" value={s.profanityFilter} onChange={(v) => set('profanityFilter', v)} on={t('on')} off={t('off')} />
+              <Toggle label="Narrate Chat" value={s.narrateChat} onChange={(v) => set('narrateChat', v)} on={t('on')} off={t('off')} />
+              <Slider label="Text Opacity" value={s.chatOpacity} min={10} max={100} step={5} onChange={(v) => set('chatOpacity', v)} format={wholePct} />
+              <Slider label="Background Opacity" value={s.chatBackgroundOpacity} min={0} max={100} step={5} onChange={(v) => set('chatBackgroundOpacity', v)} format={wholePct} />
+              <Slider label="Text Size" value={s.chatScale} min={0.6} max={1.6} step={0.1} onChange={(v) => set('chatScale', v)} format={(v) => v.toFixed(1) + 'x'} />
               <Slider label="Width" value={s.chatWidth} min={30} max={90} onChange={(v) => set('chatWidth', v)} format={(v) => v + '%'} />
+              <Slider label="Visible Delay" value={s.chatDelaySeconds} min={1} max={60} onChange={(v) => set('chatDelaySeconds', v)} format={(v) => v + ' sec'} />
             </div>
-            <div className="menu-text small settings-note">Colour codes in chat come from multiplayer servers (§0–§f). Turning Chat Colors off strips them back to plain text.</div>
+            <div className="menu-text small settings-note">Chat colors render Minecraft-style color codes. The basic profanity filter masks a small English word list; it is not server moderation. Muted and blocked player lists are available while viewing the player list.</div>
           </>
         )}
         {page === 'multiplayer' && (
@@ -427,11 +493,21 @@ export function SettingsScreen() {
           </>
         )}
         {page === 'language' && (
-          <div className="lang-list">
-            {Object.entries(LANGUAGES).map(([code, l]) => (
-              <Btn key={code} className={code === s.language ? 'mc-btn-active' : undefined} onClick={() => { settings.set('language', code); force((n) => n + 1); }}>{l.name}</Btn>
-            ))}
-          </div>
+          <>
+            <TextInput label="Find a language" value={langSearch} onChange={setLangSearch} placeholder="Name or language code" clearable />
+            <div className="lang-list language-settings-list">
+              {visibleLanguageCodes.map((code) => {
+                const language = MARKET_LANGUAGES[code];
+                return (
+                  <Btn key={code} className={code === s.language ? 'mc-btn-active' : undefined} title={`${language.name} · ${code}`} onClick={() => set('language', code)}>
+                    <span className="lang-native">{language.native}</span><span className="lang-tag">{code}</span>
+                  </Btn>
+                );
+              })}
+              {!visibleLanguageCodes.length && <div className="menu-text small muted">No matching languages.</div>}
+            </div>
+            <div className="menu-text small settings-note">Marketplace text is translated for every language listed. Untranslated game text falls back to English.</div>
+          </>
         )}
         {page === 'storage' && (
           <>
@@ -476,34 +552,37 @@ export function SettingsScreen() {
             {worlds !== null && worlds.length > 0 && <div className="menu-text small muted">{worlds.length} saved {worlds.length === 1 ? 'world' : 'worlds'} on this device.</div>}
           </>
         )}
-        {page === 'credits' && (
-          <div className="credits-scroll">
-            <h2>{GAME_NAME}</h2>
-            <p>A voxel sandbox that runs entirely in your browser.</p>
-            <p className="muted">An original open-source voxel game. Every texture, sound, font and model is generated or drawn for this project.</p>
-            <h3>Engine</h3>
-            <p>TypeScript · three.js · React · Vite</p>
-            <p>Procedural textures, sounds, terrain, structures and items — no external assets.</p>
-            <h3>World</h3>
-            <p>Simplex-noise continents, rivers, 20 biomes, caves, ores, villages, temples, towers, shipwrecks and dungeons.</p>
-            <p>{DIMENSIONS.overworld.name} above, {DIMENSIONS.void.name} beyond the portal. Beware the Wyrm.</p>
-            <h3>Controls</h3>
-            <p>WASD move · Space jump · Ctrl sprint (or double-tap W) · Shift sneak · E inventory · Q drop · T chat · F3 debug · Esc pause</p>
-            <p>Double-tap Space to fly in Creative.</p>
-            <h3>Typeface</h3>
-            <p>Fable Pixel, an original 8-px pixel font made for this game (SIL Open Font License 1.1).</p>
-            <h3>Thanks for playing!</h3>
-          </div>
-        )}
+        {page === 'credits' && <CreditsContent />}
         {page === 'accessibility' && (
-          <div className="settings-grid">
-            <Toggle label="Motion Effects" value={s.motionEffects} onChange={(v) => set('motionEffects', v)} on={t('on')} off={t('off')} />
-            <Toggle label="Camera Shake" value={s.cameraShake} onChange={(v) => set('cameraShake', v)} on={t('on')} off={t('off')} />
-            <Toggle label="View Bobbing" value={s.viewBobbing} onChange={(v) => set('viewBobbing', v)} on={t('on')} off={t('off')} />
-            <Toggle label="Reduced Flashing" value={s.reducedFlashing} onChange={(v) => set('reducedFlashing', v)} on={t('on')} off={t('off')} />
-            <Toggle label="Block Outline" value={s.highContrastOutline} onChange={(v) => set('highContrastOutline', v)} on="White" off="Black" />
-            <Slider label="Text Size" value={s.textScale} min={0.8} max={1.5} step={0.1} onChange={(v) => set('textScale', v)} format={(v) => v.toFixed(1) + 'x'} />
-          </div>
+          <>
+            <div className="settings-grid">
+              <Toggle label="Motion Effects" value={s.motionEffects} onChange={(v) => set('motionEffects', v)} on={t('on')} off={t('off')} />
+              <Toggle label="Camera Shake" value={s.cameraShake} onChange={(v) => set('cameraShake', v)} on={t('on')} off={t('off')} />
+              <Toggle label="View Bobbing" value={s.viewBobbing} onChange={(v) => set('viewBobbing', v)} on={t('on')} off={t('off')} />
+              <Toggle label="Reduced Flashing" value={s.reducedFlashing} onChange={(v) => set('reducedFlashing', v)} on={t('on')} off={t('off')} />
+              <Toggle label="Block Outline" value={s.highContrastOutline} onChange={(v) => set('highContrastOutline', v)} on="White" off="Black" />
+              <Toggle label="High-Contrast UI" value={s.highContrastUI} onChange={(v) => set('highContrastUI', v)} on={t('on')} off={t('off')} />
+              <Toggle label="Colorblind-Friendly UI" value={s.colorblindUI} onChange={(v) => set('colorblindUI', v)} on={t('on')} off={t('off')} />
+              <Toggle label="Sound Captions" value={s.soundCaptions} onChange={(v) => set('soundCaptions', v)} on={t('on')} off={t('off')} />
+              <Toggle label="Screen Narrator" value={s.narrator} onChange={(v) => set('narrator', v)} on={t('on')} off={t('off')} />
+              <Toggle label="Narrate Menu Focus" value={s.narrateMenus} onChange={(v) => set('narrateMenus', v)} on={t('on')} off={t('off')} />
+              <Slider label="Narrator Speed" value={s.narratorSpeed} min={0.5} max={2} step={0.1} onChange={(v) => set('narratorSpeed', v)} format={(v) => v.toFixed(1) + 'x'} />
+              <Slider label="Text Size" value={s.textScale} min={0.8} max={1.5} step={0.1} onChange={(v) => set('textScale', v)} format={(v) => v.toFixed(1) + 'x'} />
+            </div>
+            <div className="menu-text small settings-note">Narration uses voices supplied by your browser. Sound captions show brief descriptions for nearby game audio.</div>
+          </>
+        )}
+        {page === 'advanced' && (
+          <>
+            <div className="settings-grid">
+              <Slider label="Menu Background Blur" value={s.menuBlur} min={0} max={20} step={1} onChange={(v) => set('menuBlur', v)} format={(v) => v + ' px'} />
+              <Slider label="Third-Person Follow Smoothing" value={s.cameraSmoothing} min={0} max={100} step={5} onChange={(v) => set('cameraSmoothing', v)} format={wholePct} />
+              <Slider label="Third-Person Distance" value={s.thirdPersonDistance} min={1} max={8} step={0.5} onChange={(v) => set('thirdPersonDistance', v)} format={(v) => v.toFixed(1) + ' blocks'} />
+              <Slider label="Reach Distance" value={s.reachDistance} min={1} max={8} step={0.5} onChange={(v) => set('reachDistance', v)} format={(v) => v.toFixed(1) + ' blocks'} />
+              <Slider label="Item Pickup Range" value={s.pickupRange} min={0.3} max={3} step={0.1} onChange={(v) => set('pickupRange', v)} format={(v) => v.toFixed(1) + ' blocks'} />
+            </div>
+            <div className="menu-text small settings-note">Third-person follow smoothing eases camera movement and rotation; first-person aim stays immediate. Advanced interaction values apply immediately, though multiplayer servers may impose stricter limits.</div>
+          </>
         )}
       </div>
       <div className="menu-bottom">

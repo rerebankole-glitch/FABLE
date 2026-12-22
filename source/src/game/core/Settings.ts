@@ -18,8 +18,25 @@ export interface Settings {
   uiVolume: number;
   /** player action cues (swing / hurt / eat / level-up) */
   playerVolume: number;
+  friendlyCreatureVolume: number;
+  hostileCreatureVolume: number;
+  footstepVolume: number;
+  waterVolume: number;
+  caveVolume: number;
+  windVolume: number;
+  /** ambient music scheduling frequency: 0 = rare, 100 = frequent */
+  musicFrequency: number;
+  /** use Web Audio's positional panner for world sounds */
+  positionalAudio: boolean;
+  /** speech synthesis volume (the browser provides the actual voice/output device) */
+  speechVolume: number;
+  /** optional output device id when the browser exposes AudioContext.setSinkId */
+  audioDeviceId: string;
   sensitivity: number;
   invertMouse: boolean;
+  rawMouseInput: boolean;
+  mouseAcceleration: number;
+  wheelSensitivity: number;
   toggleSprint: boolean;
   uiScale: number;
   cameraShake: boolean;
@@ -65,6 +82,17 @@ export interface Settings {
   hideChecklist: boolean;
   /** show distinct outline colours for hostile / passive mobs when looked at */
   highContrastOutline: boolean;
+  highContrastUI: boolean;
+  colorblindUI: boolean;
+  narrator: boolean;
+  narratorSpeed: number;
+  narrateChat: boolean;
+  narrateMenus: boolean;
+  soundCaptions: boolean;
+  menuBlur: number;
+  showHud: boolean;
+  showStatusEffects: boolean;
+  showHitMarkers: boolean;
   sneakToggle: boolean;
   /** shader pack master switch (individual features below only apply while this is on) */
   shaders: boolean;
@@ -75,6 +103,8 @@ export interface Settings {
   shaderGodrays: boolean;
   shaderBloom: boolean;
   shaderVignette: boolean;
+  /** shader vignette strength, percentage (0..100) */
+  shaderVignetteStrength: number;
   /** overall brightness / gamma lift (0 = default, 1 = bright) */
   brightness: number;
   /** cloud height in blocks */
@@ -109,6 +139,12 @@ export interface Settings {
   sprintFov: boolean;
   /** first-person arm shown gripping held items */
   heldArm: boolean;
+  /** skin-sheet overlay toggles, applied to the live avatar and previews */
+  skinHat: boolean;
+  skinJacket: boolean;
+  skinSleeves: boolean;
+  skinPants: boolean;
+  capeEnabled: boolean;
   /** day cycle speed multiplier (1 = vanilla 20-minute day) */
   timeSpeed: number;
   /** crosshair opacity 0.2..1 */
@@ -190,6 +226,14 @@ export interface Settings {
   chatScale: number;
   chatWidth: number; // 30..90 (% of viewport width)
   chatTimestamps: boolean;
+  chatNames: boolean;
+  profanityFilter: boolean;
+  chatBackgroundOpacity: number;
+  chatDelaySeconds: number;
+  chatNotifications: boolean;
+  commandSuggestions: boolean;
+  mutedPlayers: string[];
+  blockedPlayers: string[];
   multiplayerEnabled: boolean;
   /** last multiplayer server address (mirrors the join screen's remembered address) */
   lastServer: string;
@@ -199,6 +243,27 @@ export interface Settings {
   touchButtonScale: number;
   touchHoldMs: number;
   touchSprint: boolean;
+  touchJumpButton: boolean;
+  touchSneakButton: boolean;
+  touchSprintButton: boolean;
+  touchMineButton: boolean;
+  touchJoystickScale: number;
+  touchJoystickOpacity: number;
+  touchButtonOpacity: number;
+  touchSplitControls: boolean;
+  touchCrosshair: boolean;
+  touchLeftHanded: boolean;
+  touchJoystickX: number;
+  touchJoystickBottom: number;
+  touchButtonsX: number;
+  touchButtonsBottom: number;
+  /** advanced camera / interaction controls */
+  cameraSmoothing: number;
+  thirdPersonDistance: number;
+  reachDistance: number;
+  pickupRange: number;
+  /** resource-pack state: one browser-local pack can be imported at a time */
+  resourcePackEnabled: boolean;
 }
 
 export type QualityPreset = 'performance' | 'low' | 'medium' | 'high' | 'ultra' | 'custom';
@@ -218,12 +283,16 @@ export const QUALITY_PRESETS: Record<Exclude<QualityPreset, 'custom'>, Partial<S
 export const DEFAULT_KEYS: Record<string, string> = {
   forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD', jump: 'Space', sprint: 'ControlLeft', sneak: 'ShiftLeft',
   inventory: 'KeyE', drop: 'KeyQ', chat: 'KeyT', fly: 'KeyF', debug: 'F3', perspective: 'F5', pause: 'Escape',
+  tabPlayers: 'Tab', screenshot: 'F2', advancements: 'KeyL', fullscreen: 'F11', swapHands: 'KeyG',
+  attack: 'Mouse0', pickBlock: 'Mouse1', use: 'Mouse2',
   slot1: 'Digit1', slot2: 'Digit2', slot3: 'Digit3', slot4: 'Digit4', slot5: 'Digit5', slot6: 'Digit6', slot7: 'Digit7', slot8: 'Digit8', slot9: 'Digit9',
 };
 
 export const KEY_LABELS: Record<string, string> = {
   forward: 'Walk Forward', back: 'Walk Backward', left: 'Strafe Left', right: 'Strafe Right', jump: 'Jump', sprint: 'Sprint', sneak: 'Sneak',
   inventory: 'Inventory', drop: 'Drop Item', chat: 'Chat / Commands', fly: 'Toggle Flight', debug: 'Debug Overlay', perspective: 'Perspective', pause: 'Pause',
+  tabPlayers: 'Player List', screenshot: 'Screenshot', advancements: 'Advancements', fullscreen: 'Toggle Fullscreen', swapHands: 'Swap Main / Off Hand',
+  attack: 'Attack / Mine', pickBlock: 'Pick Block', use: 'Use / Place',
   slot1: 'Hotbar 1', slot2: 'Hotbar 2', slot3: 'Hotbar 3', slot4: 'Hotbar 4', slot5: 'Hotbar 5', slot6: 'Hotbar 6', slot7: 'Hotbar 7', slot8: 'Hotbar 8', slot9: 'Hotbar 9',
 };
 
@@ -235,14 +304,19 @@ export const DEFAULT_SETTINGS: Settings = {
   // the quality presets below still scale all the way down to 4 for weaker hardware.
   renderDistance: 8, fov: 75, smoothLighting: true, particles: 2, viewBobbing: true, clouds: true, fog: true, chunkSpeed: 2,
   masterVolume: 0.8, musicVolume: 0.5, envVolume: 0.8, weatherVolume: 0.8, mobVolume: 0.9, blockVolume: 0.9, uiVolume: 0.8, playerVolume: 1,
-  sensitivity: 0.3, invertMouse: false, toggleSprint: false, uiScale: 1, cameraShake: true, motionEffects: true,
+  friendlyCreatureVolume: 1, hostileCreatureVolume: 1, footstepVolume: 1, waterVolume: 1, caveVolume: 1, windVolume: 1,
+  musicFrequency: 50, positionalAudio: true, speechVolume: 0.8, audioDeviceId: '',
+  sensitivity: 0.3, invertMouse: false, rawMouseInput: false, mouseAcceleration: 0, wheelSensitivity: 1, toggleSprint: false, uiScale: 1, cameraShake: true, motionEffects: true,
   crosshairSize: 1, crosshairColor: '#ffffff', language: 'en', keys: { ...DEFAULT_KEYS }, playerName: 'Player', flyKey: 'KeyF',
   autoJump: true, migratedAutoJump: true, migratedShaderDefault: true, migratedSensitivity: true, migratedPerf: false, migratedFps120: false, autoPerformance: true, maxFps: 120, renderScale: 1.5, showCoordinates: false, weather: true, entityDistance: 64, quality: 'medium', textScale: 1,
-  reducedFlashing: false, highContrastOutline: false, sneakToggle: false, hideChecklist: false,
-  shaders: false, shaderWaving: true, shaderWater: true, shaderGrade: true, shaderSunlight: true, shaderGodrays: true, shaderBloom: true, shaderVignette: true,
-  brightness: 0, cloudHeight: 150, showHand: true, mainHand: 'right', crosshairStyle: 'cross', hudOpacity: 1, hudScale: 1, heldItemTooltips: true, damageTint: true, shaderColorTemp: 0,
+  reducedFlashing: false, highContrastOutline: false, highContrastUI: false, colorblindUI: false,
+  narrator: false, narratorSpeed: 1, narrateChat: true, narrateMenus: false, soundCaptions: false, menuBlur: 0,
+  showHud: true, showStatusEffects: true, showHitMarkers: true, sneakToggle: false, hideChecklist: false,
+  shaders: false, shaderWaving: true, shaderWater: true, shaderGrade: true, shaderSunlight: true, shaderGodrays: true, shaderBloom: true, shaderVignette: true, shaderVignetteStrength: 12,
+  brightness: 0, cloudHeight: 150, showHand: true, mainHand: 'right', crosshairStyle: 'cross', hudOpacity: 1, hudScale: 1, heldItemTooltips: true, damageTint: true,
+  skinHat: true, skinJacket: true, skinSleeves: true, skinPants: true, capeEnabled: false, shaderColorTemp: 0,
   shaderSunshafts: false, shaderContactAO: true, shaderVolumetrics: true, shaderGrade2: false,
-  resourcePack: '', sprintFov: true, heldArm: true, timeSpeed: 1, crosshairOpacity: 1,
+  resourcePack: '', resourcePackEnabled: true, sprintFov: true, heldArm: true, timeSpeed: 1, crosshairOpacity: 1,
   skin: { skin: '#d8a878', hair: '#5a3a22', shirt: '#3f6f9f', pants: '#3b3b5a' }, skinUrl: '', skinSlim: false, skinPreset: 'steve', headwear: 'none',
   // Extended options. Defaults reproduce the previous behaviour exactly: sim radius 8 chunks maps to
   // the old 64-block Manhattan AI-tick radius, entity distance 50% matches the old 64-block draw
@@ -255,9 +329,14 @@ export const DEFAULT_SETTINGS: Settings = {
   waterTransparency: 100, ambientOcclusion: 100, antialias: 'off', textureResolution: 'high', dynamicLighting: true,
   bloomStrength: 100, motionBlur: 0, depthOfField: 0, volumetricDensity: 30, screenSpaceReflections: false,
   anisotropicFiltering: 4, biomeBlend: 2, mipmapLevels: 4, autosaveSeconds: 90, invertWheel: false,
-  chatEnabled: true, chatColors: true, chatOpacity: 100, chatScale: 1, chatWidth: 70, chatTimestamps: false,
+  chatEnabled: true, chatColors: true, chatOpacity: 100, chatScale: 1, chatWidth: 70, chatTimestamps: false, chatNames: true, profanityFilter: false,
+  chatBackgroundOpacity: 50, chatDelaySeconds: 10, chatNotifications: true, commandSuggestions: true, mutedPlayers: [], blockedPlayers: [],
   multiplayerEnabled: true, lastServer: '',
   touchEnabled: true, touchLookSensitivity: 1, touchMoveScale: 1, touchButtonScale: 1, touchHoldMs: 200, touchSprint: true,
+  touchJumpButton: true, touchSneakButton: true, touchSprintButton: false, touchMineButton: true,
+  touchJoystickScale: 1, touchJoystickOpacity: 0.55, touchButtonOpacity: 0.7, touchSplitControls: true, touchCrosshair: false, touchLeftHanded: false,
+  touchJoystickX: 28, touchJoystickBottom: 110, touchButtonsX: 24, touchButtonsBottom: 110,
+  cameraSmoothing: 0, thirdPersonDistance: 4.5, reachDistance: 4.5, pickupRange: 0.9,
 };
 
 // Settings key history: 'mwe-settings-v1' (previous builds) is migrated on first launch.
@@ -316,6 +395,20 @@ export function syncDerivedSettings(s: Settings): void {
 export function migrateStoredSettings(base: Settings, parsed: Partial<Settings>): Settings {
   let value: Settings = { ...base, ...parsed, keys: { ...base.keys, ...(parsed.keys || {}) } };
   value.renderDistance = clampNum(value.renderDistance | 0, 2, 32);
+  value.sensitivity = clampNum(value.sensitivity, 0, 2);
+  value.musicFrequency = clampNum(value.musicFrequency, 0, 100);
+  value.speechVolume = clampNum(value.speechVolume, 0, 1);
+  value.audioDeviceId = typeof value.audioDeviceId === 'string' ? value.audioDeviceId.slice(0, 256) : '';
+  value.friendlyCreatureVolume = clampNum(value.friendlyCreatureVolume, 0, 1);
+  value.hostileCreatureVolume = clampNum(value.hostileCreatureVolume, 0, 1);
+  value.footstepVolume = clampNum(value.footstepVolume, 0, 1);
+  value.waterVolume = clampNum(value.waterVolume, 0, 1);
+  value.caveVolume = clampNum(value.caveVolume, 0, 1);
+  value.windVolume = clampNum(value.windVolume, 0, 1);
+  value.mouseAcceleration = clampNum(value.mouseAcceleration, 0, 100);
+  value.wheelSensitivity = clampNum(value.wheelSensitivity, 0.25, 3);
+  value.narratorSpeed = clampNum(value.narratorSpeed, 0.5, 2);
+  value.menuBlur = clampNum(value.menuBlur, 0, 20);
   // Minecraft control scheme (Sneak = Shift, Sprint = Ctrl): players who never rebound keep
   // the old defaults (Sprint = Shift / Sneak = Ctrl) and are switched over automatically.
   if (value.keys.sprint === 'ShiftLeft' && value.keys.sneak === 'ControlLeft') {
@@ -364,6 +457,7 @@ export function migrateStoredSettings(base: Settings, parsed: Partial<Settings>)
   value.waterTransparency = clampNum(value.waterTransparency, 0, 100);
   value.ambientOcclusion = clampNum(value.ambientOcclusion, 0, 100);
   value.bloomStrength = clampNum(value.bloomStrength, 0, 100);
+  value.shaderVignetteStrength = clampNum(value.shaderVignetteStrength, 0, 100);
   value.motionBlur = clampNum(value.motionBlur, 0, 100);
   value.depthOfField = clampNum(value.depthOfField, 0, 100);
   value.volumetricDensity = clampNum(value.volumetricDensity, 0, 100);
@@ -372,8 +466,23 @@ export function migrateStoredSettings(base: Settings, parsed: Partial<Settings>)
   value.anisotropicFiltering = clampNum(value.anisotropicFiltering | 0, 1, 16);
   if (![0, 30, 60, 90, 180, 300].includes(value.autosaveSeconds)) value.autosaveSeconds = 90;
   value.chatOpacity = clampNum(value.chatOpacity, 10, 100);
+  value.chatBackgroundOpacity = clampNum(value.chatBackgroundOpacity, 0, 100);
+  value.chatDelaySeconds = clampNum(value.chatDelaySeconds, 1, 60);
   value.chatScale = clampNum(value.chatScale || 1, 0.6, 1.6);
   value.chatWidth = clampNum(value.chatWidth || 70, 30, 90);
+  value.mutedPlayers = Array.isArray(value.mutedPlayers) ? value.mutedPlayers.filter((n): n is string => typeof n === 'string').slice(0, 100) : [];
+  value.blockedPlayers = Array.isArray(value.blockedPlayers) ? value.blockedPlayers.filter((n): n is string => typeof n === 'string').slice(0, 100) : [];
+  value.touchJoystickScale = clampNum(value.touchJoystickScale, 0.7, 1.8);
+  value.touchJoystickOpacity = clampNum(value.touchJoystickOpacity, 0.2, 1);
+  value.touchButtonOpacity = clampNum(value.touchButtonOpacity, 0.2, 1);
+  value.touchJoystickX = clampNum(value.touchJoystickX, 8, 180);
+  value.touchJoystickBottom = clampNum(value.touchJoystickBottom, 20, 220);
+  value.touchButtonsX = clampNum(value.touchButtonsX, 8, 160);
+  value.touchButtonsBottom = clampNum(value.touchButtonsBottom, 20, 220);
+  value.cameraSmoothing = clampNum(value.cameraSmoothing, 0, 100);
+  value.thirdPersonDistance = clampNum(value.thirdPersonDistance, 1, 8);
+  value.reachDistance = clampNum(value.reachDistance, 1, 8);
+  value.pickupRange = clampNum(value.pickupRange, 0.3, 3);
   value.touchLookSensitivity = clampNum(value.touchLookSensitivity || 1, 0.5, 3);
   value.touchMoveScale = clampNum(value.touchMoveScale || 1, 0.5, 2);
   value.touchButtonScale = clampNum(value.touchButtonScale || 1, 0.8, 1.5);
@@ -430,6 +539,19 @@ class SettingsStore {
       if (same) return name;
     }
     return 'custom';
+  }
+  /** Update a related group of settings and notify live consumers once (used by preset/profile apply). */
+  setMany(patch: Partial<Settings>): void {
+    const value = { ...this.value, ...patch };
+    if (patch.smoothLighting !== undefined && patch.smoothLightingMode === undefined) value.smoothLightingMode = patch.smoothLighting ? 'maximum' : 'off';
+    if (patch.clouds !== undefined && patch.cloudsMode === undefined) value.cloudsMode = patch.clouds ? 'fancy' : 'off';
+    if (patch.sprintFov !== undefined && patch.fovEffects === undefined) value.fovEffects = patch.sprintFov ? 100 : 0;
+    if (patch.entityDistance !== undefined && patch.entityDistancePercent === undefined) value.entityDistancePercent = clampNum(Math.round(patch.entityDistance / Math.max(1, value.renderDistance * 16) * 100), 50, 500);
+    if (patch.uiScale !== undefined && patch.guiScaleMode === undefined) value.guiScaleMode = String(clampNum(Math.round(patch.uiScale), 1, 4)) as Settings['guiScaleMode'];
+    this.value = value;
+    syncDerivedSettings(this.value);
+    if (patch.quality === undefined && Object.keys(patch).some((key) => key in QUALITY_PRESETS.medium)) this.value.quality = this.detectPreset();
+    this.save();
   }
   set<K extends keyof Settings>(k: K, v: Settings[K]): void {
     const value = { ...this.value, [k]: v };
@@ -516,7 +638,7 @@ export function keyName(code: string): string {
 type Dict = Record<string, string>;
 const en: Dict = {
   options: 'Options...', quit: 'Quit Game', game_menu: 'Game Menu', play_selected: 'Play Selected World', more_options: 'More World Options...', disconnect: 'Disconnect', video: 'Video Settings...', music_sounds: 'Music & Sounds...', controls_btn: 'Controls...', language_btn: 'Language...', accessibility_btn: 'Accessibility Settings...', fov: 'FOV', difficulty_label: 'Difficulty', saving: 'Saving world', saved: 'Saved!',
-  play: 'Play', singleplayer: 'Singleplayer', multiplayer: 'Multiplayer', settings: 'Settings', language: 'Language', credits: 'Credits',
+  play: 'Play', singleplayer: 'Single Player', multiplayer: 'Multiplayer', settings: 'Settings', language: 'Language', credits: 'Credits',
   back: 'Back', done: 'Done', cancel: 'Cancel', create_world: 'Create New World', world_name: 'World Name', seed: 'Seed',
   game_mode: 'Game Mode', difficulty: 'Difficulty', world_type: 'World Type', structures: 'Generate Structures', bonus_items: 'Bonus Starting Items',
   keep_inventory: 'Keep Inventory', cheats: 'Allow Cheats', generate: 'Generate World', select_world: 'Select World', delete: 'Delete', rename: 'Rename',
@@ -622,9 +744,28 @@ const zh: Dict = {
   connect: '连接', server_address: '服务器地址', no_worlds: '还没有世界。创建一个开始游戏。', last_played: '上次游玩',
   new_world: '新的世界', random: '随机', direct_connect: '直接连接', reset: '重置',
 };
+const ko: Dict = {
+  options: '설정...', quit: '게임 종료', game_menu: '게임 메뉴', play_selected: '선택한 월드 플레이', more_options: '월드 추가 설정...', disconnect: '연결 끊기', video: '비디오 설정...', music_sounds: '음악 및 소리...', controls_btn: '조작...', language_btn: '언어...', accessibility_btn: '접근성 설정...', fov: '시야', difficulty_label: '난이도', saving: '월드 저장 중', saved: '저장됨!',
+  play: '플레이', singleplayer: '싱글플레이', multiplayer: '멀티플레이', settings: '설정', language: '언어', credits: '제작진',
+  back: '뒤로', done: '완료', cancel: '취소', create_world: '새 월드 만들기', world_name: '월드 이름', seed: '시드',
+  game_mode: '게임 모드', difficulty: '난이도', world_type: '월드 유형', structures: '구조물 생성', bonus_items: '보너스 상자',
+  keep_inventory: '인벤토리 유지', cheats: '치트 허용', generate: '월드 생성', select_world: '월드 선택', delete: '삭제', rename: '이름 변경',
+  resume: '게임으로 돌아가기', save: '월드 저장', exit_menu: '저장 후 나가기', you_died: '사망했습니다!', respawn: '리스폰', main_menu: '메인 메뉴', game_over: '게임 오버!', hardcore_hint: '하드코어: 사망하면 월드가 삭제됩니다!', delete_world: '월드 삭제',
+  survival: '서바이벌', creative: '크리에이티브', spectator: '관전자', hardcore: '하드코어', peaceful: '평화로움', easy: '쉬움', normal: '보통', hard: '어려움',
+  loading: '월드 불러오는 중...', on: '켜짐', off: '꺼짐', graphics: '그래픽', audio: '오디오', controls: '조작', accessibility: '접근성',
+  connect: '연결', server_address: '서버 주소', no_worlds: '월드가 없습니다. 새 월드를 만들어 시작하세요.', last_played: '최근 플레이',
+  new_world: '새 월드', random: '무작위', direct_connect: '직접 연결', reset: '초기화',
+};
 export const LANGUAGES: Record<string, { name: string; dict: Dict }> = {
-  en: { name: 'English', dict: en }, es: { name: 'Español', dict: es }, de: { name: 'Deutsch', dict: de }, fr: { name: 'Français', dict: fr },
-  it: { name: 'Italiano', dict: it }, pt: { name: 'Português (BR)', dict: pt }, ru: { name: 'Русский', dict: ru }, ja: { name: '日本語', dict: ja }, zh: { name: '简体中文', dict: zh },
+  en: { name: 'English', dict: en }, 'en-US': { name: 'English (US)', dict: en }, 'en-GB': { name: 'English (UK)', dict: en },
+  'en-CA': { name: 'English (Canada)', dict: en }, 'en-AU': { name: 'English (Australia)', dict: en },
+  es: { name: 'Español', dict: es }, 'es-MX': { name: 'Español (México)', dict: es }, de: { name: 'Deutsch', dict: de }, fr: { name: 'Français', dict: fr },
+  it: { name: 'Italiano', dict: it }, pt: { name: 'Português (Brasil)', dict: pt }, 'pt-PT': { name: 'Português (Portugal)', dict: pt },
+  ru: { name: 'Русский', dict: ru }, ja: { name: '日本語', dict: ja }, ko: { name: '한국어', dict: ko }, zh: { name: '简体中文', dict: zh },
+  nl: { name: 'Nederlands', dict: en }, pl: { name: 'Polski', dict: en }, uk: { name: 'Українська', dict: en }, tr: { name: 'Türkçe', dict: en },
+  sv: { name: 'Svenska', dict: en }, da: { name: 'Dansk', dict: en }, cs: { name: 'Čeština', dict: en }, ro: { name: 'Română', dict: en },
+  el: { name: 'Ελληνικά', dict: en }, hi: { name: 'हिन्दी', dict: en }, id: { name: 'Bahasa Indonesia', dict: en }, vi: { name: 'Tiếng Việt', dict: en },
+  'zh-TW': { name: '繁體中文', dict: en },
 };
 export function t(key: string): string {
   const lang = LANGUAGES[settings.value.language] || LANGUAGES.en;

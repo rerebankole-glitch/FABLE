@@ -87,6 +87,8 @@ export class Player {
   private autoJumpTimer = 0;
   /** set by the game from settings; makes the player hop up one-block ledges while walking */
   autoJump = false;
+  /** world rule: disable hunger-based and peaceful natural health regeneration */
+  naturalRegeneration = true;
   private lastJumpPress = -1;
   private jumpHeld = false;
   private tickAcc = 0;
@@ -307,8 +309,8 @@ export class Player {
     } else this.idleHungerTimer = 0;
     if (this.difficulty === 'peaceful') {
       this.regenTimer += T;
-      if (this.regenTimer > 0.5) { this.regenTimer = 0; this.hunger = Math.min(20, this.hunger + 1); if (this.health < this.maxHealth) this.health = Math.min(this.maxHealth, this.health + 1); }
-    } else if (this.hunger >= 18 && this.health < this.maxHealth) {
+      if (this.regenTimer > 0.5) { this.regenTimer = 0; this.hunger = Math.min(20, this.hunger + 1); if (this.naturalRegeneration && this.health < this.maxHealth) this.health = Math.min(this.maxHealth, this.health + 1); }
+    } else if (this.naturalRegeneration && this.hunger >= 18 && this.health < this.maxHealth) {
       this.regenTimer += T;
       const period = this.hunger >= 20 && this.saturation > 0 ? 0.5 : 4;
       if (this.regenTimer >= period) {
