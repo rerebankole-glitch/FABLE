@@ -17,13 +17,15 @@ export interface ItemDef {
   armor?: ArmorStats;
   food?: FoodStats;
   fuel?: number;
+  /** spawn eggs: the mob type this hatches when used */
+  spawnMob?: string;
   icon: { art: string; colors?: Record<string, string> } | { block: number };
   desc?: string;
 }
 
 export const ITEMS = new Map<string, ItemDef>();
 
-function add(def: ItemDef): void {
+export function add(def: ItemDef): void {
   ITEMS.set(def.id, def);
 }
 

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { B, BLOCKS } from '../blocks/Blocks';
 import { getAtlas } from '../blocks/TextureAtlas';
 import type { EntitySave, ItemStack } from '../core/types';
-import { itemDef, makeStack } from '../items/Items';
+import { add as addItem, itemDef, makeStack } from '../items/Items';
 import { itemModelMesh } from '../items/ItemModel';
 import { bladeMesh, BLADE_SINK } from '../items/BladeModel';
 import {
@@ -434,6 +434,29 @@ export const MOBS: Record<string, MobDef> = {
       return { head, legs: [], arms: [], wings, body, tail };
     } },
 };
+
+// ------------------------------------------------------------ spawn eggs
+// One creative spawn egg per mob type, coloured like the creature it hatches (base + spots,
+// like the reference spawn eggs). Registered here because the mob roster lives here; Items.ts
+// stays entity-free. Right-click use hatches the mob (see Game.use).
+const EGG_COLORS: Record<string, [string, string]> = {
+  bovin: ['#9a8a7a', '#6e5136'], woolly: ['#cfcfcf', '#8a8a8a'], snouter: ['#e89aa8', '#b8707e'],
+  clucker: ['#e8e4da', '#b0a284'], creeper: ['#35a83e', '#0d2b08'], zombie: ['#3a6e46', '#14261a'],
+  frostbite_zombie: ['#bfe0ea', '#6e9ab0'], skeleton: ['#c8c8c8', '#5f5f5f'], spider: ['#4a3a30', '#7a2a1a'],
+  enderman: ['#181818', '#6a3aa0'], slime: ['#7ed957', '#3d9142'], sulfur_cube: ['#d8c84a', '#8a7414'],
+  keeper: ['#2e6ea8', '#173d5e'], night_stalker: ['#2a2438', '#0f0c16'], void_archer: ['#5a2a6e', '#241032'],
+  cave_crawler: ['#6e5a44', '#2e2118'], shadow_flyer: ['#23233a', '#6a7ac8'], stone_guardian: ['#8a8a92', '#4a4a52'],
+  void_wyrm: ['#2a1a44', '#60ffe0'],
+};
+for (const type of Object.keys(MOBS)) {
+  const [base, spot] = EGG_COLORS[type] ?? ['#b8b8b8', '#5f5f5f'];
+  addItem({
+    id: `${type}_spawn_egg`, name: `${MOBS[type].name} Spawn Egg`, type: 'misc', maxStack: 64,
+    spawnMob: type,
+    icon: { art: 'spawn_egg', colors: { A: base, B: new THREE.Color(base).multiplyScalar(0.7).getStyle(), S: spot } },
+    desc: 'Right-click to hatch.',
+  });
+}
 
 // ------------------------------------------------------------ context
 export interface EntityContext {

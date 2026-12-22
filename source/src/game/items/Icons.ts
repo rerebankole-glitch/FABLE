@@ -1704,6 +1704,25 @@ const ART: Record<string, string[]> = {
     '................',
     '................',
   ],
+  // Spawn egg: the plain egg silhouette with a scatter of spot pixels (S) — colours per mob.
+  spawn_egg: [
+    '................',
+    '................',
+    '.......oo.......',
+    '......oAAo......',
+    '.....oAAAAo.....',
+    '....oAASAAAo....',
+    '...oCAAAAAAAo...',
+    '...oAAASAAAAo...',
+    '...oAAAAAAAAo...',
+    '...oAASSAAABo...',
+    '....oAAAAASBo...',
+    '....oBBBBSBBo...',
+    '.....oooooo.....',
+    '................',
+    '................',
+    '................',
+  ],
   egg: [
     '................',
     '................',
@@ -1871,6 +1890,7 @@ function drawArt(ctx: CanvasRenderingContext2D, art: string[], colors: Record<st
     N: colors.N || tone(colors.M || '#c0c0c0', 0.5), G: colors.G || tone(colors.M || '#c0c0c0', 1.8), w: colors.w || tone(colors.H || '#8a6a3a', 1.35),
     H: colors.H || '#8a6a3a', h: colors.h || '#5a4020',
     o: colors.o || tone(colors.M || main, 0.30), // vanilla sprite edges sit near half brightness, not near-black
+    S: colors.S || tone(main, 0.45), // spot colour (spawn eggs)
   };
   const off = Math.floor((16 - art.length) / 2);
   // An authored 'o' is the rim. Auto-expanding around it turned every 1px handle into a 3px

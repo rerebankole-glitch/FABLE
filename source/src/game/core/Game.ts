@@ -2044,6 +2044,20 @@ export class Game {
         return;
       }
     }
+    // ---- Spawn Egg: hatches the mob it depicts against the aimed face, or just ahead.
+    if (initial && hdef.spawnMob) {
+      const look = p.lookDir();
+      let hx = p.body.x + look[0] * 3.5, hy = p.body.y + look[1] * 3.5, hz = p.body.z + look[2] * 3.5;
+      if (this.target) { hx = this.target.x + this.target.nx + 0.5; hy = this.target.y + this.target.ny; hz = this.target.z + this.target.nz + 0.5; }
+      const there = this.world.getBlock(Math.floor(hx), Math.floor(hy), Math.floor(hz));
+      if (there === B.AIR || there === B.WATER) {
+        if (this.entities.spawnMob(hdef.spawnMob, hx, hy, hz)) {
+          audio.play(`mob.${MOBS[hdef.spawnMob].sound}`, { pos: [hx, hy + 1, hz], volume: 0.8 });
+          if (p.mode !== 'creative') { held.count--; if (held.count <= 0) p.inventory.setHeld(null); store.bump(); }
+          this.startSwing(); this.placeCooldown = 0.25; return;
+        }
+      }
+    }
     // ---- Ancient Blade: used on the top face of a block, it drives in and becomes a world object.
     if (initial && held.id === 'ancient_blade' && this.target && this.target.ny === 1) {
       if (this.driveBlade(this.target.x, this.target.y, this.target.z)) {

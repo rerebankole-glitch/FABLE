@@ -29,8 +29,8 @@ const HEART_BG = [
   '....X....',
   '.........',
 ];
-// Full heart: glossy candy-shell shading — white glint + pale key light on the upper-left lobe,
-// saturated body, deep shade down the right, and a warm bounce light off the bottom-left edge.
+// Full heart: vanilla two-tone shading — black outline, flat saturated red, a light-red step
+// and white glint on the upper-left lobe, darker red down the right and bottom edges.
 const HEART_FULL = [
   '.XX...XX.',
   'XhgX.XrsX',
@@ -378,14 +378,14 @@ export function installSprites(): void {
   const root = document.documentElement.style;
   const X = '#000000';
   // Hearts: outline, hollow rim, hollow body, highlight, body, shadow, glint.
-  const heartPal = { X, e: '#5a5a62', d: '#26262c', h: '#ff8f8f', r: '#e8281e', s: '#8f0d12', g: '#ffffff', j: '#ff7d5a', b: '#c9b890' };
+  const heartPal = { X, e: '#4a4a4a', d: '#232323', h: '#ff6a55', r: '#e01e1e', s: '#a01010', g: '#ffffff', j: '#c01414', b: '#3a3a3a' };
   // Hunger: a proper drumstick - meat (light/main/dark + glint) over a bone (light/main).
   // q/w/e/r/t are the "eaten away" tones (mirroring drumBgPal) used by the half sprite.
-  const drumPal = { X, l: '#f0b070', m: '#c8703a', d: '#8a4a22', G: '#ffe9c0', k: '#f8eed8', b: '#cbb994', q: '#4a3a2a', w: '#382b20', e: '#2a2018', r: '#6a5a48', t: '#a85a28' };
+  const drumPal = { X: '#1a0f05', l: '#dfa860', m: '#b57a38', d: '#7d4f1e', G: '#f7e3b0', k: '#f2ecdc', b: '#bdb49e', q: '#4a3826', w: '#38291a', e: '#2a1e12', r: '#6e6252', t: '#9a6224' };
   // Empty hunger pips keep the drumstick silhouette so the row lines up, painted dark.
-  const drumBgPal = { X, l: '#4a3a2a', m: '#382b20', d: '#2a2018', G: '#4a3a2a', k: '#6a5a48', b: '#524434', x: '#3a3028' };
-  const armorPal = { X, d: '#4d4d4d', s: '#c8c8c8', h: '#ffffff' };
-  const bubblePal = { X: '#1f3f6f', w: '#ffffff', b: '#4f8ff0' };
+  const drumBgPal = { X: '#1a0f05', l: '#4a3826', m: '#38291a', d: '#2a1e12', G: '#4a3826', k: '#6e6252', b: '#57493a', x: '#3a3028' };
+  const armorPal = { X, d: '#3f3f3f', s: '#c6c6c6', h: '#ffffff' };
+  const bubblePal = { X: '#3a6ea8', w: '#ffffff', b: '#a8d8f8' };
   const set = (k: string, v: string) => root.setProperty(k, v);
   // HUD icons are displayed at 18 CSS px; render them at (at least) the panel's device pixel
   // ratio so a 1080p screen shows exact pixels instead of a resampled blur.
@@ -394,7 +394,7 @@ export function installSprites(): void {
   set('--spr-heart-bg', bitmap(HEART_BG, heartPal, hud));
   set('--spr-heart-full', bitmap(HEART_FULL, heartPal, hud));
   set('--spr-heart-half', bitmap(HEART_HALF, heartPal, hud));
-  const hcPal = { X, e: '#5a5a62', d: '#33333a', Q: '#5a0f14', R: '#9e1420', B: '#170406', O: '#ff7a2a' };
+  const hcPal = { X, e: '#4a4a4a', d: '#262626', Q: '#571016', R: '#a3161e', B: '#12040a', O: '#ff8a3c' };
   set('--spr-heart-hc-bg', bitmap(HEART_BG_HC, hcPal, hud));
   set('--spr-heart-hc-full', bitmap(HEART_FULL_HC, hcPal, hud));
   set('--spr-heart-hc-half', bitmap(HEART_HALF_HC, hcPal, hud));

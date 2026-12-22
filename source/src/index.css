@@ -290,9 +290,11 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
    the world. Minecraft's hotbar is visually quiet - a dark neutral panel that separates the slots
    without competing with the terrain. */
 .hotbar { display: flex; gap: 0; padding: 0; pointer-events: auto; position: relative; }
-.hotbar .slot { width: 40px; height: 40px; }
+/* Vanilla hotbar cells: recessed dark wells with the pressed-in bevel (dark inner top-left edge,
+   light inner bottom-right edge) and a 1px keyline — the look of the hotbar texture's slot wells. */
+.hotbar .slot { width: 40px; height: 40px; box-sizing: border-box; background: rgba(18, 18, 18, 0.55); border: var(--px) solid rgba(0, 0, 0, 0.65); box-shadow: inset calc(var(--px) * 2) calc(var(--px) * 2) 0 rgba(0, 0, 0, 0.45), inset calc(var(--px) * -2) calc(var(--px) * -2) 0 rgba(255, 255, 255, 0.32); }
 .hotbar .slot-selected { outline: none; }
-.hotbar .slot-selected::before { content: ""; position: absolute; inset: -4px; border: calc(var(--px) * 2) solid #fff; box-shadow: inset 0 0 0 var(--px) rgba(0,0,0,0.55), 0 0 0 var(--px) rgba(0,0,0,0.6); z-index: 2; pointer-events: none; }
+.hotbar .slot-selected::before { content: ""; position: absolute; inset: calc(var(--px) * -2); border: calc(var(--px) * 2) solid #fff; box-shadow: 0 0 0 var(--px) rgba(0,0,0,0.6); z-index: 2; pointer-events: none; }
 .status-bars { display: flex; justify-content: space-between; width: 100%; padding: 0; margin-bottom: 4px; }
 .status-left, .status-right { display: flex; flex-direction: column; gap: 0; }
 .status-right { align-items: flex-end; }
@@ -335,14 +337,14 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
 .armor-icon.empty::after { display: none; }
 .bubble { background-image: var(--spr-bubble); }
 .bubble.pop { background-image: var(--spr-bubble-pop); }
-.xp-bar { position: relative; width: 100%; height: 10px; background: #101410; border: var(--px) solid #000; box-shadow: inset 0 0 0 var(--px) #3a4a30, inset 0 calc(var(--px) * 2) 0 rgba(0, 0, 0, 0.65); margin: 2px 0 4px; overflow: hidden; }
-.xp-track { position: absolute; inset: 0; background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.05) 0 var(--px), transparent var(--px) calc(var(--px) * 5)); pointer-events: none; }
-.xp-fill { position: relative; height: 100%; background: linear-gradient(#c6ff70 0 14%, #8df226 14% 60%, #5ec70d 60% 86%, #47a30a 86% 100%); box-shadow: inset 0 calc(var(--px) * -1) 0 rgba(0, 0, 0, 0.3); }
-.xp-fill::after { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.16) 0 var(--px), transparent var(--px) calc(var(--px) * 4)); }
+.xp-bar { position: relative; width: 100%; height: 10px; background: #0d1206; border: var(--px) solid #000; box-shadow: inset 0 0 0 var(--px) #26331a, inset 0 calc(var(--px) * 2) 0 rgba(0, 0, 0, 0.5); margin: 2px 0 4px; overflow: hidden; }
+.xp-track { position: absolute; inset: 0; pointer-events: none; }
+.xp-fill { position: relative; height: 100%; background: linear-gradient(#baff70 0 12%, #8df226 12% 34%, #64d60e 34% 68%, #4cae08 68% 100%); }
+.xp-fill::after { display: none; }
 .xp-bar.xp-flash { animation: xpflash 0.5s steps(5) both; }
 .xp-bar.xp-flash .xp-fill { background: linear-gradient(#ffffff 0 14%, #eaffb0 14% 60%, #b6f26a 60% 86%, #8ed643 86% 100%); }
 @keyframes xpflash { 0% { filter: brightness(2.6); } 100% { filter: none; } }
-.xp-level { position: absolute; left: 50%; top: -15px; transform: translateX(-50%); color: #8df226; font-size: 16px; text-shadow: var(--px) 0 0 #000, calc(var(--px) * -1) 0 0 #000, 0 var(--px) 0 #000, 0 calc(var(--px) * -1) 0 #000, calc(var(--px) * 2) calc(var(--px) * 2) 0 rgba(0, 0, 0, 0.55); }
+.xp-level { position: absolute; left: 50%; top: -15px; transform: translateX(-50%); color: #7dff26; font-size: 16px; text-shadow: var(--px) var(--px) 0 #254a00; }
 .xp-level.xp-level-pop { animation: levelpop 0.5s steps(6) both; }
 @keyframes levelpop { 0% { transform: translateX(-50%) scale(2.1); color: #ffffff; } 55% { transform: translateX(-50%) scale(1.25); } 100% { transform: translateX(-50%) scale(1); } }
 .action-text, .held-name { color: #fff; font-size: 16px; margin-bottom: 8px; animation: fadein 0.2s; text-align: center; }
@@ -352,6 +354,12 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
 .crosshair {
   position: absolute; left: 50%; top: 50%; width: calc(18px * var(--ch-size, 1)); height: calc(18px * var(--ch-size, 1)); transform: translate(-50%, -50%);
   mix-blend-mode: difference; pointer-events: none;
+  /* Vanilla crosshair: four short arms with a gap at the centre (not a full-length cross). */
+  background:
+    linear-gradient(var(--ch-color, #fff), var(--ch-color, #fff)) top center / 2px 36% no-repeat,
+    linear-gradient(var(--ch-color, #fff), var(--ch-color, #fff)) bottom center / 2px 36% no-repeat,
+    linear-gradient(var(--ch-color, #fff), var(--ch-color, #fff)) center left / 36% 2px no-repeat,
+    linear-gradient(var(--ch-color, #fff), var(--ch-color, #fff)) center right / 36% 2px no-repeat;
 }
 .crosshair-punch { animation: chpunch 0.14s steps(3) both; }
 @keyframes chpunch {
@@ -359,13 +367,12 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
   40% { transform: translate(-50%, -50%) scale(0.72); }
   100% { transform: translate(-50%, -50%) scale(1); }
 }
-.crosshair::before, .crosshair::after { content: ""; position: absolute; background: var(--ch-color, #fff); }
-.crosshair::before { left: 50%; top: 0; width: 2px; height: 100%; transform: translateX(-50%); }
-.crosshair::after { top: 50%; left: 0; height: 2px; width: 100%; transform: translateY(-50%); }
-.crosshair-dot::before { left: 50%; top: 50%; width: 4px; height: 4px; transform: translate(-50%, -50%); }
+.crosshair::before, .crosshair::after { display: none; }
+.crosshair-dot::before { display: block; content: ""; position: absolute; background: var(--ch-color, #fff); left: 50%; top: 50%; width: 4px; height: 4px; transform: translate(-50%, -50%); }
 .crosshair-dot::after { display: none; }
-.crosshair-circle::before { inset: 0; width: auto; height: auto; left: 0; transform: none; background: transparent; border: 2px solid var(--ch-color, #fff); border-radius: 50%; box-sizing: border-box; }
-.crosshair-circle::after { left: 50%; top: 50%; width: 2px; height: 2px; transform: translate(-50%, -50%); }
+.crosshair-circle::before { display: block; content: ""; position: absolute; inset: 0; width: auto; height: auto; left: 0; transform: none; background: transparent; border: 2px solid var(--ch-color, #fff); border-radius: 50%; box-sizing: border-box; }
+.crosshair-circle::after { display: block; content: ""; position: absolute; background: var(--ch-color, #fff); left: 50%; top: 50%; width: 2px; height: 2px; transform: translate(-50%, -50%); }
+.crosshair-dot, .crosshair-circle { background: none; }
 
 .overlay-water, .overlay-fire, .overlay-hurt, .overlay-flash, .overlay-portal, .overlay-sleep { position: absolute; inset: 0; pointer-events: none; }
 .overlay-water { background: rgba(20, 70, 140, 0.35); }
