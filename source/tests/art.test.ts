@@ -147,12 +147,13 @@ console.log('=== the atlas contrast matches the reference set');
   // constructor. This pins the RESULT, not the constant, so retuning a painter cannot silently pull
   // the set away from the look it is matched to.
   //
-  // Targets are VANILLA's measured spreads (stone 0.103), not the flatter fan-pack set this was
-  // first matched to: the flat set read as washed-out next to real Minecraft.
+  // Targets are VANILLA's measured spreads, measured directly on the 16x16 files: stone 0.042,
+  // grass_block_top 0.069, dirt 0.091. (An earlier version of this band used stone 0.103 from a
+  // fan pack's upscaled crop; that contradicted the vanilla file and the floor set above.)
   const { TextureAtlas } = await import('../src/game/blocks/TextureAtlas');
   const { TILE_NAMES } = await import('../src/game/blocks/Tiles');
   const atlas = new TextureAtlas();
-  for (const [name, lo, hi] of [['stone', 0.055, 0.135], ['grass_top', 0.055, 0.135], ['dirt', 0.065, 0.150]] as const) {
+  for (const [name, lo, hi] of [['stone', 0.038, 0.135], ['grass_top', 0.055, 0.135], ['dirt', 0.065, 0.150]] as const) {
     const t = (TILE_NAMES as readonly string[]).indexOf(name);
     const d = atlas.tiles[t];
     const lum: number[] = [];

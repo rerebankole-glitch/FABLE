@@ -39,6 +39,9 @@ export interface PainterCtx {
 /** multi-octave tileable value noise: gives the soft blotchy structure real block art has,
  *  instead of the per-pixel static that reads as dirt/corruption */
 function fbm(x: number, y: number, period: number, seed: number, octaves = 3): number {
+  // Texel-snap the sample point: every noise field is sampled once per vanilla texel (K px), so
+  // surfaces keep Minecraft's crisp mosaic instead of soft 64px blobs.
+  x = (Math.floor(x / K) + 0.5) * K; y = (Math.floor(y / K) + 0.5) * K;
   let v = 0, amp = 0.5, per = period, tot = 0;
   for (let o = 0; o < octaves; o++) {
     v += valueNoise((x / N) * per, (y / N) * per, per, seed + o * 131) * amp;
@@ -96,19 +99,21 @@ function mottle(c: PainterCtx, ramp: RGB[], opts: {
   const a = alpha ?? (tinted ? TINT : 255);
   for (let y = 0; y < N; y++) {
     for (let x = 0; x < N; x++) {
-      // low-frequency lumps give the material a sense of body
-      const lo = valueNoise(x / sc, y / sc, Math.max(1, Math.round(N / sc)), seed);
+      const tx = Math.floor(x / K), ty = Math.floor(y / K);
+      const sx = tx * K + K / 2, sy = ty * K + K / 2;
+      // low-frequency lumps give the material a sense of body (sampled per texel)
+      const lo = valueNoise(sx / sc, sy / sc, Math.max(1, Math.round(N / sc)), seed);
       // high-frequency grain breaks up banding without becoming per-pixel static
-      const hi = cellNoise(x / gsc, y / gsc, N, seed + 7);
+      const hi = cellNoise(sx / gsc, sy / gsc, N, seed + 7);
       let t = 0.30 + lo * 0.62 + (hi - 0.5) * grain;
-      if (c.rnd(x, y, 3) < grainP) t += (c.rnd(x, y, 4) - 0.5) * grain * 1.7;
+      if (c.rnd(tx, ty, 3) < grainP) t += (c.rnd(tx, ty, 4) - 0.5) * grain * 1.7;
       // top-left light
-      t += (1 - (x + y) / (2 * (N - 1))) * 0.10;
+      t += (1 - (sx + sy) / (2 * (N - 1))) * 0.10;
       if (lumps > 0) {
         for (let i = 0; i < lumps; i++) {
           const cx = c.rnd(i, 0, 11) * N, cy = c.rnd(0, i, 12) * N;
-          const dx = Math.min(Math.abs(x - cx), N - Math.abs(x - cx));
-          const dy = Math.min(Math.abs(y - cy), N - Math.abs(y - cy));
+          const dx = Math.min(Math.abs(sx - cx), N - Math.abs(sx - cx));
+          const dy = Math.min(Math.abs(sy - cy), N - Math.abs(sy - cy));
           const d = Math.hypot(dx, dy);
           if (d < rad) t += (1 - d / rad) * 0.18;
         }
@@ -131,7 +136,7 @@ function grained(c: PainterCtx, ramp: RGB[], opts: { seed?: number; cell?: numbe
       // crushed rather than sprayed
       if ((cy > 0 && c.rnd(cx, cy - 1, seed) < h) || y === Math.floor(y / cell) * cell) t += 0.14 * contrast;
       if ((cy < N / cell - 1 && c.rnd(cx, cy + 1, seed) < h) || y === Math.floor(y / cell) * cell + cell - 1) t -= 0.12 * contrast;
-      t += (c.rnd(x, y, seed + 3) - 0.5) * 0.10;
+      t += (c.rnd(Math.floor(x / K), Math.floor(y / K), seed + 3) - 0.5) * 0.10;
       c.set(x, y, toneAt(ramp, t));
     }
   }
@@ -221,14 +226,15 @@ function rockField(c: PainterCtx, ramp: RGB[], opts: { seed?: number; spread?: n
   const perB = Math.max(1, Math.round(N / (6 * K)));
   const perL = Math.max(1, Math.round(N / (4 * K)));
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const txp = Math.floor(x / K), typ = Math.floor(y / K);
     let t = 0.56
       + (fbm(x, y, 2, seed + 40, 3) - 0.5) * 0.55 * spread
       + (fbm(x, y, 6, seed + 50, 2) - 0.5) * 0.5 * spread;
-    const b = valueNoise(x / (6 * K), y / (6 * K), perB, seed + 60);
+    const b = valueNoise(txp / 6, typ / 6, perB, seed + 60);
     if (b > 0.70) t -= (b - 0.70) * 0.65 * spread;
-    const l = valueNoise(x / (4 * K) + 9, y / (4 * K), perL, seed + 70);
+    const l = valueNoise(txp / 4 + 9, typ / 4, perL, seed + 70);
     if (l > 0.74) t += (l - 0.74) * 0.45 * spread;
-    t += (c.rnd(x, y, seed + 5) - 0.5) * 0.10;
+    t += (c.rnd(txp, typ, seed + 5) - 0.5) * 0.10;
     c.set(x, y, toneAt(ramp, t));
   }
 }
@@ -239,21 +245,22 @@ function rockField(c: PainterCtx, ramp: RGB[], opts: { seed?: number; spread?: n
  */
 function gravelPaint(c: PainterCtx, opts: { seed?: number } = {}): void {
   const { seed = 38 } = opts;
-  const palette: RGB[] = [base(0x6f6a66), base(0x8a8580), base(0x9a8d78), base(0x7d6c5c), base(0xa79e93), base(0x5d5a57)];
+  const palette: RGB[] = [base(0x6e6a66), base(0x7d7a76), base(0x8a8580), base(0x9a9590), base(0xb0aca6), base(0x5d5a57)];
   const cell = 2.3 * K;
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const gx = Math.floor(x / cell), gy = Math.floor(y / cell);
+    const qx = Math.floor(x / K) * K + K / 2, qy = Math.floor(y / K) * K + K / 2;
     let best = 1e9, bid = 0;
     for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
       const cxr = gx + i, cyr = gy + j;
       const pxp = (cxr + 0.5 + (hash01(cxr, cyr, seed + 1) - 0.5) * 0.8) * cell;
       const pyp = (cyr + 0.5 + (hash01(cxr, cyr, seed + 2) - 0.5) * 0.8) * cell;
-      const d = (x - pxp) * (x - pxp) + (y - pyp) * (y - pyp);
+      const d = (qx - pxp) * (qx - pxp) + (qy - pyp) * (qy - pyp);
       if (d < best) { best = d; bid = hash01(cxr, cyr, seed + 3); }
     }
     const pi = Math.min(palette.length - 1, Math.floor(bid * palette.length));
     const dnorm = Math.min(1, Math.sqrt(best) / cell);
-    const dome = 1.06 - dnorm * 0.16 + (c.rnd(x, y, seed + 7) - 0.5) * 0.07;
+    const dome = 1.06 - dnorm * 0.16 + (c.rnd(Math.floor(x / K), Math.floor(y / K), seed + 7) - 0.5) * 0.07;
     c.set(x, y, shade(palette[pi]!, dome));
   }
 }
@@ -264,13 +271,15 @@ function gravelPaint(c: PainterCtx, opts: { seed?: number } = {}): void {
  */
 function bedrockPaint(c: PainterCtx, opts: { seed?: number } = {}): void {
   const { seed = 17 } = opts;
-  const per = Math.max(1, Math.ceil(N / (2.6 * K)));
+  // Vanilla bedrock (measured): 5 flat greys -- #202020 7%, #303030 34%, #585858 23%, #606060 16%,
+  // #989898 19% -- in 2-4 texel posterized masses, sampled per texel like every other surface.
+  const tones: RGB[] = [base(0x212121), base(0x303030), base(0x595959), base(0x616161), base(0x9a9a9a)];
+  const thr = [0.07, 0.34, 0.56, 0.74];
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    let n = valueNoise(x / (2.6 * K), y / (2.6 * K), per, seed + 21) * 0.72
-      + valueNoise(x / (1.1 * K), y / (1.1 * K), N, seed + 22) * 0.28;
-    n = Math.round(n * 4) / 4; // posterize: flat masses, hard borders
-    const t = n < 0.28 ? 0.02 : n < 0.5 ? 0.28 : n < 0.72 ? 0.62 : 0.97;
-    c.set(x, y, toneAt(RAMPS.bedrock, t));
+    const txp = Math.floor(x / K), typ = Math.floor(y / K);
+    const n = cellNoise(txp / 1.25, typ / 1.25, 9, seed + 21) * 0.72 + valueNoise(txp / 2.6, typ / 2.6, 6, seed + 22) * 0.28 + (hash01(txp, typ, seed + 23) - 0.5) * 0.16;
+    const idx = n < thr[0] ? 0 : n < thr[1] ? 1 : n < thr[2] ? 2 : n < thr[3] ? 3 : 4;
+    c.set(x, y, tones[idx]!);
   }
 }
 /**
@@ -282,32 +291,33 @@ function bedrockPaint(c: PainterCtx, opts: { seed?: number } = {}): void {
  */
 function cobblePaint(c: PainterCtx, opts: { seed?: number; mossy?: boolean } = {}): void {
   const { seed = 21, mossy = false } = opts;
-  const grid = 5;
+  const grid = 4;
   const cell = N / grid;
   const perW = Math.max(1, Math.round(N / (5 * K)));
   const perG = Math.max(1, Math.round(N / (1.6 * K)));
   const perM = Math.max(1, Math.round(N / (3 * K)));
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const wx = x + (valueNoise(x / (5 * K), y / (5 * K), perW, seed + 31) - 0.5) * 2.0 * K;
-    const wy = y + (valueNoise(x / (5 * K) + 7, y / (5 * K), perW, seed + 32) - 0.5) * 2.0 * K;
+    const txpw = Math.floor(x / K), typw = Math.floor(y / K);
+    const wx = x + (valueNoise(txpw / 5, typw / 5, perW, seed + 31) - 0.5) * 0.8 * K;
+    const wy = y + (valueNoise(txpw / 5 + 7, typw / 5, perW, seed + 32) - 0.5) * 0.8 * K;
     const gx = Math.floor(wx / cell), gy = Math.floor(wy / cell);
     const id = (((gx % grid) + grid) % grid) + (((gy % grid) + grid) % grid) * grid;
     const u = (wx - gx * cell) / cell - 0.5 + (c.rnd(id, 0, seed) - 0.5) * 0.22;
     const v = (wy - gy * cell) / cell - 0.5 + (c.rnd(0, id, seed) - 0.5) * 0.22;
     const ex = 2.1 + c.rnd(id, 1, seed) * 1.1;
-    const sc = 0.86 + c.rnd(id, 3, seed) * 0.26; // per-stone size variance widens/narrows the mortar
+    const sc = 0.82 + c.rnd(id, 3, seed) * 0.38; // per-stone size variance widens/narrows the mortar
     const q = Math.pow(Math.abs(u) * 2 / sc, ex) + Math.pow(Math.abs(v) * 2 / sc, ex);
-    const grainN = valueNoise(x / (1.6 * K), y / (1.6 * K), perG, seed + 40);
+    const grainN = valueNoise(txpw / 1.6, typw / 1.6, perG, seed + 40);
     if (q < 1) {
-      const stoneTone = 0.40 + c.rnd(id, 2, seed) * 0.30;
-      const t = stoneTone + (1 - q) * 0.16 + (grainN - 0.5) * 0.14 + (u < 0 && v < 0 ? 0.03 : 0);
+      const stoneTone = 0.34 + c.rnd(id, 2, seed) * 0.52;
+      const t = stoneTone + (1 - q) * 0.12 + (grainN - 0.5) * 0.16 + (u < 0 && v < 0 ? 0.03 : 0);
       c.set(x, y, toneAt(RAMPS.cobble, t));
     } else {
-      if (mossy && q < 1.7 && valueNoise(x / (3 * K), y / (3 * K), perM, seed + 44) > 0.42 && c.rnd(x, y, 5) > 0.32) {
+      if (mossy && q < 1.7 && valueNoise(txpw / 3, typw / 3, perM, seed + 44) > 0.30 && c.rnd(txpw, typw, 5) > 0.18) {
         c.set(x, y, toneAt(RAMPS.mossy, 0.34 + c.rnd(x, y, 6) * 0.5));
         continue;
       }
-      c.set(x, y, toneAt(RAMPS.cobble, 0.10 + grainN * 0.12));
+      c.set(x, y, toneAt(RAMPS.cobble, (q < 1.3 ? 0.16 : 0.07) + grainN * 0.08));
     }
   }
   if (!mossy) {
@@ -406,24 +416,26 @@ function planky(c: PainterCtx, ramp: RGB[], opts: { seed?: number; rows?: number
     const r = Math.floor(y / rowH), ly = y % rowH;
     for (let x = 0; x < N; x++) {
       let t = plankTone[r];
-      // long grain: stretched noise along the plank direction
-      const grain = cellNoise(x / (0.62 * K), y / (5.5 * K), N, plankSeed[r]);
-      t += (grain - 0.5) * 0.30;
+      const txp = Math.floor(x / K), typ = Math.floor(y / K);
+      // long grain: stretched noise along the plank direction, sampled per texel
+      const grain = cellNoise(txp / 0.62, typ / 5.5, N, plankSeed[r]);
+      t += (grain - 0.5) * 0.26;
       // The fine term was 0.07, which is less than one ramp step at 32px and so contributed nothing
       // to the neighbour delta -- planks measured 11.7 against a reference 13.2 while the *coarse*
       // grain was already the right shape. Only the pixel-scale term is lifted; the stretched grain
       // term above is deliberately left alone because wood grain should stay smooth ALONG the plank
       // and only break up ACROSS it.
-      t += (c.rnd(x, y, plankSeed[r]) - 0.5) * 0.10;
-      // thin dark seam at the bottom of each plank, bright lip just above it
-      if (ly >= rowH - 1) t -= 0.52;
-      else if (ly === rowH - 2) t += 0.10;
+      t += (c.rnd(txp, typ, plankSeed[r]) - 0.5) * 0.10;
+      // seam = bottom texel row of the plank, bright lip = texel above it (vanilla rows are
+      // 4 texels: lit top, two grain rows, dark seam)
+      if (ly >= rowH - K) t -= 0.44;
+      else if (ly >= rowH - 2 * K) t += 0.10;
       // top edge of the plank catches light
-      if (ly === 0) t += 0.13;
-      // vertical butt joint, one per plank, staggered
-      const dx = Math.abs(x - seam[r]) % N;
-      if (dx === 0 || dx === 1) t -= 0.40;
-      else if (dx === 2) t += 0.07;
+      if (ly < K) t += 0.13;
+      // vertical butt joint, one texel wide, staggered per plank
+      const dx = Math.abs(txp * K - seam[r]) % N;
+      if (dx < K) t -= 0.40;
+      else if (dx < 2 * K) t += 0.07;
       c.set(x, y, toneAt(ramp, t), a);
     }
   }
@@ -456,15 +468,16 @@ function barky(c: PainterCtx, ramp: RGB[], opts: { seed?: number; tinted?: boole
   const perW = Math.max(1, Math.round(N / (2 * K)));
   for (let y = 0; y < N; y++) {
     for (let x = 0; x < N; x++) {
-      const u = x / K + (valueNoise(x / (2 * K), y / (5 * K), perW, seed + 3) - 0.5) * 1.1;
+      const txp = Math.floor(x / K), typ = Math.floor(y / K);
+      const u = txp + (valueNoise(txp / 2, typ / 5, perW, seed + 3) - 0.5) * 1.1;
       const band = Math.floor(u / 2.5);
       let t = 0.29 + hash01(band, 0, seed + 5) * 0.40;
       const frac = u / 2.5 - band;
       if (frac < 0.16) t -= 0.34 * (1 - frac / 0.16) + 0.06;
       else if (frac < 0.30) t += 0.07;
-      if (frac < 0.22 && hash01(band, Math.floor(y / (3 * K)), seed + 9) > 0.72) t -= 0.22;
-      t += (valueNoise(x / (1.2 * K), y / (3 * K), N, seed + 11) - 0.5) * 0.18;
-      t += (c.rnd(x, y, seed + 8) - 0.5) * 0.08;
+      if (frac < 0.22 && hash01(band, Math.floor(typ / 3), seed + 9) > 0.72) t -= 0.22;
+      t += (valueNoise(txp / 1.2, typ / 3, N, seed + 11) - 0.5) * 0.18;
+      t += (c.rnd(txp, typ, seed + 8) - 0.5) * 0.08;
       c.set(x, y, toneAt(ramp, t), a);
     }
   }
@@ -485,22 +498,24 @@ function barky(c: PainterCtx, ramp: RGB[], opts: { seed?: number; tinted?: boole
 }
 
 /** log end: concentric rings, off-centre, with a dark heartwood core */
-function rings(c: PainterCtx, ramp: RGB[], opts: { seed?: number; amp?: number } = {}): void {
+function rings(c: PainterCtx, ramp: RGB[], opts: { seed?: number; amp?: number; edge?: number; lo?: number } = {}): void {
   const { seed = 6 } = opts;
   const cx = (7 + c.rnd(1, 1, seed) * 2) * K, cy = (7 + c.rnd(2, 2, seed) * 2) * K;
   for (let y = 0; y < N; y++) {
     for (let x = 0; x < N; x++) {
-      const dx = x - cx, dy = (y - cy) * 0.92;
-      const d0 = Math.hypot(dx, dy);
+      const txp = Math.floor(x / K), typ = Math.floor(y / K);
+      const dx = txp * K + K / 2 - cx, dy = typ * K + K / 2 - cy;
+      // Vanilla log rings are SQUARE (Chebyshev distance), not circular: blend 75% square.
+      const d0 = Math.max(Math.abs(dx), Math.abs(dy)) * 0.75 + Math.hypot(dx, dy) * 0.25;
       // wobble the radius with a smooth field so the rings wander like growth rings instead of
-      // printing a perfect bullseye
-      const d = d0 + (valueNoise(x / (3 * K), y / (3 * K), Math.max(1, Math.round(N / (3 * K))), seed + 7) - 0.5) * 3.4 * K;
-      const ring = Math.sin(d * (1.85 / K) * (N / 16) * 1 + c.rnd(Math.floor(Math.max(0, d0)), 0, seed) * 0.4) * 0.5 + 0.5;
-      let t = 0.36 + ring * (opts.amp ?? 0.42);
+      // printing a perfect bullseye (sampled per texel)
+      const d = d0 + (valueNoise(txp / 3, typ / 3, Math.max(1, Math.round(N / (3 * K))), seed + 7) - 0.5) * 1.1 * K;
+      const band = Math.floor(Math.max(0, d) / (1.05 * K));
+      let t = (opts.lo ?? 0.36) + (band % 2 === 0 ? 1 : 0.25) * (opts.amp ?? 0.42);
       if (d < 1.1 * K) t -= 0.10;                       // heartwood
-      t += (c.rnd(x, y, seed + 2) - 0.5) * 0.08;
+      t += (c.rnd(txp, typ, seed + 2) - 0.5) * 0.08;
       // bark ring around the outside
-      if (Math.max(Math.abs(dx), Math.abs(dy)) > 6.6 * K) t -= 0.30;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) > 6.6 * K) t -= opts.edge ?? 0.30;
       c.set(x, y, toneAt(ramp, t));
     }
   }
@@ -510,8 +525,8 @@ function rings(c: PainterCtx, ramp: RGB[], opts: { seed?: number; amp?: number }
  *  The trick that made this read was not tone range but *borders*: every clump gets a dark 1px
  *  edge on its bottom-right and a lit 1px edge on its top-left, so the eye separates them even
  *  when the whole tile is nearly one value. */
-function leafy(c: PainterCtx, ramp: RGB[], opts: { seed?: number; tinted?: boolean; cut?: number; holes?: number } = {}): void {
-  const { seed = 7, tinted = true, cut = 0.16, holes = 6 } = opts;
+function leafy(c: PainterCtx, ramp: RGB[], opts: { seed?: number; tinted?: boolean; cut?: number; holes?: number; base?: number; spread?: number } = {}): void {
+  const { seed = 7, tinted = true, cut = 0.16, holes = 6, base: baseT = 0.40, spread = 0.50 } = opts;
   const a = tinted ? TINT : 255;
   // The clump grid MUST divide the tile exactly. Rounding a pitch instead of dividing gave a
   // fractional cell count, so the index lookup returned undefined for most of the tile and the
@@ -526,25 +541,20 @@ function leafy(c: PainterCtx, ramp: RGB[], opts: { seed?: number; tinted?: boole
 
   for (let y = 0; y < N; y++) {
     for (let x = 0; x < N; x++) {
-      const jx = Math.floor(x + (valueNoise(x / (3 * K), y / (3 * K), 16, seed + 9) - 0.5) * CL * 1.7);
-      const jy = Math.floor(y + (valueNoise(x / (3 * K) + 7, y / (3 * K), 16, seed + 10) - 0.5) * CL * 1.7);
-      const cx = Math.floor(jx / CL), cy = Math.floor(jy / CL);
-      const lx = ((jx % CL) + CL) % CL, ly = ((jy % CL) + CL) % CL;
-      let t = 0.50 + c.rnd(cx, cy, seed + 1) * 0.42;
+      // One clump per vanilla texel (CL == K at TILE_PX=64); the lookup is warped a texel or so
+      // so clump borders wander instead of printing a regular lattice.
+      const txp = Math.floor(x / K), typ = Math.floor(y / K);
+      const cx = (((txp + Math.round((valueNoise(txp / 3, typ / 3, 6, seed + 9) - 0.5) * 0.8 * (CL / K))) % cells) + cells) % cells;
+      const cy = (((typ + Math.round((valueNoise(txp / 3 + 7, typ / 3, 6, seed + 10) - 0.5) * 0.8 * (CL / K))) % cells) + cells) % cells;
+      let t = baseT + c.rnd(cx, cy, seed + 1) * spread;
       if (isOn(cx, cy)) {
-        // lit top-left edge of the clump
-        if (lx === 0 && ly === 0) t += 0.22;
-        else if (lx === 0 || ly === 0) t += 0.09;
-        // dark bottom-right border, where a clump overlaps the one behind it
-        if (lx === CL - 1 || ly === CL - 1) t -= 0.24;
-        // a clump that has an empty neighbour below is self-shadowed
-        if (!isOn(cx, cy + 1) && ly === CL - 1) t -= 0.12;
+        if (!isOn(cx - 1, cy) || !isOn(cx, cy - 1)) t += 0.13; // lit edge against a gap
+        if (!isOn(cx + 1, cy) || !isOn(cx, cy + 1)) t -= 0.20; // shadowed edge against a gap
       } else {
-        // The gaps between clumps are shadowed canopy, not sky: a transparent 4x4 cell read as a
-        // sieve once the tile moved to 32px. The actual cut-outs are carved below, small and few.
+        // Gaps are shadowed canopy, not sky; the real cut-outs are carved below by leafGaps.
         t -= 0.15;
       }
-      t += (c.rnd(x, y, seed + 2) - 0.5) * 0.07;
+      t += (c.rnd(txp, typ, seed + 2) - 0.5) * 0.12;
       c.set(x, y, toneAt(ramp, t), a);
     }
   }
@@ -575,7 +585,7 @@ function leafGaps(c: PainterCtx, seed: number, count: number): void {
 }
 
 /** brick / stone-brick courses: mortar lines, per-brick tone, running bond */
-function courses(c: PainterCtx, ramp: RGB[], opts: { seed?: number; bh?: number; bw?: number; mortar?: number } = {}): void {
+function courses(c: PainterCtx, ramp: RGB[], opts: { seed?: number; bh?: number; bw?: number; mortar?: number; mortarCol?: RGB } = {}): void {
   const { seed = 8, bh: bh0 = 4, bw: bw0 = 8, mortar = 0.40 } = opts;
   const bh = Math.round(bh0 * K), bw = Math.round(bw0 * K);
   for (let y = 0; y < N; y++) {
@@ -583,41 +593,86 @@ function courses(c: PainterCtx, ramp: RGB[], opts: { seed?: number; bh?: number;
     const off = (row % 2) * (bw / 2);
     for (let x = 0; x < N; x++) {
       const bx = Math.floor(((x + off) % N) / bw);
+      const txp = Math.floor(x / K), typ = Math.floor(y / K);
+      const isMortar = ly >= bh - K || ((x + off) % bw) >= bw - K;
+      if (isMortar && opts.mortarCol) { c.set(x, y, opts.mortarCol); continue; }
       let t = 0.46 + c.rnd(bx, row, seed) * 0.30;
-      t += (valueNoise(x / 1.9, y / 1.9, N, seed + 3) - 0.5) * 0.20;
-      if (ly === bh - 1 || ((x + off) % bw) === bw - 1) t -= mortar;
-      else if (ly === 0) t += 0.10;
-      t += (c.rnd(x, y, seed + 4) - 0.5) * 0.07;
+      t += (valueNoise(txp / 1.9, typ / 1.9, N, seed + 3) - 0.5) * 0.20;
+      if (isMortar) t -= mortar;
+      else if (ly < K) t += 0.10;
+      t += (c.rnd(txp, typ, seed + 4) - 0.5) * 0.07;
       c.set(x, y, toneAt(ramp, t));
     }
   }
 }
 
 /** ore: stone body plus a mineral blob with a bright core and dark outline */
-function ore(c: PainterCtx, stoneRamp: RGB[], oreRamp: RGB[], opts: { seed?: number; blobs?: number; size?: number } = {}): void {
-  const { seed = 9, blobs = 4, size: size0 = 1.9 } = opts;
-  const size = size0 * K;
-  stony(c, stoneRamp, { seed: seed + 11, cells: 4 });
-  const pts: { x: number; y: number }[] = [];
-  for (let i = 0; i < blobs; i++) pts.push({ x: (2 + c.rnd(i, 1, seed) * 12) * K, y: (2 + c.rnd(1, i, seed) * 12) * K });
-  for (let y = 0; y < N; y++) {
-    for (let x = 0; x < N; x++) {
-      let best = 1e9;
-      for (const p of pts) best = Math.min(best, Math.hypot(x - p.x, y - p.y));
-      if (best < size) {
-        // a lit top-left facet and a hot specular pixel give the blob volume; a flat fill made
-        // ores look like stickers
-        const core = best < size * 0.34;
-        const lit = (x - y) < 0;
-        let t = core ? 1.0 : (lit ? 0.72 : 0.40) + c.rnd(x, y, seed) * 0.12;
-        if (core && c.rnd(x, y, seed + 4) > 0.6) t = 1.0;
-        c.set(x, y, toneAt(oreRamp, t));
-      } else if (best < size + 0.9) {
-        // dark rim so the mineral separates from the rock rather than floating on it
-        const prev = c.get(x, y);
-        if (prev) c.set(x, y, shade(prev, 0.62));
-      }
+function ore(c: PainterCtx, bgRamp: RGB[], pal: { main: RGB; dark: RGB; light: RGB; accent?: RGB }, opts: { seed?: number; blobs?: number; size?: number } = {}): void {
+  const { seed = 9, blobs = 4, size = 2 } = opts;
+  scatter(c, bgRamp, { seed: seed + 11, period: 14, spread: 0.95, cell: 2, grain: 0.85 });
+  // Irregular mineral clusters a few texels across: vanilla ore specks are jagged 2-4 texel
+  // clusters with a darker under-edge and one bright facet texel -- not round coins.
+  const used = new Set<string>();
+  for (let i = 0; i < blobs; i++) {
+    let tx = 1 + Math.floor(c.rnd(i, 1, seed) * 14), ty = 1 + Math.floor(c.rnd(1, i, seed) * 14);
+    const cells = size + Math.floor(c.rnd(i, 2, seed) * 3); // size..size+2 texels, compact blob
+    const offs: [number, number][] = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1], [2, 0], [-2, 0], [0, 2], [0, -2], [2, 1], [-2, -1]];
+    const ordered = [...offs].sort((a, b) => Math.hypot(a[0], a[1]) + hash01(a[0] + 9, a[1] + 9, seed + i) * 0.9 - (Math.hypot(b[0], b[1]) + hash01(b[0] + 9, b[1] + 9, seed + i) * 0.9));
+    for (let s2 = 0; s2 < cells; s2++) {
+      const o = ordered[Math.min(ordered.length - 1, s2)]!;
+      const px = tx + o[0], py = ty + o[1];
+      if (px < 0 || py < 0 || px > 15 || py > 15) continue;
+      const key = px + ',' + py;
+      if (used.has(key)) continue;
+      used.add(key);
+      const r = c.rnd(px, py, seed + 5);
+      let col = r < 0.14 ? pal.light : r < 0.38 ? pal.dark : pal.main;
+      if (pal.accent && c.rnd(px, py, seed + 6) < 0.3) col = pal.accent;
+      rectZ(c, px, py, px, py, col);
     }
+  }
+}
+
+function furnaceFrontPaint(c: PainterCtx, lit: boolean): void {
+  scatter(c, RAMPS.stone, { seed: 31, period: 14, spread: 0.9, bias: -0.10, cell: 2, grain: 0.85 });
+  shadeAll(c, 0.94);
+  const g = (v: number): RGB => [v, v, v];
+  // Arched upper mouth (measured texel map): narrow top row 3, widest row 5, sides only row 6.
+  rectZ(c, 5, 3, 10, 3, g(34));
+  rectZ(c, 4, 4, 11, 4, g(28));
+  rectZ(c, 3, 5, 12, 5, g(26));
+  rectZ(c, 3, 6, 4, 6, g(30)); rectZ(c, 11, 6, 12, 6, g(30));
+  // Carved lintel bands (measured): bright slab rows 7 and 9-10 with a shadow row 8.
+  rectZ(c, 2, 7, 11, 7, g(156));
+  rectZ(c, 4, 8, 7, 8, g(84));
+  rectZ(c, 1, 9, 13, 9, g(178));
+  rectZ(c, 1, 10, 5, 10, g(162)); rectZ(c, 10, 10, 13, 10, g(162));
+  if (!lit) {
+    rectZ(c, 5, 11, 10, 11, g(36));
+    rectZ(c, 4, 12, 11, 12, g(30));
+    rectZ(c, 3, 13, 12, 14, g(26));
+    rectZ(c, 4, 15, 11, 15, g(50));
+    return;
+  }
+  // Flames (measured rows 12-15): yellow mass with red ember texels and white-hot cores.
+  const hot = base(0xff7a18), hotTop = base(0xffd23a), ember = base(0xd83808), white = base(0xfff6d8);
+  rectZ(c, 5, 11, 10, 11, g(36));
+  rectZ(c, 11, 11, 11, 11, ember);
+  for (let tx = 4; tx <= 11; tx++) {
+    const r = hash01(tx, 12, 61);
+    rectZ(c, tx, 12, tx, 12, tx === 5 ? g(22) : r < 0.55 ? hotTop : r < 0.8 ? hot : ember);
+  }
+  for (let tx = 4; tx <= 11; tx++) {
+    const r = hash01(tx, 13, 62);
+    rectZ(c, tx, 13, tx, 13, tx === 4 ? g(22) : r < 0.5 ? hotTop : r < 0.75 ? hot : r < 0.9 ? ember : white);
+  }
+  for (let tx = 3; tx <= 12; tx++) {
+    const r = hash01(tx, 14, 63);
+    rectZ(c, tx, 14, tx, 14, tx === 7 || tx === 9 ? white : r < 0.45 ? hotTop : r < 0.75 ? hot : ember);
+  }
+  for (let tx = 3; tx <= 12; tx++) {
+    const r = hash01(tx, 15, 64);
+    rectZ(c, tx, 15, tx, 15, tx === 5 || tx === 7 ? white : r < 0.45 ? hotTop : r < 0.75 ? hot : ember);
   }
 }
 
@@ -673,8 +728,8 @@ const STEPS = 40;
 const LOW = 0.30, HIGH = 0.24;
 
 const RAMPS = {
-  stone: buildRamp(base(0x7f7f7f), 6, 0.13, 0.13, 3),
-  deepStone: buildRamp(base(0x4a4a52), 24, 0.26, 0.44, 3),
+  stone: buildRamp(base(0x808080), 4, 0.80, 0.17, 0),
+  deepStone: buildRamp(base(0x4f4f52), 7, 0.60, 0.30, 2),
   dirt: buildRamp(base(0x7f5d3d), 6, LOW, HIGH, 9),
   grass: buildRamp(base(0x8f8f8f), 6, LOW, HIGH, 0),
   // Sand uses its own, much tighter ramp ends than everything else. The shared LOW/HIGH (0.36/0.28)
@@ -685,10 +740,10 @@ const RAMPS = {
   // neighbour delta 0.9, where real sand carries visible tan grain. Widened to a real range; sand is
   // still the *lowest-contrast* material (it is a smooth dune, not soil), just no longer flat.
   sand: buildRamp(base(0xe0d0a8), 8, 0.74, 0.20, 7),
-  redSand: buildRamp(base(0xa85f30), 5, LOW, HIGH, 8),
+  redSand: buildRamp(base(0xb4652e), 6, LOW, HIGH, 8),
   gravel: buildRamp(base(0x8a8580), 6, LOW, HIGH, 4),
   clay: buildRamp(base(0xa0a49a), 5, LOW, HIGH, 3),
-  mud: buildRamp(base(0x38342f), 6, LOW, HIGH, 4),
+  mud: buildRamp(base(0x37373d), 6, LOW, HIGH, 4),
   snow: buildRamp(base(0xf6fafc), 4, 0.92, 0.03, 2),
   ice: buildRamp(base(0x8fb4e8), 5, LOW, HIGH, 2),
   packedIce: buildRamp(base(0x8ab2e8), 5, LOW, HIGH, 2),
@@ -699,7 +754,7 @@ const RAMPS = {
   stoneBricks: buildRamp(base(0x8c8c8c), 14, LOW, HIGH, 3),
   oak: buildRamp(base(0xab8850), 6, LOW, HIGH, 10),
   oakBark: buildRamp(base(0x785a31), 6, LOW, HIGH, 9),
-  birch: buildRamp(base(0xc2b69c), 5, LOW, HIGH, 4),
+  birch: buildRamp(base(0xc4af7d), 5, LOW, HIGH, 4),
   birchBark: buildRamp(base(0xe6e2d4), 5, LOW, HIGH, 4),
   spruce: buildRamp(base(0x6d4f2e), 6, LOW, HIGH, 9),
   spruceBark: buildRamp(base(0x40301b), 6, LOW, HIGH, 8),
@@ -721,12 +776,15 @@ const mk = (p: (c: PainterCtx) => void): Def => ({ paint: p });
 
 export const PAINTERS: Record<string, Def> = {
   // ---------------------------------------------------------------- rock
-  stone: mk((c) => rockField(c, RAMPS.stone, { seed: 2, spread: 0.68 })),
-  deep_stone: mk((c) => rockField(c, RAMPS.deepStone, { seed: 12, spread: 0.68 })),
+  // Vanilla stone is exactly 4 greys scattered per texel (measured: #808080 46%, #787878 28%,
+  // #909090 20%, #686868 7%) -- texel scatter on the measured ramp, no smooth drifts.
+  stone: mk((c) => scatter(c, RAMPS.stone, { seed: 2, period: 14, spread: 1.35, bias: -0.16, cell: 2, grain: 1.1 })),
+  deep_stone: mk((c) => scatter(c, RAMPS.deepStone, { seed: 12, period: 14, spread: 1.05, bias: -0.18, cell: 2, grain: 1.0 })),
   cobblestone: mk((c) => cobblePaint(c, { seed: 21 })),
   mossy_cobblestone: mk((c) => { cobblePaint(c, { seed: 22, mossy: true }); shadeAll(c, 0.87); }),
   stone_bricks: mk((c) => courses(c, RAMPS.stoneBricks, { bh: 4, bw: 8, mortar: 0.44, seed: 9 })),
-  bricks: mk((c) => courses(c, RAMPS.bricks, { bh: 4, bw: 8, mortar: 0.46, seed: 15 })),
+  // Vanilla brick mortar is LIGHT grey-beige (#a89a8c), not shadow -- flagged via mortarCol.
+  bricks: mk((c) => courses(c, RAMPS.bricks, { bh: 4, bw: 8, mortar: 0, mortarCol: base(0xa89a8c), seed: 15 })),
   bedrock: mk((c) => bedrockPaint(c)),
   // deepslate is the one stone that is *darker* than stone but should not be *flatter*: measured at
   // std 0.036 it sat just under the 0.038 floor that separates a surface from a flat fill. Same
@@ -739,7 +797,7 @@ export const PAINTERS: Record<string, Def> = {
     // this block: measured std 0.059, ten times the source, and the courses read as bricks.
     mottle(c, buildRamp(base(0x9a5f45), 6, 0.10, 0.10, 10), { seed: 25, scale: 2.6, lumps: 2, grain: 0.02 });
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const n = valueNoise(x / 1.3, y / 4.5, N, 26);
+      const n = valueNoise(Math.floor(x / K) / 1.3, Math.floor(y / K) / 4.5, 16, 26);
       if (n > 0.80) c.set(x, y, shade(c.get(x, y) ?? [0, 0, 0], 0.94));
       else if (n < 0.18) c.set(x, y, shade(c.get(x, y) ?? [0, 0, 0], 1.05));
     }
@@ -756,20 +814,20 @@ export const PAINTERS: Record<string, Def> = {
       const cxp = c.rnd(i, 0, 141) * N, cyp = c.rnd(0, i, 142) * N;
       const rx = (2.2 + c.rnd(i, 0, 143) * 3.2) * K * 0.5, ry = rx * (0.55 + c.rnd(i, 0, 144) * 0.3);
       const cbase = 0.24 + c.rnd(i, 0, 145) * 0.34;
-      for (let y = Math.floor(cyp - ry - 1); y <= Math.ceil(cyp + ry + 1); y++) {
-        for (let x = Math.floor(cxp - rx - 1); x <= Math.ceil(cxp + rx + 1); x++) {
-          const dx = (x - cxp) / rx, dy = (y - cyp) / ry;
+      for (let ty = 0; ty < 16; ty++) {
+        for (let tx = 0; tx < 16; tx++) {
+          const dx = (tx * K + K / 2 - cxp) / rx, dy = (ty * K + K / 2 - cyp) / ry;
           const d2 = dx * dx + dy * dy;
           if (d2 > 1) continue;
           const tt = cbase + (0.5 - dy) * 0.26 * (1 - d2 * 0.4);
-          c.set(((x % N) + N) % N, ((y % N) + N) % N, toneAt(RAMPS.dirt, tt));
+          rectZ(c, tx, ty, tx, ty, toneAt(RAMPS.dirt, tt));
         }
       }
     }
     const pebble = buildRamp(base(0x9aa0a6), 4, 0.62, 0.20, 2);
     for (let i = 0; i < 4; i++) {
-      const x = Math.floor(c.rnd(i, 7, 133) * N), y = Math.floor(c.rnd(7, i, 134) * N);
-      c.set(x, y, toneAt(pebble, 0.5));
+      const tx = Math.floor(c.rnd(i, 7, 133) * 16), ty = Math.floor(c.rnd(7, i, 134) * 16);
+      rectZ(c, tx, ty, tx, ty, toneAt(pebble, 0.5));
     }
   }),
   grass_top: mk((c) => {
@@ -777,20 +835,18 @@ export const PAINTERS: Record<string, Def> = {
     // companion stroke): at 16px vanilla grass is speckle with bright blade-tip pixels, and at
     // 64px the clusters are what stops a close-up face reading as television static.
     scatter(c, RAMPS.grass, { seed: 32, period: 3, spread: 0.90, bias: 0.10, cell: 2, tinted: true });
-    for (let i = 0; i < N * 2; i++) {
-      const x = Math.floor(c.rnd(i, 2, 121) * N), y = Math.floor(c.rnd(2, i, 122) * N);
-      c.set(x, y, toneAt(RAMPS.grass, 0.86), TINT); // occasional sunlit blade tip
+    for (let i = 0; i < 60; i++) {
+      const tx = Math.floor(c.rnd(i, 2, 121) * 16), ty = Math.floor(c.rnd(2, i, 122) * 16);
+      rectZ(c, tx, ty, tx, ty, toneAt(RAMPS.grass, 0.86), TINT); // occasional sunlit blade-tip texel
     }
-    // blade clusters: a few dozen short strokes, roughly half sunlit, half in shade
-    for (let i = 0; i < 70; i++) {
-      const bx = Math.floor(c.rnd(i, 5, 131) * N), by = Math.floor(c.rnd(5, i, 132) * N);
-      const len = 3 + Math.floor(c.rnd(i, 9, 133) * 5) * Math.max(1, Math.round(K / 2));
+    // blade clusters: texel-wide strokes 1-3 texels tall, roughly half sunlit, half in shade
+    for (let i = 0; i < 42; i++) {
+      const bx = Math.floor(c.rnd(i, 5, 131) * 16), by = 15 - Math.floor(c.rnd(5, i, 132) * 8);
+      const len = 1 + Math.floor(c.rnd(i, 9, 133) * 3);
       const bt = c.rnd(i, 3, 134) > 0.45 ? 0.78 : 0.46;
-      for (let s = 0; s < len; s++) {
-        const yy = by - s;
-        if (yy < 0) break;
-        c.set(bx, yy, toneAt(RAMPS.grass, bt), TINT);
-        if (s < len / 2) c.set(bx + 1, yy, toneAt(RAMPS.grass, bt - 0.12), TINT);
+      for (let s2 = 0; s2 < len; s2++) {
+        rectZ(c, bx, by - s2, bx, by - s2, toneAt(RAMPS.grass, bt), TINT);
+        if (s2 === 0 && bx > 0) rectZ(c, bx - 1, by, bx - 1, by, toneAt(RAMPS.grass, bt - 0.14), TINT);
       }
     }
   }),
@@ -802,30 +858,29 @@ export const PAINTERS: Record<string, Def> = {
     // It was painted with mottle() at grain 0.14, a smooth helper, which is why this one tile sat at
     // a neighbour delta of 9.9 against a reference 27.0 while the dirt tile beside it was already
     // within 2%. Same material, same recipe: scatter with the soil grain level.
-    scatter(ctx, RAMPS.dirt, { seed: 33, period: 3, spread: 1.30, bias: 0.0, cell: 2 });
+    scatter(ctx, RAMPS.dirt, { seed: 33, period: 14, spread: 1.35, bias: -0.06, cell: 2 });
     // then the grass skirt, with a ragged lower edge rather than a straight line: 3-5 texels
     // deep, the vanilla grass-block fringe (at the old 32px tile size a 3px skirt read as a
     // thin green stripe over plain dirt).
-    for (let x = 0; x < N; x++) {
-      // smooth noise depth (neighbours differ by a pixel or two, never a sawtooth step), with
-      // an occasional longer tooth of turf hanging down
-      let depth = Math.round((2.4 + valueNoise(x / (2.6 * K), 0, 32, 77) * 1.8) * K);
-      if (hash01(x, 9, 77) > 0.88) depth += Math.round(K * 1.4);
-      for (let y = 0; y < depth && y < N; y++) {
-        let t = 0.46 + valueNoise(x / 1.8, y / 1.8, N, 78) * 0.42;
-        if (y > depth - 3) t -= 0.16; // shadowed lower edge of the skirt
-        ctx.set(x, y, toneAt(RAMPS.grass, t), TINT);
+    for (let tx = 0; tx < 16; tx++) {
+      // Vanilla fringe: 3-5 texels deep per column with a jagged lower edge, occasional tooth.
+      let depth = Math.round(3 + valueNoise(tx / 2.6, 0, 8, 77) * 2);
+      if (hash01(tx, 9, 77) > 0.86) depth += 2;
+      for (let ty = 0; ty < depth && ty < 16; ty++) {
+        let t = 0.34 + hash01(tx, ty, 78) * 0.34;
+        if (ty >= depth - 1) t -= 0.16; // shadowed lower edge of the skirt
+        rectZ(ctx, tx, ty, tx, ty, toneAt(RAMPS.grass, t), TINT);
       }
     }
   }),
   snow_grass_side: mk((c) => {
-    mottle(c, RAMPS.dirt, { seed: 34, scale: 2.4, lumps: 4 });
-    for (let x = 0; x < N; x++) {
-      const depth = Math.round((3.0 + valueNoise(x / (2.6 * K), 0, 32, 79) * 1.0) * K);
-      for (let y = 0; y < depth && y < N; y++) {
-        let t = 0.52 + valueNoise(x / 1.6, y / 1.6, N, 80) * 0.34;
-        if (y > depth - 3) t -= 0.14;
-        c.set(x, y, toneAt(RAMPS.snow, t));
+    scatter(c, RAMPS.dirt, { seed: 34, period: 14, spread: 1.35, cell: 2 });
+    for (let tx = 0; tx < 16; tx++) {
+      const depth = 4 + Math.floor(hash01(tx, 3, 79) * 3);
+      for (let ty = 0; ty < depth && ty < 16; ty++) {
+        let t = 0.52 + hash01(tx, ty, 80) * 0.34;
+        if (ty >= depth - 1) t -= 0.14;
+        rectZ(c, tx, ty, tx, ty, toneAt(RAMPS.snow, t));
       }
     }
   }),
@@ -836,37 +891,40 @@ export const PAINTERS: Record<string, Def> = {
     // produced a soft repeating smear. Reference sand is a flat, warm, fine speckle: almost no
     // structure, a tight value band, and the warmth carries it.
     // sand is a flat warm field with the barest grain; the reference has almost no contrast here
-    scatter(c, RAMPS.sand, { seed: 36, period: 4, spread: 0.62, bias: 0.06, cell: 1, grain: 0.85 });
+    scatter(c, RAMPS.sand, { seed: 36, period: 4, spread: 0.62, bias: 0.06, cell: 2, grain: 0.85 });
     // "A few slightly coarser grains" used to be `toneAt(RAMPS.sand, 0.30)` on 6% of pixels -- a
     // tone from the deep-shadow end of the ramp stamped onto a beach. Measured, the darkest grain
     // sat 45% below the mean and was scattered over a third of the tile once the quantiser's own
     // dark end was counted, which is what read as fly specks. Grain that is 4% darker than its
     // neighbours is invisible as structure but still breaks the uniformity.
-    for (let y = 0; y < N; y += 1) {
-      for (let x = 0; x < N; x += 1) {
-        const px = c.get(x, y);
-        if (!px) continue;
-        const h = hash01(x, y, 137);
-        if (h > 0.88) c.set(x, y, shade(px, 0.90));
-        else if (h > 0.80) c.set(x, y, shade(px, 1.05));
+    for (let ty = 0; ty < 16; ty++) {
+      for (let tx = 0; tx < 16; tx++) {
+        const h = hash01(tx, ty, 137);
+        if (h > 0.88) rectZ(c, tx, ty, tx, ty, shade(c.get(tx * K, ty * K) ?? base(0xe0d0a8), 0.90));
+        else if (h > 0.80) rectZ(c, tx, ty, tx, ty, shade(c.get(tx * K, ty * K) ?? base(0xe0d0a8), 1.05));
       }
     }
   }),
   red_sand: mk((c) => {
-    scatter(c, RAMPS.redSand, { seed: 37, period: 4, spread: 0.50, bias: 0.0, cell: 1 });
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      if (hash01(x, y, 138) > 0.97) c.set(x, y, toneAt(RAMPS.redSand, 0.38));
+    scatter(c, RAMPS.redSand, { seed: 37, period: 4, spread: 0.50, bias: 0.0, cell: 2 });
+    for (let ty = 0; ty < 16; ty++) for (let tx = 0; tx < 16; tx++) {
+      if (hash01(tx, ty, 138) > 0.94) rectZ(c, tx, ty, tx, ty, toneAt(RAMPS.redSand, 0.38));
     }
   }),
   gravel: mk((c) => gravelPaint(c)),
   clay: mk((c) => mottle(c, RAMPS.clay, { seed: 39, scale: 3.0, lumps: 3, grain: 0.05 })),
   mud: mk((c) => grained(c, RAMPS.mud, { cell: 2, seed: 40, contrast: 0.22 })),
-  sandstone_top: mk((c) => mottle(c, RAMPS.sandstone, { seed: 41, scale: 3.2, lumps: 2, grain: 0.08 })),
-  sandstone_side: mk((c) => courses(c, RAMPS.sandstone, { bh: 5, bw: 16, mortar: 0.34, seed: 42 })),
+  sandstone_top: mk((c) => scatter(c, RAMPS.sandstone, { seed: 41, period: 3, spread: 0.55, cell: 2, grain: 0.5 })),
+  sandstone_side: mk((c) => courses(c, RAMPS.sandstone, { bh: 8, bw: 16, mortar: 0.30, seed: 42 })),
   farmland: mk((c) => {
-    mottle(c, RAMPS.dirt, { seed: 43, scale: 2.4, lumps: 3 });
-    const furrow = Math.max(2, Math.round(2.5 * K));
-    for (let y = Math.round(1.5 * K); y < N; y += furrow) for (let x = 0; x < N; x++) c.set(x, y, shade(c.get(x, y) ?? [0, 0, 0], 0.66));
+    scatter(c, RAMPS.dirt, { seed: 43, period: 14, spread: 1.30, cell: 2 });
+    // Vanilla farmland furrows run VERTICALLY (measured): dark wobbling groove columns at
+    // x~3 and x~11 with a lit ridge texel two columns over.
+    for (let ty = 0; ty < 16; ty++) for (const gx of [3, 11]) {
+      const wob = hash01(ty, gx, 46) > 0.5 ? 1 : 0;
+      rectZ(c, gx + wob, ty, gx + wob, ty, toneAt(RAMPS.dirt, 0.26 + hash01(gx + wob, ty, 47) * 0.12));
+      if (gx + wob + 2 < 16) rectZ(c, gx + wob + 2, ty, gx + wob + 2, ty, toneAt(RAMPS.dirt, 0.50 + hash01(gx + wob + 2, ty, 48) * 0.10));
+    }
   }),
 
   // ---------------------------------------------------------------- liquids
@@ -879,28 +937,38 @@ export const PAINTERS: Record<string, Def> = {
     const r = buildRamp(base(0x3f76e4), 6, 0.40, 0.30, 4); // vanilla water blue
     for (let y = 0; y < N; y++) {
       for (let x = 0; x < N; x++) {
-        const swell = valueNoise(x / (7.0 * K), y / (7.0 * K), Math.max(2, Math.round(N / (7 * K))), 51);
-        const ripple = valueNoise(x / (2.4 * K), y / (2.4 * K), Math.max(3, Math.round(N / (2.4 * K))), 52);
+        const txp = Math.floor(x / K), typ = Math.floor(y / K);
+        const swell = valueNoise(txp / 7.0, typ / 7.0, Math.max(2, Math.round(N / (7 * K))), 51);
+        const ripple = valueNoise(txp / 2.4, typ / 2.4, Math.max(3, Math.round(N / (2.4 * K))), 52);
         let t = 0.52 + (swell - 0.5) * 0.20 + (ripple - 0.5) * 0.10;
         // sparse crests: only where the swell peaks, so highlights stay as accents
         if (swell > 0.78 && ripple > 0.62) t += 0.20;
         c.set(x, y, toneAt(r, t), 168);
       }
     }
+    // sparse horizontal crest texels, as in vanilla water_still's wavy streaks
+    for (let i = 0; i < 26; i++) {
+      const tx = Math.floor(c.rnd(i, 4, 54) * 13), ty = Math.floor(c.rnd(4, i, 55) * 16);
+      rectZ(c, tx, ty, tx + 1, ty, toneAt(r, 0.86), 168);
+      if (c.rnd(i, i, 56) > 0.6 && ty < 15) rectZ(c, tx, ty + 1, tx + 1, ty + 1, toneAt(r, 0.30), 168);
+    }
   }),
   lava: mk((c) => {
+    const r = buildRamp(base(0xe2561a), 6, LOW, HIGH, 16);
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const n = valueNoise(x / (2.6 * K), y / (2.6 * K), 6, 52) * 0.6 + valueNoise(x / (1.2 * K), y / (1.2 * K), N, 53) * 0.4;
-      c.set(x, y, toneAt(buildRamp(base(0xe2561a), 6, LOW, HIGH, 16), n));
+      const txp = Math.floor(x / K), typ = Math.floor(y / K);
+      const n = valueNoise(txp / 2.6, typ / 2.6, 6, 52) * 0.6 + valueNoise(txp / 1.2, typ / 1.2, 16, 53) * 0.4;
+      c.set(x, y, toneAt(r, n));
     }
   }),
   ice: mk((c) => {
     mottle(c, RAMPS.ice, { seed: 54, scale: 3.6, lumps: 2, grain: 0.07 });
-    for (let i = 0; i < 5; i++) {
-      const x0 = Math.floor(c.rnd(i, 3, 55) * N);
-      for (let y = 0; y < N; y++) {
-        const x = (x0 + Math.floor(y * 0.5)) % N;
-        c.set(x, y, shade(c.get(x, y) ?? [0, 0, 0], 1.14));
+    for (let i = 0; i < 4; i++) {
+      let tx = Math.floor(c.rnd(i, 3, 55) * 16), ty = Math.floor(c.rnd(3, i, 56) * 8);
+      const len = 5 + Math.floor(c.rnd(i, i, 57) * 6);
+      for (let s2 = 0; s2 < len && ty < 16; s2++) {
+        rectZ(c, tx, ty, tx, ty, shade(c.get(tx * K, ty * K) ?? base(0x8fb4e8), 1.16));
+        tx = (tx + 1) % 16; ty++;
       }
     }
   }),
@@ -913,64 +981,76 @@ export const PAINTERS: Record<string, Def> = {
   dark_planks: mk((c) => planky(c, RAMPS.dark, { seed: 63 })),
   oak_log: mk((c) => barky(c, RAMPS.oakBark)),
   birch_log: mk((c) => {
-    barky(c, RAMPS.birchBark, { seed: 64, plain: true });
-    // birch's dark lenticels
-    for (let i = 0; i < 9; i++) {
-      const x = Math.floor(c.rnd(i, 5, 65) * N), y = Math.floor(c.rnd(5, i, 66) * N);
-      const w = 1 + Math.floor(c.rnd(i, i, 67) * 2);
-      for (let k = 0; k < w; k++) c.set(x + k, y, shade(c.get(x + k, y) ?? [0, 0, 0], 0.34));
+    // Vanilla birch bark (measured): near-white field with LARGE black patches and short
+    // horizontal lenticel dashes -- not vertical pinstripes. Per texel: pale two-tone field,
+    // patch mask from low-frequency cell noise, then stamped dash texels.
+    const pale = buildRamp(base(0xe6e1d3), 5, 0.16, 0.10, 4);
+    for (let ty = 0; ty < 16; ty++) for (let tx = 0; tx < 16; tx++) {
+      rectZ(c, tx, ty, tx, ty, toneAt(pale, 0.50 + hash01(tx, ty, 643) * 0.42));
+    }
+    // black patches are short HORIZONTAL bars (1 texel tall, 2-5 long), sparse on a white field
+    for (let i = 0; i < 7; i++) {
+      const tx = Math.floor(c.rnd(i, 5, 65) * 12), ty = Math.floor(c.rnd(5, i, 66) * 16);
+      const w = 2 + Math.floor(c.rnd(i, i, 67) * 4);
+      const col = hash01(i, ty, 68) > 0.35 ? base(0x201d19) : base(0x35302a);
+      rectZ(c, tx, ty, tx + w - 1, ty, col);
+      if (hash01(i, 2, 69) > 0.6 && ty < 15) rectZ(c, tx + 1, ty + 1, tx + 2, ty + 1, col);
     }
   }),
   spruce_log: mk((c) => barky(c, RAMPS.spruceBark, { seed: 68 })),
   dark_log: mk((c) => barky(c, RAMPS.darkBark, { seed: 69 })),
   stripped_log: mk((c) => {
     const r = RAMPS.oak;
-    for (let x = 0; x < N; x++) {
-      const colTone = 0.42 + c.rnd(x, 0, 70) * 0.34;
-      for (let y = 0; y < N; y++) {
-        let t = colTone + (valueNoise(x / 1.1, y / 6, N, 71) - 0.5) * 0.22;
-        if (c.rnd(x, 0, 72) > 0.86) t -= 0.28;
-        c.set(x, y, toneAt(r, t));
+    for (let tx = 0; tx < 16; tx++) {
+      const colTone = 0.55 + c.rnd(tx, 0, 70) * 0.30;
+      const groove = c.rnd(tx, 0, 72) > 0.86;
+      for (let ty = 0; ty < 16; ty++) {
+        let t = colTone + (valueNoise(tx / 1.1, ty / 6, 16, 71) - 0.5) * 0.22;
+        if (groove) t -= 0.28;
+        rectZ(c, tx, ty, tx, ty, toneAt(r, t));
       }
     }
   }),
   stripped_log_top: mk((c) => rings(c, RAMPS.oak, { seed: 73 })),
   oak_log_top: mk((c) => rings(c, RAMPS.oak, { seed: 74 })),
-  birch_log_top: mk((c) => rings(c, buildRamp(base(0xcfc7ae), 5, LOW, HIGH, 4), { seed: 75 })),
+  birch_log_top: mk((c) => rings(c, buildRamp(base(0xdcc69c), 5, 0.62, 0.30, 4), { seed: 75, amp: 0.55, edge: 0.10, lo: 0.16 })),
   spruce_log_top: mk((c) => rings(c, RAMPS.spruce, { seed: 76 })),
   dark_log_top: mk((c) => rings(c, buildRamp(base(0x40301c), 6, LOW, HIGH, 9), { seed: 77, amp: 0.18 })),
   oak_leaves: mk((c) => {
     // Reference oak leaves are a dense speckle of dark and light greens with small holes, NOT the
     // clump lattice tried earlier - that read as a tiled pattern. Holes are sparse and irregular.
-    scatter(c, RAMPS.leaves, { seed: 81, period: 4, spread: 1.5, cell: 2, tinted: true });
+    scatter(c, RAMPS.leaves, { seed: 81, period: 3, spread: 1.25, bias: -0.10, cell: 2, tinted: true });
     // A handful of 1-2px gaps, not a 7%-of-the-tile speckle: `set(..., 0)` used to be a no-op,
     // which is why this tile had no holes at all despite the code looking like it carved them.
     leafGaps(c, 91, 9);
     // deepen the holes' rims so the canopy has depth
     for (let y = 0; y < N; y++) {
       for (let x = 0; x < N; x++) {
-        if (c.get(x, y) && c.rnd(x, y, 92) > 0.86) c.set(x, y, toneAt(RAMPS.leaves, 0.22), TINT);
+        if (c.get(x, y) && c.rnd(Math.floor(x / K), Math.floor(y / K), 92) > 0.86) c.set(x, y, toneAt(RAMPS.leaves, 0.22), TINT);
       }
     }
   }),
-  birch_leaves: mk((c) => leafy(c, buildRamp(base(0xb8b8b8), 6, LOW, HIGH, 0), { seed: 82, cut: 0.16, holes: 9 })),
-  spruce_leaves: mk((c) => leafy(c, buildRamp(base(0xa0a0a0), 6, LOW, HIGH, 0), { seed: 83, cut: 0.04, holes: 6 })),
-  dark_leaves: mk((c) => leafy(c, buildRamp(base(0x929292), 6, LOW, HIGH, 0), { seed: 84, cut: 0.03, holes: 5 })),
+  // Leaf file greys measured from vanilla: birch #707070 dominant, spruce dark accents to #404040,
+  // dark oak lightest #b8b8b8 dominant -- the ramps now start from those values.
+  birch_leaves: mk((c) => leafy(c, buildRamp(base(0x7f7f7f), 6, LOW, HIGH, 0), { seed: 82, cut: 0.16, holes: 9 })),
+  spruce_leaves: mk((c) => leafy(c, buildRamp(base(0x7e7e7e), 6, 0.52, 0.28, 0), { seed: 83, cut: 0.04, holes: 6, base: 0.34, spread: 0.62 })),
+  dark_leaves: mk((c) => leafy(c, buildRamp(base(0x9a9a9a), 6, 0.45, 0.26, 0), { seed: 84, cut: 0.03, holes: 5, base: 0.36, spread: 0.56 })),
 
   // ---------------------------------------------------------------- ores
-  coal_ore: mk((c) => ore(c, RAMPS.stone, RAMPS.coal, { seed: 90, blobs: 4, size: 2.0 })),
-  iron_ore: mk((c) => ore(c, RAMPS.stone, RAMPS.iron, { seed: 91, blobs: 4, size: 1.9 })),
-  gold_ore: mk((c) => ore(c, RAMPS.stone, RAMPS.gold, { seed: 92, blobs: 4, size: 1.9 })),
-  copper_ore: mk((c) => ore(c, RAMPS.stone, buildRamp(base(0xc0743c), 5, LOW, HIGH, 10), { seed: 93, blobs: 4, size: 1.9 })),
-  ember_ore: mk((c) => ore(c, RAMPS.deepStone, RAMPS.ember, { seed: 94, blobs: 5, size: 1.8 })),
-  crystal_ore: mk((c) => ore(c, RAMPS.deepStone, RAMPS.crystal, { seed: 95, blobs: 5, size: 1.8 })),
+  coal_ore: mk((c) => ore(c, RAMPS.stone, { main: base(0x2e2e2e), dark: base(0x171717), light: base(0x4a4a44) }, { seed: 90, blobs: 11, size: 6 })),
+  iron_ore: mk((c) => ore(c, RAMPS.stone, { main: base(0xd8af93), dark: base(0x8a6a52), light: base(0xf3e0c8) }, { seed: 91, blobs: 5, size: 3 })),
+  gold_ore: mk((c) => ore(c, RAMPS.stone, { main: base(0xeec21e), dark: base(0xa87818), light: base(0xfce83a) }, { seed: 92, blobs: 5, size: 2 })),
+  copper_ore: mk((c) => ore(c, RAMPS.stone, { main: base(0xc4743c), dark: base(0x8a4a26), light: base(0xeaa06c), accent: base(0x4db38a) }, { seed: 93, blobs: 5, size: 3 })),
+  ember_ore: mk((c) => ore(c, RAMPS.deepStone, { main: base(0xe07a2a), dark: base(0x9a4a14), light: base(0xffc050) }, { seed: 94, blobs: 5 })),
+  crystal_ore: mk((c) => ore(c, RAMPS.deepStone, { main: base(0x53c6f0), dark: base(0x2a7a9a), light: base(0xa8ecff) }, { seed: 95, blobs: 5 })),
   // ---------------------------------------------------------- furniture & functional tiles
   glass: mk((c) => {
-    const t = Math.max(1, Math.round(K / 2));
-    const frame = base(0xb7cfd3);
+    // Vanilla glass: one-texel frame and two diagonal streak texels, else clear.
+    const t = K;
+    const frame = base(0xc6dde0);
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       if (x < t || y < t || x >= N - t || y >= N - t) c.set(x, y, frame);
-      else { const s = x + y; if (((s >= 5 * K && s < 5 * K + t) && x < 10 * K) || ((s >= 19 * K && s < 19 * K + t) && x >= 9 * K)) c.set(x, y, [255, 255, 255], 175); }
+      else { const s = x + y; if (((s >= 5 * K && s < 6 * K) && x < 10 * K) || ((s >= 19 * K && s < 20 * K) && x >= 9 * K)) c.set(x, y, [255, 255, 255], 175); }
     }
   }),
   wool: mk((c) => woolPaint(c, 0xe9ecec)),
@@ -978,26 +1058,27 @@ export const PAINTERS: Record<string, Def> = {
     mottle(c, dyeRamp(0xb8862c, 0.72, 1.04, 5), { seed: 3, scale: 3 });
     const glow = [base(0xd8a83a), base(0xf2cc5a), base(0xfff0a8)];
     for (let i = 0; i < 6; i++) {
-      const lx = c.rnd(i, 0, 11) * N, ly = c.rnd(0, i, 12) * N;
-      const r = (1.5 + c.rnd(i, 0, 13)) * K * 0.8;
-      for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-        const d = Math.hypot(x - lx, y - ly);
-        if (d <= r) c.set(x, y, glow[d < r * 0.45 ? 2 : d < r * 0.75 ? 1 : 0]!);
+      const gx = Math.floor(c.rnd(i, 0, 11) * 16), gy = Math.floor(c.rnd(0, i, 12) * 16);
+      const r = 1.2 + c.rnd(i, 0, 13) * 1.4;
+      for (let ty = 0; ty < 16; ty++) for (let tx = 0; tx < 16; tx++) {
+        const d = Math.hypot(tx - gx, ty - gy);
+        if (d <= r) rectZ(c, tx, ty, tx, ty, glow[d < r * 0.45 ? 2 : d < r * 0.75 ? 1 : 0]!);
       }
-      c.set(Math.round(lx), Math.round(ly), base(0xfffbe0));
+      rectZ(c, gx, gy, gx, gy, base(0xfffbe0));
     }
   }),
   crafting_table_top: mk((c) => {
     // Vanilla top (measured: mean #78492a, the darkest wood face): a screwed-down frame around a
     // 3x3 grid of slightly varied cells with dark grooves -- NOT planks. The old painter ran
     // planky() underneath, so plank seams fought the grid lines all over the face.
-    const frame = shadeRGB(OAKC, 0.50), frameLite = shadeRGB(OAKC, 0.82), groove = base(0x3d2817);
+    const CC = base(0x8a5a2e), ramp = buildRamp(CC, 5, LOW, HIGH, 4);
+    const frame = shadeRGB(CC, 0.72), frameLite = shadeRGB(CC, 0.95), groove = base(0x2a180a);
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       const u = Math.floor((x / K) / 5.33), v = Math.floor((y / K) / 5.33);
-      let t = 0.30 + hash01(u, v, 651) * 0.26;
-      t += (valueNoise(x / (1.4 * K), y / (1.4 * K), N, 652) - 0.5) * 0.14;
-      t += (c.rnd(x, y, 653) - 0.5) * 0.08;
-      c.set(x, y, toneAt(RAMPS.oak, t));
+      let t = 0.46 + hash01(u, v, 651) * 0.30;
+      t += (valueNoise(Math.floor(x / K) / 1.4, Math.floor(y / K) / 1.4, 16, 652) - 0.5) * 0.14;
+      t += (c.rnd(Math.floor(x / K), Math.floor(y / K), 653) - 0.5) * 0.08;
+      c.set(x, y, toneAt(ramp, t));
     }
     rectZ(c, 0, 0, 15, 1, frame); rectZ(c, 0, 14, 15, 15, frame);
     rectZ(c, 0, 0, 1, 15, frame); rectZ(c, 14, 0, 15, 15, frame);
@@ -1005,56 +1086,39 @@ export const PAINTERS: Record<string, Def> = {
     rectZ(c, 2, 2, 2, 13, frameLite); rectZ(c, 13, 2, 13, 13, frameLite);
     for (const v of [5, 10]) {
       rectZ(c, v, 2, v, 13, groove); rectZ(c, 2, v, 13, v, groove);
-      rectZ(c, v + 1, 2, v + 1, 13, shadeRGB(OAKC, 1.05)); rectZ(c, 2, v + 1, 13, v + 1, shadeRGB(OAKC, 1.05));
+      rectZ(c, v + 1, 2, v + 1, 13, shadeRGB(CC, 1.12)); rectZ(c, 2, v + 1, 13, v + 1, shadeRGB(CC, 1.12));
     }
+    rectZ(c, 2, 2, 2, 2, base(0xd8c8a8)); rectZ(c, 13, 2, 13, 2, base(0xd8c8a8));
+    rectZ(c, 2, 13, 2, 13, base(0xd8c8a8)); rectZ(c, 13, 13, 13, 13, base(0xd8c8a8));
   }),
   crafting_table_side: mk((c) => {
-    planky(c, RAMPS.oak, { seed: 66 });
-    shadeAll(c, 0.82);
-    // The vanilla side hangs tools on the planks -- a hammer left, a saw right, near-silhouette.
-    // Ours were small grey rectangles floating on too-light planks (measured +0.117 lum).
-    const dark = base(0x4a3320);
-    rectZ(c, 0, 0, 15, 1, shadeRGB(OAKC, 0.62));
-    rectZ(c, 0, 2, 15, 2, shadeRGB(OAKC, 0.95));
-    rectZ(c, 3, 4, 6, 5, base(0xb8b8b8)); rectZ(c, 3, 4, 6, 4, base(0xd8d8d8));
-    rectZ(c, 4, 6, 5, 12, dark);
-    rectZ(c, 9, 4, 13, 5, base(0xa8a8a8)); rectZ(c, 9, 4, 13, 4, base(0xc8c8c8));
-    rectZ(c, 9, 6, 10, 9, dark);
-    rectZ(c, 11, 6, 13, 8, dark);
-  }),
-  furnace_side: mk((c) => { cobblePaint(c, { seed: 9 }); shadeAll(c, 0.94); }),
-  furnace_front: mk((c) => {
-    cobbleBase(c); shadeAll(c, 0.88);
-    // Vanilla mouth is wide and tall (measured std 0.209 needs the black area): it starts under a
-    // lit stone lip, sides fall straight, floor catches a faint bounce. The old 8x7 hole was less
-    // than half the vanilla area.
-    const g = (v: number): RGB => [v, v, v];
-    rectZ(c, 3, 8, 12, 14, g(10));
-    rectZ(c, 4, 7, 11, 7, g(16));
-    rectZ(c, 3, 8, 12, 8, g(34));
-    rectZ(c, 3, 14, 12, 14, g(44));
-    rectZ(c, 3, 8, 3, 13, g(44));
-    rectZ(c, 12, 8, 12, 13, g(44));
-    rectZ(c, 3, 7, 12, 7, g(118));
-    rectZ(c, 2, 7, 2, 14, g(118));
-    rectZ(c, 13, 7, 13, 14, g(96));
-    rectZ(c, 3, 15, 12, 15, g(84));
-  }),
-  furnace_front_lit: mk((c) => {
-    cobbleBase(c); shadeAll(c, 0.88);
-    const g = (v: number): RGB => [v, v, v];
-    rectZ(c, 3, 8, 12, 14, g(10));
-    rectZ(c, 3, 7, 12, 7, g(118));
-    rectZ(c, 2, 7, 2, 14, g(118));
-    const hot = base(0xff6a00), hotTop = base(0xffe066);
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const u = x / K, v = y / K;
-      if (u >= 4 && u <= 11 && v >= 9 && v <= 14 && c.rnd(x, y, 21) > 0.12) {
-        const f = Math.min(1, c.rnd(x, y, 22) + (14 - v) * 0.1);
-        c.set(x, y, [hot[0] + (hotTop[0] - hot[0]) * f, hot[1] + (hotTop[1] - hot[1]) * f, hot[2] + (hotTop[2] - hot[2]) * f]);
-      }
+    // Vanilla side (measured texel map): framed board face -- dark 1-texel frame, centre seam
+    // cols 7-8, horizontal seams at rows 3/7/11, tiny hammer glyph at cols 3-5 rows 5-9.
+    const ramp = buildRamp(base(0x8a6c40), 5, LOW, HIGH, 4);
+    for (let ty = 0; ty < 16; ty++) for (let tx = 0; tx < 16; tx++) {
+      let t = 0.44 + hash01(tx, ty, 661) * 0.34;
+      if (ty === 3 || ty === 7 || ty === 11) t -= 0.26; // board seams
+      if (hash01(tx, ty, 662) > 0.93) t -= 0.18; // knot specks
+      rectZ(c, tx, ty, tx, ty, toneAt(ramp, t));
     }
+    const frameD = shadeRGB(base(0x8a6c40), 0.52), frameL = shadeRGB(base(0x8a6c40), 0.78);
+    rectZ(c, 0, 0, 0, 15, frameD); rectZ(c, 15, 0, 15, 15, frameD);
+    rectZ(c, 0, 15, 15, 15, frameD); rectZ(c, 0, 0, 15, 0, frameL);
+    rectZ(c, 7, 0, 7, 15, frameD); rectZ(c, 8, 0, 8, 15, shadeRGB(base(0x8a6c40), 0.66));
+    // hammer glyph (measured): dark prongs above, bright head below
+    const dark = base(0x2a1c10), metalLite = base(0xd2d2d2), midm = base(0x8a7a5c);
+    rectZ(c, 3, 5, 3, 6, dark); rectZ(c, 5, 5, 5, 6, dark);
+    rectZ(c, 4, 7, 4, 7, metalLite); rectZ(c, 3, 8, 3, 8, metalLite); rectZ(c, 5, 8, 5, 8, metalLite);
+    rectZ(c, 3, 9, 3, 9, midm); rectZ(c, 5, 9, 5, 9, midm);
   }),
+  furnace_side: mk((c) => {
+    scatter(c, RAMPS.stone, { seed: 9, period: 14, spread: 0.95, bias: -0.04, cell: 2, grain: 0.85 });
+    rectZ(c, 0, 5, 15, 5, toneAt(RAMPS.stone, 0.14)); rectZ(c, 0, 11, 15, 11, toneAt(RAMPS.stone, 0.14));
+    rectZ(c, 4, 0, 4, 4, toneAt(RAMPS.stone, 0.18)); rectZ(c, 11, 6, 11, 10, toneAt(RAMPS.stone, 0.18)); rectZ(c, 4, 12, 4, 15, toneAt(RAMPS.stone, 0.18));
+    shadeAll(c, 0.96);
+  }),
+  furnace_front: mk((c) => furnaceFrontPaint(c, false)),
+  furnace_front_lit: mk((c) => furnaceFrontPaint(c, true)),
   chest_top: mk((c) => {
     planky(c, CHEST_RAMP, { seed: 67 });
     const edge = base(0x4a3320), lite = base(0xb08050);
@@ -1094,51 +1158,67 @@ export const PAINTERS: Record<string, Def> = {
     rectZ(c, 6, 7, 6, 7, base(0xffb84a)); rectZ(c, 9, 7, 9, 7, base(0xd87818));
   }),
   lantern: mk((c) => {
-    rectZ(c, 5, 7, 10, 15, base(0xffd870));
-    rectZ(c, 6, 8, 9, 14, base(0xfff0b0));
+    // Iron cage with horizontal bands (top cap, middle band, bottom cap) around a bright
+    // core, hanging loop on top -- the vanilla lantern face structure.
     const iron = base(0x3a3a44);
-    rectZ(c, 5, 7, 10, 7, iron); rectZ(c, 5, 15, 10, 15, iron);
-    rectZ(c, 5, 7, 5, 15, iron); rectZ(c, 10, 7, 10, 15, iron);
-    rectZ(c, 5, 11, 10, 11, iron);
-    rectZ(c, 7, 4, 8, 6, iron);
-    rectZ(c, 7, 12, 8, 13, base(0xffffff));
+    rectZ(c, 5, 3, 10, 14, base(0xffd870));
+    rectZ(c, 6, 5, 9, 7, base(0xfff0b0)); rectZ(c, 6, 10, 9, 12, base(0xfff0b0));
+    rectZ(c, 5, 3, 10, 4, iron); rectZ(c, 5, 13, 10, 14, iron); // caps
+    rectZ(c, 5, 8, 10, 9, iron); // middle band
+    rectZ(c, 5, 3, 5, 14, iron); rectZ(c, 10, 3, 10, 14, iron); // side posts
+    rectZ(c, 7, 0, 8, 2, iron); // hanging loop
+    rectZ(c, 7, 11, 8, 12, base(0xffffff));
   }),
   ladder: mk((c) => {
-    rectZ(c, 1, 0, 2, 15, base(0x8a6a3a));
-    rectZ(c, 13, 0, 14, 15, base(0x8a6a3a));
-    rectZ(c, 1, 0, 1, 15, base(0xa48050));
-    rectZ(c, 13, 0, 13, 15, base(0xa48050));
-    for (let v = 1; v < 16; v += 4) {
-      rectZ(c, 1, v, 14, v + 1, base(0xa07a44));
-      rectZ(c, 1, v, 14, v, base(0xb89058));
+    // Vanilla ladder (measured): rails one texel wide at columns 2 and 13; rungs two texels
+    // tall every four rows starting at row 1, lit texel on top of each rung.
+    rectZ(c, 2, 0, 2, 15, base(0x6e5636));
+    rectZ(c, 13, 0, 13, 15, base(0x6e5636));
+    for (const v of [1, 5, 9, 13]) {
+      rectZ(c, 3, v, 12, v, base(0xb89050));
+      rectZ(c, 3, v + 1, 12, v + 1, base(0x8a6c3c));
     }
   }),
   door_top: mk((c) => {
-    planky(c, RAMPS.oak, { seed: 69 });
-    const s06 = shadeRGB(OAKC, 0.6), s062 = shadeRGB(OAKC, 0.62);
-    rectZ(c, 0, 0, 15, 0, s06); rectZ(c, 0, 0, 0, 15, s06); rectZ(c, 15, 0, 15, 15, s06);
-    rectZ(c, 5, 3, 10, 8, s06);
-    rectZ(c, 6, 4, 9, 7, base(0xbfe8ff));
-    rectZ(c, 6, 4, 6, 4, base(0xffffff));
-    rectZ(c, 7, 5, 7, 5, base(0xe8f8ff));
-    rectZ(c, 9, 7, 9, 7, base(0x9fd4ee));
-    rectZ(c, 8, 4, 8, 7, s062);
-    rectZ(c, 6, 6, 9, 6, s062);
-    rectZ(c, 0, 11, 2, 12, shadeRGB(OAKC, 0.5));
+    // Vanilla oak door top (measured texel map): vertical boards, centre seam cols 7-8, and
+    // TWO window rows whose panes are transparent holes (you see through the door windows).
+    for (let ty = 0; ty < 16; ty++) for (let tx = 0; tx < 16; tx++) {
+      let t = 0.42 + hash01(tx >> 2, 0, 691) * 0.22 + hash01(tx, ty, 692) * 0.20;
+      if (tx % 4 === 3) t -= 0.26;
+      rectZ(c, tx, ty, tx, ty, toneAt(RAMPS.oak, t));
+    }
+    const dark = shadeRGB(OAKC, 0.55), lite = shadeRGB(OAKC, 0.85);
+    rectZ(c, 15, 0, 15, 15, dark); // right edge frame
+    rectZ(c, 7, 0, 7, 15, dark); rectZ(c, 8, 0, 8, 15, shadeRGB(OAKC, 0.68)); // centre seam
+    const win = (top: number): void => {
+      rectZ(c, 2, top, 6, top, dark); rectZ(c, 8, top, 12, top, dark); rectZ(c, 7, top, 7, top, lite);
+      rectZ(c, 2, top + 1, 2, top + 3, dark); rectZ(c, 13, top + 1, 13, top + 3, lite);
+      rectZ(c, 3, top + 1, 6, top + 3, [0, 0, 0], 0); // transparent panes
+      rectZ(c, 9, top + 1, 12, top + 3, [0, 0, 0], 0);
+      rectZ(c, 2, top + 4, 13, top + 4, lite); // lit sill
+    };
+    win(2); win(7);
+    rectZ(c, 0, 4, 1, 4, base(0x9a9aa2)); rectZ(c, 0, 5, 1, 5, shadeRGB(base(0x9a9aa2), 0.7)); // hinge
+    // third window frame begins at the bottom edge (panes continue below the tile split)
+    rectZ(c, 2, 13, 6, 13, dark); rectZ(c, 8, 13, 12, 13, dark);
+    rectZ(c, 11, 14, 12, 14, shadeRGB(OAKC, 0.6)); rectZ(c, 13, 14, 13, 14, shadeRGB(OAKC, 0.75));
   }),
   door_bottom: mk((c) => {
-    planky(c, RAMPS.oak, { seed: 69 });
-    const s06 = shadeRGB(OAKC, 0.6);
-    rectZ(c, 0, 15, 15, 15, s06); rectZ(c, 0, 0, 0, 15, s06); rectZ(c, 15, 0, 15, 15, s06);
-    rectZ(c, 4, 4, 11, 12, shadeRGB(OAKC, 0.62));
-    rectZ(c, 5, 5, 10, 11, shadeRGB(OAKC, 0.82));
-    rectZ(c, 5, 5, 10, 5, shadeRGB(OAKC, 1.08));
-    rectZ(c, 10, 5, 10, 11, shadeRGB(OAKC, 0.68));
-    rectZ(c, 12, 2, 13, 4, base(0x8f8f98));
-    rectZ(c, 12, 2, 12, 2, base(0xe8e8ee));
-    rectZ(c, 13, 3, 13, 3, base(0x55555e));
-    rectZ(c, 0, 3, 2, 4, shadeRGB(OAKC, 0.5));
-    rectZ(c, 0, 12, 2, 13, shadeRGB(OAKC, 0.5));
+    // Vanilla oak door bottom (measured): plain vertical boards, centre seam, frame lines
+    // at rows 3 and 9, dark bottom edge, hinge plates left, handle right.
+    for (let ty = 0; ty < 16; ty++) for (let tx = 0; tx < 16; tx++) {
+      let t = 0.42 + hash01(tx >> 2, 0, 691) * 0.22 + hash01(tx, ty, 692) * 0.20;
+      if (tx % 4 === 3) t -= 0.26;
+      rectZ(c, tx, ty, tx, ty, toneAt(RAMPS.oak, t));
+    }
+    const dark = shadeRGB(OAKC, 0.55);
+    rectZ(c, 15, 0, 15, 15, dark);
+    rectZ(c, 7, 0, 7, 15, dark); rectZ(c, 8, 0, 8, 15, shadeRGB(OAKC, 0.68));
+    rectZ(c, 2, 3, 6, 3, dark); rectZ(c, 8, 3, 12, 3, dark);
+    rectZ(c, 2, 9, 6, 9, dark); rectZ(c, 9, 9, 13, 9, dark);
+    rectZ(c, 0, 15, 15, 15, dark);
+    rectZ(c, 0, 10, 1, 11, base(0x8f8f98)); // hinge plates
+    rectZ(c, 14, 4, 15, 4, base(0x55555e)); rectZ(c, 14, 5, 14, 5, base(0x9a9aa2)); // handle
   }),
   bed_top: mk((c) => {
     const red = base(0xb03030);
@@ -1175,7 +1255,7 @@ export const PAINTERS: Record<string, Def> = {
     const wood = base(0x8a6a3a);
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       const xm = Math.floor(x / K) % 3;
-      const f = 0.85 + (xm === 0 ? -0.18 : xm === 1 ? 0.08 : 0) + c.rnd(x, y, 26) * 0.1;
+      const f = 0.85 + (xm === 0 ? -0.18 : xm === 1 ? 0.08 : 0) + hash01(xm, Math.floor(y / K), 26) * 0.12;
       c.set(x, y, shadeRGB(wood, f));
     }
     rectZ(c, 0, 2, 15, 3, base(0x4a4a50)); rectZ(c, 0, 2, 15, 2, base(0x6a6a72));
@@ -1183,11 +1263,12 @@ export const PAINTERS: Record<string, Def> = {
   }),
   barrel_top: mk((c) => {
     planky(c, BARREL_RAMP, { seed: 71 });
-    const cx = (N - 1) / 2, iron = base(0x4a4a50);
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const d = Math.hypot(x - cx, y - cx);
-      if (d > 6.5 * K && d < 7.6 * K) c.set(x, y, iron);
-    }
+    // Vanilla barrel top is plain planks with a dark rim texel border and a knot -- no iron ring
+    // (measured: essentially no grey texels in barrel_top.png).
+    const rim = base(0x685030), knot = base(0x7a5c34);
+    rectZ(c, 0, 0, 15, 0, rim); rectZ(c, 0, 15, 15, 15, rim);
+    rectZ(c, 0, 0, 0, 15, rim); rectZ(c, 15, 0, 15, 15, rim);
+    rectZ(c, 7, 7, 8, 8, knot);
   }),
   spark_dust: mk((c) => sparkDust(c, false)),
   spark_dust_on: mk((c) => sparkDust(c, true)),
@@ -1270,39 +1351,47 @@ export const PAINTERS: Record<string, Def> = {
   tall_grass: mk((c) => tallGrassPaint(c)),
   fern: mk((c) => {
     const gr = (v: number): RGB => [v, v, v];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 6; i++) {
       const dir = i % 2 ? 1 : -1;
-      for (let s = 0; s < 8; s++) {
-        const x16 = 7 + dir * s, y16 = 14 - i * 2 - Math.floor(s * 0.7);
-        rectZ(c, x16, y16, x16, y16, gr(130 + Math.floor(c.rnd(s, i, 61) * 70)), TINT);
-        if (s % 2) rectZ(c, x16, y16 - 1, x16, y16 - 1, gr(170), TINT);
+      for (let s2 = 0; s2 < 7; s2++) {
+        const x16 = 7 + dir * s2, y16 = 14 - i - Math.floor(s2 * 0.7);
+        rectZ(c, x16, y16, x16, y16, gr(92 + Math.floor(c.rnd(s2, i, 61) * 64)), TINT);
+        if (s2 % 2) rectZ(c, x16, y16 - 1, x16, y16 - 1, gr(142), TINT);
       }
     }
-    rectZ(c, 7, 4, 8, 15, gr(120), TINT);
-    rectZ(c, 7, 4, 7, 15, gr(150), TINT);
+    rectZ(c, 7, 4, 8, 15, gr(92), TINT);
+    rectZ(c, 7, 4, 7, 15, gr(118), TINT);
   }),
-  flower_red: mk((c) => flowerPaint(c, 0xd83030, 0x2a2a2a)),
-  flower_yellow: mk((c) => flowerPaint(c, 0xf2d843, 0xc88a20)),
-  flower_blue: mk((c) => flowerPaint(c, 0x4a70e0, 0xf0e060)),
-  mushroom_brown: mk((c) => mushroomPaint(c, 0x8a6a4a, false)),
-  mushroom_red: mk((c) => mushroomPaint(c, 0xd03030, true)),
+  flower_red: mk((c) => flowerPaint(c, 0xd8321e, 0x5a4a16, 5, 9, 2)),
+  flower_yellow: mk((c) => flowerPaint(c, 0xf2d843, 0xc88a20, 7, 10, 2, 1, true)),
+  flower_blue: mk((c) => flowerPaint(c, 0x4868e8, 0x24388f, 3, 7, 3, 1)),
+  mushroom_brown: mk((c) => mushroomPaint(c, 0xa87f52, false, 8)),
+  mushroom_red: mk((c) => mushroomPaint(c, 0xd83428, true)),
   dead_bush: mk((c) => {
-    const w = Math.max(2, Math.round(K)), x0 = Math.round(N / 2 - w / 2);
-    crossSprite(c, (x, y) => {
-      const u = x / K, v = y / K;
-      if (x >= x0 && x < x0 + w && v >= 8) return base(0x7a5a2a);
-      if (Math.abs(u - 7.5) < (14 - v) * 0.9 && v > 2 && v < 12 && c.rnd(x, y, 63) > 0.72) return base(0x8a6a3a);
-      return null;
-    });
-    spriteRim(c);
+    // Sparse grey-brown twigs (vanilla palette #504028/#685030/#986828): a short trunk splitting
+    // into a few bare diagonal branches, texel by texel.
+    const twig = (x0: number, y0: number, x1: number, y1: number, col: RGB) => {
+      const steps = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+      for (let s2 = 0; s2 <= steps; s2++) {
+        const tx = Math.round(x0 + (x1 - x0) * (steps ? s2 / steps : 0));
+        const ty = Math.round(y0 + (y1 - y0) * (steps ? s2 / steps : 0));
+        rectZ(c, tx, ty, tx, ty, col);
+      }
+    };
+    const dark = base(0x504028), mid = base(0x685030), lite = base(0x986828);
+    twig(7, 15, 7, 10, dark);
+    twig(7, 11, 4, 5, mid); twig(7, 10, 10, 4, mid); twig(7, 12, 11, 8, dark);
+    twig(4, 5, 3, 2, lite); twig(10, 4, 12, 2, lite); twig(6, 8, 5, 6, lite);
+    twig(7, 13, 5, 13, mid); twig(7, 14, 9, 14, mid);
   }),
   cactus_side: mk((c) => {
     const green = base(0x59822d);
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const xm = Math.floor(x / K);
+      const xm = Math.floor(x / K), ym = Math.floor(y / K);
       if (xm < 1 || xm > 14) continue;
-      const f = (xm % 4 === 2 ? 0.78 : xm % 4 === 3 ? 1.08 : 1) + (c.rnd(x, y, 31) > 0.92 ? 0.3 : 0) + c.rnd(x, y, 32) * 0.06;
-      c.set(x, y, shadeRGB(green, f));
+      const spine = hash01(xm, ym, 35) > 0.965;
+      const f = (xm % 4 === 2 ? 0.74 : xm % 4 === 3 ? 1.1 : 1) + hash01(xm, ym, 32) * 0.08;
+      c.set(x, y, spine ? base(0xd8e0c0) : shadeRGB(green, f));
     }
   }),
   cactus_top: mk((c) => {
@@ -1310,73 +1399,59 @@ export const PAINTERS: Record<string, Def> = {
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       const xm = Math.floor(x / K), ym = Math.floor(y / K);
       if (xm < 1 || xm > 14 || ym < 1 || ym > 14) c.set(x, y, edge);
-      else c.set(x, y, shadeRGB(green, 0.9 + c.rnd(x, y, 33) * 0.15));
+      else c.set(x, y, shadeRGB(green, 0.9 + hash01(xm, ym, 33) * 0.18));
     }
   }),
   reeds: mk((c) => {
-    crossSprite(c, (x, y) => {
-      const u = Math.floor(x / K), v = Math.floor(y / K);
-      if (u >= 6 && u <= 9) return shadeRGB(base(0x9ac86a), (v % 5 === 0 ? 0.75 : 1) + c.rnd(x, y, 64) * 0.1);
-      return null;
-    });
-    spriteRim(c);
+    // Vanilla sugar cane: three 2-texel stalks with node bands every 5 texels, lit left column.
+    const stalk = (ux: number, h: number, seed: number) => {
+      for (let ty = 15; ty > 15 - h; ty--) {
+        const node = (15 - ty) % 5 === 4;
+        const f = node ? 0.72 : 1;
+        rectZ(c, ux, ty, ux, ty, shadeRGB(base(0xa8c858), f * (0.9 + hash01(ux, ty, seed) * 0.2)));
+        rectZ(c, ux + 1, ty, ux + 1, ty, shadeRGB(base(0x7aa844), f * (0.9 + hash01(ux + 1, ty, seed + 1) * 0.2)));
+      }
+    };
+    stalk(1, 15, 64); stalk(6, 12, 66); stalk(11, 14, 68);
   }),
-  wheat_0: mk((c) => cropPaint(c, 0, 3, 0x6fbf4a)),
-  wheat_1: mk((c) => cropPaint(c, 1, 3, 0x7fc04a)),
-  wheat_2: mk((c) => cropPaint(c, 2, 3, 0xa8b848)),
-  wheat_3: mk((c) => cropPaint(c, 3, 3, 0xc8a840, 0xe8c860)),
-  carrot_0: mk((c) => cropPaint(c, 0, 2, 0x4faa3a)),
-  carrot_1: mk((c) => cropPaint(c, 1, 2, 0x4faa3a)),
+  // Crop greens measured from vanilla stage files (#088808/#00b018 wheat, #287028 carrot,
+  // #287028/#489028/#58a830 potato) -- far darker and more saturated than the old pastels.
+  wheat_0: mk((c) => cropPaint(c, 0, 3, 0x2e8a26)),
+  wheat_1: mk((c) => cropPaint(c, 1, 3, 0x2e8a26)),
+  wheat_2: mk((c) => cropPaint(c, 2, 3, 0x5d9430)),
+  wheat_3: mk((c) => cropPaint(c, 3, 3, 0x7a9a38, 0xe0b868)),
+  carrot_0: mk((c) => cropPaint(c, 0, 2, 0x2f7a28)),
+  carrot_1: mk((c) => cropPaint(c, 1, 2, 0x2f7a28)),
   carrot_2: mk((c) => {
-    cropPaint(c, 2, 2, 0x3f9a30);
-    for (let gx = 2; gx < 15; gx += 4) {
-      rectZ(c, gx, 14, gx + 1, 15, base(0xf08030));
-      rectZ(c, gx, 14, gx, 14, base(0xffa050));
-    }
+    cropPaint(c, 2, 2, 0x2f7a28);
+    for (let gx = 2; gx < 15; gx += 4) rectZ(c, gx, 15, gx + 1, 15, base(0xf08030));
   }),
-  potato_0: mk((c) => cropPaint(c, 0, 2, 0x5fa04a)),
-  potato_1: mk((c) => cropPaint(c, 1, 2, 0x5fa04a)),
+  potato_0: mk((c) => cropPaint(c, 0, 2, 0x35802a)),
+  potato_1: mk((c) => cropPaint(c, 1, 2, 0x35802a)),
   potato_2: mk((c) => {
-    cropPaint(c, 2, 2, 0x4f9040);
-    for (let gx = 3; gx < 15; gx += 5) {
-      rectZ(c, gx, 13, gx + 1, 14, base(0xd8b060));
-      rectZ(c, gx, 13, gx, 13, base(0xe8c880));
-    }
+    cropPaint(c, 2, 2, 0x3d8a2e);
+    for (let gx = 3; gx < 15; gx += 5) rectZ(c, gx, 14, gx + 1, 15, base(0xd8b060));
   }),
   pumpkin_side: mk((c) => {
     const orange = base(0xd67a1a), edge = base(0xa85a10);
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       const xm = Math.floor(x / K), ym = Math.floor(y / K);
       if (ym < 1 || ym > 14) { c.set(x, y, edge); continue; }
-      const f = (xm % 5 === 0 ? 0.72 : xm % 5 === 1 ? 1.1 : 1) + c.rnd(x, y, 34) * 0.08;
+      const f = (xm % 5 === 0 ? 0.66 : xm % 5 === 1 ? 1.12 : 1) + hash01(xm, ym, 34) * 0.10;
       c.set(x, y, shadeRGB(orange, f));
     }
   }),
   pumpkin_top: mk((c) => {
-    const orange = base(0xd67a1a), stem = base(0x5a8a2a);
+    const orange = base(0xd67a1a), stem = base(0x6a6a1e);
     const cx = (N - 1) / 2;
     for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
       if (Math.abs(x - cx) < 1.5 * K && Math.abs(y - cx) < 1.5 * K) { c.set(x, y, stem); continue; }
-      const f = (Math.hypot(x - cx, y - cx) > 7 * K ? 0.78 : 1) + c.rnd(x, y, 35) * 0.08;
+      const f = (Math.hypot(x - cx, y - cx) > 7 * K ? 0.78 : 1) + hash01(Math.floor(x / K), Math.floor(y / K), 35) * 0.08;
       c.set(x, y, shadeRGB(orange, f));
     }
   }),
-  melon_side: mk((c) => {
-    const green = base(0x6fae4a);
-    const per = Math.max(1, Math.round(N / (2.6 * K)));
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const f = (cellNoise(x / (2.6 * K), y / (1.1 * K), per, 36) > 0.5 ? 0.66 : 1.06) + c.rnd(x, y, 37) * 0.08;
-      c.set(x, y, shadeRGB(green, f));
-    }
-  }),
-  melon_top: mk((c) => {
-    const green = base(0x6fae4a);
-    const per = Math.max(1, Math.round(N / (2.6 * K)));
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const f = (cellNoise(y / (2.6 * K), x / (1.1 * K), per, 36) > 0.5 ? 0.66 : 1.06) + c.rnd(x, y, 37) * 0.08;
-      c.set(x, y, shadeRGB(green, f));
-    }
-  }),
+  melon_side: mk((c) => melonStripes(c, false)),
+  melon_top: mk((c) => melonStripes(c, true)),
   crack_0: mk(crackPaint(0)), crack_1: mk(crackPaint(1)), crack_2: mk(crackPaint(2)),
   crack_3: mk(crackPaint(3)), crack_4: mk(crackPaint(4)), crack_5: mk(crackPaint(5)),
   crack_6: mk(crackPaint(6)), crack_7: mk(crackPaint(7)), crack_8: mk(crackPaint(8)),
@@ -1401,16 +1476,18 @@ export const PAINTERS: Record<string, Def> = {
     }
   }),
   portal: mk((c) => {
-    const deep = base(0x5a1a9a), bright = base(0xc06aff);
-    const per = Math.max(1, Math.round(N / (2 * K)));
-    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-      const t = cellNoise(x / (2 * K), y / (2 * K), per, 35);
-      c.set(x, y, [deep[0] + (bright[0] - deep[0]) * t, deep[1] + (bright[1] - deep[1]) * t, deep[2] + (bright[2] - deep[2]) * t], 200);
+    // Vanilla nether portal (measured): deep purples #4000b0/#4800b8 with #7018d0 highlights in
+    // soft texel swirls -- sampled per texel from two stretched cell-noise octaves.
+    const deep = base(0x3d00a8), mid = base(0x5708c8), bright = base(0x8a3ffc);
+    for (let ty = 0; ty < 16; ty++) for (let tx = 0; tx < 16; tx++) {
+      const t = cellNoise(tx / 2.2, ty / 2.2, 8, 35) * 0.65 + cellNoise(tx / 1.2, ty / 1.2, 14, 36) * 0.35;
+      const col = t < 0.45 ? deep : t < 0.75 ? mid : bright;
+      rectZ(c, tx, ty, tx, ty, shadeRGB(col, 0.92 + hash01(tx, ty, 37) * 0.16), 205);
     }
   }),
   oak_sapling: mk((c) => saplingPaint(c, 0x6a4f2c, 0x4d9a34, false)),
-  birch_sapling: mk((c) => saplingPaint(c, 0xd8d0c0, 0x74b34a, false)),
-  spruce_sapling: mk((c) => saplingPaint(c, 0x4a3320, 0x2f6b3a, true)),
+  birch_sapling: mk((c) => saplingPaint(c, 0x5a4632, 0x7cb84e, false, true)),
+  spruce_sapling: mk((c) => saplingPaint(c, 0x4a3320, 0x2c4a30, true)),
 };
 
 // ------------------------------------------------------------------ spark & track furniture
@@ -1477,83 +1554,157 @@ function trackStraight(c: PainterCtx, slope: boolean): void {
 // pixels instead of snapping to the old 4px texel grid.
 
 function tallGrassPaint(c: PainterCtx): void {
-  const w = Math.max(1, Math.round(K / 2));
-  for (let i = 0; i < 10; i++) {
-    const gx = 1 + Math.floor(c.rnd(i, 0, 51) * 14);
-    const x0 = Math.round(gx * K);
-    const h16 = 6 + Math.floor(c.rnd(i, 0, 52) * 9);
-    const tone = 130 + Math.floor(c.rnd(i, 0, 53) * 70);
+  // Vanilla short grass: texel-wide blades from the base, grey values ~0x70-0xb8 (the biome tint
+  // does the colour), tips a texel lighter, occasional lean near the top.
+  for (let i = 0; i < 15; i++) {
+    let tx = Math.floor(c.rnd(i, 0, 51) * 16);
+    const h = 7 + Math.floor(c.rnd(i, 0, 52) * 8); // 7-14 texels
+    const tone = 118 + Math.floor(c.rnd(i, 0, 53) * 66);
     const leanDir = i % 2 === 0 ? 1 : -1;
-    for (let yy = N - 1; yy >= N - Math.round(h16 * K); yy--) {
-      const v = yy / K;
-      const lean = v < 15 - h16 + 3 ? leanDir * K : 0;
-      const t = Math.max(0, Math.min(255, v > 15 - h16 + 2 ? tone - 20 : tone + 30));
-      for (let j = 0; j < w; j++) c.set(x0 + lean + j, yy, [t, t, t], TINT);
+    for (let s2 = 0; s2 < h; s2++) {
+      const ty = 15 - s2;
+      if (s2 >= h - 3 && c.rnd(i, s2, 54) > 0.55) tx = Math.max(0, Math.min(15, tx + leanDir));
+      const v = s2 >= h - 2 ? tone + 26 : tone;
+      rectZ(c, tx, ty, tx, ty, [v, v, v], TINT);
     }
   }
 }
 
-function flowerPaint(c: PainterCtx, petalHex: number, centerHex: number): void {
+function flowerPaint(c: PainterCtx, petalHex: number, centerHex: number, top: number, bot: number, halfW: number, jagged = 0, blob = false): void {
   const petal = base(petalHex), center = base(centerHex);
-  const w = Math.max(2, Math.round(K));
-  const x0 = Math.round(N / 2 - w / 2);
+  const edgeCol: RGB = [Math.round(petal[0] * 0.62 + 205 * 0.38), Math.round(petal[1] * 0.62 + 118 * 0.38), Math.round(petal[2] * 0.62 + 26 * 0.38)];
+  // Vanilla heads are FLAT filled blobs a few texels across (poppy 5 wide rows 4-8, dandelion
+  // rows 2-5, cornflower wide and jagged rows 3-7), drawn per texel with per-texel shade hash.
+  const mid = Math.round((top + bot) / 2);
   crossSprite(c, (x, y) => {
-    const u = x / K, v = y / K;
-    const dx = u - 7.5, dy = v - 5;
-    const d = dx * dx + dy * dy;
-    if (d < 2.2) return center;
-    if (d < 9.5 && !(Math.abs(dx) > 1.6 && Math.abs(dy) > 1.6)) return shadeRGB(petal, dy < 0 || dx < 0 ? 1.08 : 0.86);
-    if (x >= x0 && x < x0 + w && v >= 8) return x < N / 2 ? base(0x4a9a34) : base(0x387a26);
-    if (u >= 5 && u < 7 && Math.floor(v) === 12) return base(0x4a9a30);
-    if (Math.floor(u) === 5 && Math.floor(v) === 11) return base(0x5aaa3a);
-    if (u >= 9 && u < 11 && Math.floor(v) === 10) return base(0x4a9a30);
-    if (Math.floor(u) === 10 && Math.floor(v) === 9) return base(0x5aaa3a);
+    const u = Math.floor(x / K), v = Math.floor(y / K);
+    if (v >= top && v <= bot) {
+      const rowHalf = halfW - (v === top || v === bot ? 1 : 0);
+      if (u >= 7 - rowHalf && u <= 7 + rowHalf) {
+        const corner = (v === top || v === bot) && (u === 7 - rowHalf || u === 7 + rowHalf);
+        if (!corner) {
+          if (v === mid && u === 7) return center;
+          if (halfW >= 3 && v === mid && (u === 6 || u === 8)) return shadeRGB(center, 1.25);
+          if (jagged && (u === 7 - rowHalf || u === 7 + rowHalf) && hash01(u, v, 32) < 0.35) return null;
+          const f = (v <= mid ? 1.10 : 0.88) * (0.88 + hash01(u, v, 31) * 0.24);
+          const onEdge = u === 7 - rowHalf || u === 7 + rowHalf || v === top || v === bot;
+          return onEdge && blob ? shadeRGB(edgeCol, f) : shadeRGB(petal, f);
+        }
+      }
+    }
+    if (blob) {
+      if (v === 12 && u >= 5 && u <= 8) return base(0x3d7a24);
+      if (v === 13 && u >= 6 && u <= 10) return shadeRGB(base(0x3d7a24), 0.9 + hash01(u, v, 34) * 0.2);
+      if (v === 14 && u >= 7 && u <= 9) return base(0x356b1e);
+      if (u === 7 && v > bot) return base(0x35701f);
+      return null;
+    }
+    if (u === 7 && v > bot) return shadeRGB(base(0x35701f), 0.85 + hash01(u, v, 33) * 0.3);
+    if (v === 13 && u >= 4 && u <= 5) return base(0x3d7a24);
+    if (v === 14 && u >= 4 && u <= 5) return base(0x356b1e);
+    if (v === 14 && u >= 9 && u <= 10) return base(0x356b1e);
+    if (v === 13 && (u === 3 || u === 11)) return base(0x3d7a24);
+    if (v === 12 && u === 5) return base(0x4c8c2e);
+    if (v === 12 && u >= 9 && u <= 10) return base(0x3d7a24);
+    if (v === 11 && u === 10) return base(0x4c8c2e);
     return null;
   });
   spriteRim(c, 1.15, 0.8);
 }
 
-function mushroomPaint(c: PainterCtx, capHex: number, dots: boolean): void {
+function mushroomPaint(c: PainterCtx, capHex: number, dots: boolean, top = 9): void {
   const cap = base(capHex);
-  const w = Math.max(2, Math.round(K));
-  const x0 = Math.round(N / 2 - w / 2);
+  // Vanilla mushrooms are SHORT (measured texel maps): cap rows `top`..`top+3` (6 wide, then
+  // 8, then 10), stem cols 7-8 only below the cap. Red: top 9, stem rows 13-15.
+  const spots: [number, number][] = [[6, 9], [10, 11]];
   crossSprite(c, (x, y) => {
-    const u = x / K, v = y / K;
-    if (x >= x0 && x < x0 + w && v >= 9) return x < N / 2 ? base(0xe0d0b0) : base(0xb8a888);
-    const iu = Math.floor(u), iv = Math.floor(v);
-    if (iv >= 5 && iv <= 9 && iu >= 4 && iu <= 11 && !(iv === 5 && (iu < 6 || iu > 9))) {
-      if (dots && c.rnd(x, y, 36) > 0.8) return [245, 245, 245];
-      return shadeRGB(cap, iv <= 6 ? 1.1 : iv >= 9 ? 0.72 : 0.92);
-    }
-    return null;
+    const u = Math.floor(x / K), v = Math.floor(y / K);
+    if (u >= 7 && u <= 8 && v >= top + 4) return shadeRGB(base(0xe2d2ac), u === 7 ? 1.02 : 0.86);
+    let shade = -1;
+    if (v === top && u >= 6 && u <= 9) shade = u === 6 ? 1.18 : 1.02;
+    else if (v === top + 1 && u >= 5 && u <= 10) shade = 1.04;
+    else if (v === top + 2 && u >= 4 && u <= 11) shade = u >= 10 ? 0.82 : 0.97;
+    else if (v === top + 3 && u >= 4 && u <= 11) shade = (u === 4 || u >= 10) ? 0.78 : 0.90;
+    if (shade < 0) return null;
+    if (dots && (spots.some(([su, sv]) => su === u && sv === v) || c.rnd(u, v, 36) > 0.96)) return [238, 232, 218];
+    return shadeRGB(cap, shade * (0.96 + hash01(u, v, 35) * 0.08));
   });
   spriteRim(c);
 }
 
+function melonStripes(c: PainterCtx, transposed: boolean): void {
+  // Vanilla melon (measured): rib stripes cycling dark-to-light every 4 texels
+  // (#306820/#508020/#709020/#a8b020) with a wobble down the stripe.
+  const cols: RGB[] = [base(0x3f7d1e), base(0x5d8a20), base(0x7fa324), base(0xa8b020)];
+  for (let ty = 0; ty < 16; ty++) for (let tx = 0; tx < 16; tx++) {
+    const a = transposed ? ty : tx, b = transposed ? tx : ty;
+    const wob = Math.floor(hash01(a, 0, 36) * 2) + (hash01(a, b >> 2, 37) > 0.75 ? 1 : 0);
+    const phase = ((a + wob) % 4 + 4) % 4;
+    rectZ(c, tx, ty, tx, ty, shadeRGB(cols[phase]!, 0.92 + hash01(tx, ty, 38) * 0.16));
+  }
+}
+
 function cropPaint(c: PainterCtx, stage: number, max: number, colorHex: number, ripeHex?: number): void {
   const col = base(colorHex);
-  const h16 = 4 + Math.round((stage / max) * 10);
-  const w = Math.max(1, Math.round(K / 2));
-  for (let i = 0; i < 6; i++) {
-    const gx = 1 + i * 2 + Math.floor(c.rnd(i, 0, 71 + stage) * 2);
-    const cx = Math.round(gx * K);
-    const hh = Math.round((h16 - Math.floor(c.rnd(i, 0, 72 + stage) * 3)) * K);
-    for (let yy = N - 1; yy >= N - hh; yy--) {
-      for (let j = 0; j < w; j++) c.set(cx + j, yy, shadeRGB(col, 0.8 + c.rnd(cx + j, yy, 73 + stage) * 0.4));
+  // Vanilla crop stages in texels (measured): stage0 is a 2-3 texel sprout (16 px total),
+  // mid stages are small leafy tufts, max is full height with ripe grain texels at the top.
+  const hMax = [3, 6, 9, 15][Math.min(3, Math.min(stage, max))]!;
+  const tufts = [3, 4, 6, 8][Math.min(3, Math.min(stage, max))]!;
+  for (let i = 0; i < tufts; i++) {
+    let tx = Math.max(0, Math.min(15, Math.floor(((i + 0.5) * 14) / tufts + (c.rnd(i, 0, 71 + stage) - 0.5) * 3)));
+    const h = Math.max(2, hMax - Math.floor(c.rnd(i, 0, 72 + stage) * 3));
+    for (let s2 = 0; s2 < h; s2++) {
+      const ty = 15 - s2;
+      const f = 0.72 + hash01(tx, ty, 73 + stage) * 0.5;
+      const useCol = ripeHex !== undefined && stage === max && s2 > h * 0.62 ? shadeRGB(base(ripeHex), 0.85 + hash01(tx, ty, 82) * 0.3) : shadeRGB(col, f);
+      rectZ(c, tx, ty, tx, ty, useCol);
+      if (stage >= 2 && s2 < h * 0.6 && hash01(tx, ty, 81 + stage) > 0.55) rectZ(c, Math.min(15, tx + 1), ty, Math.min(15, tx + 1), ty, shadeRGB(col, f * 0.92));
+      if (stage >= 2 && s2 < 3 && hash01(tx, ty, 79 + stage) > 0.45) {
+        const bx = Math.max(0, Math.min(15, tx + (hash01(tx, ty, 80 + stage) > 0.5 ? 1 : -1)));
+        rectZ(c, bx, ty, bx, ty, shadeRGB(col, f * 0.9));
+      }
+      // side leaves on the upper half of taller stages
+      if (stage >= 1 && s2 > h / 3 && hash01(tx, ty, 74 + stage) > 0.5) {
+        const dir = hash01(tx, ty, 75 + stage) > 0.5 ? 1 : -1;
+        const lx = Math.max(0, Math.min(15, tx + dir));
+        rectZ(c, lx, ty, lx, ty, shadeRGB(col, f * 0.85));
+        if (stage >= 2 && hash01(tx, ty, 78 + stage) > 0.65) {
+          const ox = Math.max(0, Math.min(15, tx - dir));
+          rectZ(c, ox, ty, ox, ty, shadeRGB(col, f * 0.8));
+        }
+      }
+      if (s2 >= h - 3 && hash01(tx, ty, 76 + stage) > 0.6) tx = Math.max(0, Math.min(15, tx + (hash01(tx, ty, 77 + stage) > 0.5 ? 1 : -1)));
     }
     if (ripeHex !== undefined && stage === max) {
       const ripe = base(ripeHex);
-      const yTop = N - hh;
-      for (let yy = yTop - K; yy < yTop; yy++) for (let j = 0; j < w + 1; j++) {
-        c.set(cx + j, yy, j === w ? shadeRGB(ripe, 0.85) : ripe);
-      }
+      rectZ(c, tx, Math.max(0, 15 - h), tx, Math.max(0, 15 - h), ripe);
+      rectZ(c, tx, Math.max(0, 14 - h), tx, Math.max(0, 14 - h), shadeRGB(ripe, 0.85));
     }
   }
   spriteRim(c, 1.1, 0.82);
 }
 
-function saplingPaint(c: PainterCtx, trunkHex: number, leafHex: number, spruce: boolean): void {
+function saplingPaint(c: PainterCtx, trunkHex: number, leafHex: number, spruce: boolean, dense = false): void {
   const trunk = base(trunkHex), leaf = base(leafHex);
+  if (dense) {
+    // Birch sapling (measured texel map): a dense leaf blob rows 0-13, cols 3-12, with bright
+    // tip texels; the stem is barely visible at the bottom centre.
+    crossSprite(c, (x, y) => {
+      const u = Math.floor(x / K), v = Math.floor(y / K);
+      const d1 = ((u - 7.5) / 4.8) ** 2 + ((v - 6.8) / 6.4) ** 2;
+      const d2 = ((u - 6.2) / 3.4) ** 2 + ((v - 9.5) / 4.2) ** 2;
+      const d3 = ((u - 10.3) / 2.3) ** 2 + ((v - 4.2) / 2.6) ** 2;
+      const m = Math.min(d1, d2, d3);
+      if (m < 1 && c.rnd(u, v, 37) > (m > 0.72 ? 0.38 : 0.05)) {
+        const tip = c.rnd(u, v, 39) > 0.9;
+        return shadeRGB(leaf, tip ? 1.25 : 0.70 + c.rnd(u, v, 38) * 0.45);
+      }
+      if (u >= 7 && u <= 8 && v >= 14) return trunk;
+      return null;
+    });
+    spriteRim(c);
+    return;
+  }
   const w = Math.max(2, Math.round(K));
   const x0 = Math.round(N / 2 - w / 2);
   const yTrunk = spruce ? 10 : 9;
@@ -1568,6 +1719,10 @@ function saplingPaint(c: PainterCtx, trunkHex: number, leafHex: number, spruce: 
     : [[7.5, 15, 7.6, 7.4], [7.6, 7.4, 4.2, 4.6], [7.6, 7.4, 8.2, 2.6], [7.6, 7.4, 11.8, 5.2]];
   crossSprite(c, (x, y) => {
     const u = x / K, v = y / K;
+    for (const [cu, cv, cr] of clusters) {
+      const du = (u - cu) / cr, dv = (v - cv) / (cr * 0.82);
+      if (du * du + dv * dv < 1 && c.rnd(Math.floor(u), Math.floor(v), 37) > 0.16) return shadeRGB(leaf, 0.72 + c.rnd(Math.floor(u), Math.floor(v), 38) * 0.5);
+    }
     if (x >= x0 && x < x0 + w && v >= yTrunk) return trunk;
     for (const [tx0, ty0, tx1, ty1] of twigs) {
       const dx = tx1 - tx0, dy = ty1 - ty0;
@@ -1575,10 +1730,6 @@ function saplingPaint(c: PainterCtx, trunkHex: number, leafHex: number, spruce: 
       const tt = Math.max(0, Math.min(1, ((u - tx0) * dx + (v - ty0) * dy) / len2));
       const px = tx0 + dx * tt, py = ty0 + dy * tt;
       if ((u - px) * (u - px) + (v - py) * (v - py) < 0.36) return trunk;
-    }
-    for (const [cu, cv, cr] of clusters) {
-      const du = (u - cu) / cr, dv = (v - cv) / (cr * 0.82);
-      if (du * du + dv * dv < 1 && c.rnd(x, y, 37) > 0.16) return shadeRGB(leaf, 0.78 + c.rnd(x, y, 38) * 0.45);
     }
     return null;
   });
@@ -1592,46 +1743,39 @@ function saplingPaint(c: PainterCtx, trunkHex: number, leafHex: number, spruce: 
  */
 function crackPaint(stage: number): (c: PainterCtx) => void {
   return (c: PainterCtx): void => {
-  const R = N - 1, k = K;
-  let seed = 0x9e3779b9;
-  const rnd = () => { seed = (seed * 1103515245 + 12345) >>> 0; return seed / 4294967296; };
-  const ink = (x: number, y: number, a: number): void => {
-    const xi = Math.round(x), yi = Math.round(y);
-    if (xi < 0 || yi < 0 || xi > R || yi > R) return;
-    if ((c.buf[(yi * N + xi) * 4 + 3] ?? 0) < a) c.set(xi, yi, [26, 24, 22], a);
-  };
-  const t = stage / 9;
-  const fissure = (x0: number, y0: number, dir: number, len: number, alpha: number, wobble: number): void => {
-    let x = x0, y = y0, a = dir;
-    for (let i = 0; i < len; i++) {
-      ink(x, y, alpha);
-      a += (rnd() - 0.5) * wobble;
-      x += Math.cos(a); y += Math.sin(a);
-      if (x < -3 || y < -3 || x > R + 3 || y > R + 3) break;
+    // Vanilla destroy stages are sparse jagged hairlines on the texel grid, growing denser with
+    // stage -- not a dense spiderweb. Random-walk texel paths from the centre on a fixed seed,
+    // so stage N strictly extends stage N-1.
+    let seed = 0x9e3779b9;
+    const rnd = () => { seed = (seed * 1103515245 + 12345) >>> 0; return seed / 4294967296; };
+    // Vanilla destroy stages composite as a mid-grey web (RGB ~#666 at partial alpha), growing
+    // from a few hairlines to a dense speckle field -- not near-black sparse scratches.
+    const ink = (tx: number, ty: number, a: number): void => {
+      if (tx < 0 || ty < 0 || tx > 15 || ty > 15) return;
+      const f = 0.82 + hash01(tx, ty, 97) * 0.36;
+      rectZ(c, tx, ty, tx, ty, [104 * f, 102 * f, 98 * f], a);
+    };
+    const alpha = 170 + stage * 6;
+    const arms = 4 + stage * 2;
+    for (let arm = 0; arm < arms; arm++) {
+      let tx = 7 + Math.floor(rnd() * 2), ty = 7 + Math.floor(rnd() * 2);
+      const len = 3 + stage * 2 + Math.floor(rnd() * 3);
+      const dir = Math.floor(rnd() * 4);
+      let dx = [1, -1, 0, 0][dir]!, dy = [0, 0, 1, -1][dir]!;
+      for (let s2 = 0; s2 < len; s2++) {
+        ink(tx, ty, alpha);
+        if (rnd() < 0.35) { const t2 = dx; dx = dy; dy = rnd() < 0.5 ? t2 : -t2; }
+        tx += dx; ty += dy;
+        if (tx < 0 || tx > 15 || ty < 0 || ty > 15) break;
+      }
     }
-  };
-  const arms = 5;
-  for (let arm = 0; arm < arms; arm++) {
-    const dir = (arm / arms) * Math.PI * 2 + 0.35 + rnd() * 0.5;
-    const len = (2.2 + t * 15) * k;
-    fissure(R / 2 + (rnd() - 0.5) * 2 * k, R / 2 + (rnd() - 0.5) * 2 * k, dir, len, 190, 0.45);
-    if (stage >= 3 && rnd() < 0.75) {
-      fissure(R / 2 + Math.cos(dir) * len * 0.5, R / 2 + Math.sin(dir) * len * 0.5, dir + (rnd() < 0.5 ? 0.8 : -0.8), len * (0.3 + t * 0.4), 150, 0.6);
+    for (let i = 0; i < stage * 4; i++) ink(1 + Math.floor(rnd() * 14), 1 + Math.floor(rnd() * 14), Math.max(90, alpha - 15));
+    if (stage >= 7) {
+      const core = stage - 6;
+      for (let dy = -core; dy <= core; dy++) for (let dx = -core; dx <= core; dx++) {
+        if (dx * dx + dy * dy <= core * core && rnd() > 0.25) ink(7 + dx, 7 + dy, 175);
+      }
     }
-  }
-  if (stage >= 5) {
-    const n = Math.round((stage - 4) * 2 * k);
-    for (let i = 0; i < n; i++) {
-      const ang = rnd() * Math.PI * 2, rad = (1.5 + rnd() * 4.5) * k;
-      fissure(R / 2 + Math.cos(ang) * rad, R / 2 + Math.sin(ang) * rad, ang + 1.57, (2 + rnd() * 3) * k, 140, 0.8);
-    }
-  }
-  if (stage >= 7) {
-    const core = Math.max(1, Math.round((stage - 6) * 1.2 * k));
-    for (let dy = -core; dy <= core; dy++) for (let dx = -core; dx <= core; dx++) {
-      if (dx * dx + dy * dy <= core * core && rnd() > 0.35) ink(R / 2 + dx, R / 2 + dy, 225);
-    }
-  }
   };
 }
 
@@ -1734,39 +1878,40 @@ const dyeRamp = (hexv: number, lo: number, hi: number, n: number): RGB[] =>
   Array.from({ length: n }, (_, i) => shadeRGB(base(hexv), lo + (hi - lo) * (i / (n - 1))));
 
 function woolPaint(c: PainterCtx, hexv: number): void {
-  const pal = dyeRamp(hexv, 0.93, 1.08, 5);
-  const cell = Math.max(2, Math.round(K));
-  const per = Math.max(1, Math.round(N / (2.2 * K)));
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const k = (Math.floor(x / cell) + Math.floor(y / cell)) % 2;
-    const n = Math.floor(cellNoise(x / (2.2 * K), y / (2.2 * K), per, 41) * 3);
-    const corner = x % cell === 0 && y % cell === 0 ? 1 : 0;
-    c.set(x, y, pal[Math.min(4, n + k + corner)]!);
+  // Woven texel checker with a wider value spread: vanilla wool's neighbour delta is ~9-11; the
+  // old 0.93-1.08 palette measured 1-4 (a flat gradient). Sampled per texel.
+  const pal = dyeRamp(hexv, 0.86, 1.12, 6);
+  for (let ty = 0; ty < 16; ty++) for (let tx = 0; tx < 16; tx++) {
+    const k = (tx + ty) % 2;
+    const n = Math.floor(cellNoise(tx / 2.2, ty / 2.2, 8, 41) * 3);
+    const corner = (ty % 2 === 0 && tx % 2 === 0) ? 1 : 0;
+    rectZ(c, tx, ty, tx, ty, pal[Math.min(5, n + k + corner)]!);
   }
 }
 
 /** Carpet: same cloth as wool seen from above, so finer and flatter. */
 function carpetPaint(c: PainterCtx, hexv: number): void {
-  const pal = dyeRamp(hexv, 0.92, 1.06, 4);
-  const per = Math.max(1, Math.round(N / (2 * K)));
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const n = Math.floor(cellNoise(x / (2 * K), y / (2 * K), per, 43) * 4);
-    const band = (x + y) % (3 * K) < K ? 1 : 0;
-    c.set(x, y, pal[Math.min(3, n + band)]!);
+  const pal = dyeRamp(hexv, 0.88, 1.10, 5);
+  for (let ty = 0; ty < 16; ty++) for (let tx = 0; tx < 16; tx++) {
+    const n = Math.floor(cellNoise(tx / 2, ty / 2, 8, 43) * 4);
+    const band = (tx + ty) % 3 === 0 ? 1 : 0;
+    rectZ(c, tx, ty, tx, ty, pal[Math.min(4, n + band)]!);
   }
 }
 
 /** Stained glass: flat tinted pane, lighter bevel, specular streaks; interior stays translucent. */
 function stainedPaint(c: PainterCtx, hexv: number): void {
   const bcol = base(hexv);
-  const t = Math.max(1, Math.round(K / 2));
+  // Vanilla stained glass is the dye colour itself at low alpha (~130) inside a stronger
+  // 1-texel frame -- dark dyes stay dark. Not a saturated opaque pane.
+  const t = K;
   const per = Math.max(1, Math.round(N / (6 * K)));
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    if (x < t || y < t) { c.set(x, y, shadeRGB(bcol, 1.35)); continue; }
-    if (x >= N - t || y >= N - t) { c.set(x, y, shadeRGB(bcol, 0.72)); continue; }
+    if (x < t || y < t) { c.set(x, y, shadeRGB(bcol, 1.35), 240); continue; }
+    if (x >= N - t || y >= N - t) { c.set(x, y, shadeRGB(bcol, 0.72), 240); continue; }
     const s = x + y;
-    if (((s >= 5 * K && s < 5 * K + t) && x < 10 * K) || ((s >= 19 * K && s < 19 * K + t) && x >= 9 * K)) { c.set(x, y, [255, 255, 255], 175); continue; }
-    c.set(x, y, shadeRGB(bcol, 0.96 + valueNoise(x / (6 * K), y / (6 * K), per, 44) * 0.08), 215);
+    if (((s >= 5 * K && s < 6 * K) && x < 10 * K) || ((s >= 19 * K && s < 20 * K) && x >= 9 * K)) { c.set(x, y, [255, 255, 255], 110); continue; }
+    c.set(x, y, shadeRGB(bcol, 0.94 + valueNoise(Math.floor(x / K) / 6, Math.floor(y / K) / 6, per, 44) * 0.10), 130);
   }
 }
 
