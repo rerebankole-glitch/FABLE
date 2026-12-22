@@ -716,9 +716,10 @@ export class Mob extends Entity {
     this.dead = true;
     this.deathTimer = 0.8;
     audio.play(`mob.${this.def.sound}_hurt`, { pos: [this.body.x, this.body.y + 1, this.body.z], pitch: 0.7 });
+    const looting = byPlayer ? (ctx.player.inventory.held?.ench?.looting ?? 0) : 0;
     for (const d of this.def.drops) {
       if (Math.random() > d.chance) continue;
-      const n = d.min + Math.floor(Math.random() * (d.max - d.min + 1));
+      const n = d.min + Math.floor(Math.random() * (d.max - d.min + 1)) + (looting ? Math.floor(Math.random() * (looting + 1)) : 0);
       if (n > 0) ctx.dropItem(this.body.x, this.body.y + 0.5, this.body.z, makeStack(d.item, n), (Math.random() - 0.5) * 2, 3, (Math.random() - 0.5) * 2);
     }
     if (byPlayer && this.def.xp > 0) ctx.spawnXp(this.body.x, this.body.y + 0.5, this.body.z, this.def.xp);
@@ -1253,6 +1254,8 @@ export class XpOrb extends Entity {
 // ------------------------------------------------------------ projectiles
 export class Projectile extends Entity {
   stuck = false;
+  burnOnHit = false;
+  kbOnHit = 0;
   diskSpin: THREE.Object3D | null = null;
   constructor(public kind: 'arrow' | 'fireball' | 'pearl' | 'disk' | 'trident', x: number, y: number, z: number, vx: number, vy: number, vz: number, public fromPlayer: boolean, public damage: number) {
     super(x, y, z, 0.1, 0.1);
@@ -1340,7 +1343,8 @@ export class Projectile extends Entity {
         for (const m of mobsNear) {
           if (m.dead) continue;
           if (Math.abs(m.x - b.x) < m.body.w + 0.2 && Math.abs(m.z - b.z) < m.body.w + 0.2 && b.y > m.y - 0.2 && b.y < m.y + m.body.h + 0.2) {
-            m.damage(this.damage, b.x - b.vx, b.z - b.vz, true, ctx, 0.6);
+            m.damage(this.damage, b.x - b.vx, b.z - b.vz, true, ctx, 0.6 + this.kbOnHit * 0.7);
+            if (this.burnOnHit) m.fireTicks = Math.max(m.fireTicks, 5);
             audio.play('arrowhit', { pos: [b.x, b.y, b.z] });
             // A disk that hits keeps flying in stories but not here: it drops at the hit so you can pick it back up.
             if (this.kind === 'disk' || this.kind === 'trident') ctx.dropItem(b.x, b.y, b.z, makeStack(this.kind === 'disk' ? 'throwing_disk' : 'trident', 1));

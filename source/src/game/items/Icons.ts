@@ -2036,13 +2036,32 @@ function drawProcedural(ctx: CanvasRenderingContext2D, art: string, colors: Reco
 
 const cache = new Map<string, string>();
 const pixelCache = new Map<string, ImageData>();
+const glintCache = new Map<string, string>();
 export const ICON_PX = 64;
 
 // Resource-pack hook: when a pack supplies an item texture it replaces the generated icon.
 let packIconLookup: ((id: string) => HTMLCanvasElement | undefined) | null = null;
 export function setPackIconLookup(fn: (id: string) => HTMLCanvasElement | undefined): void { packIconLookup = fn; }
 /** Drop every cached icon (call after loading/clearing a resource pack). */
-export function invalidateIcons(): void { cache.clear(); pixelCache.clear(); }
+export function invalidateIcons(): void { cache.clear(); pixelCache.clear(); glintCache.clear(); }
+
+/** Vanilla's enchantment glint: diagonal violet bands swept across the sprite, clipped to its
+ * own pixels (source-atop) so the sheen never draws on the slot background behind it. */
+function applyGlint(ctx: CanvasRenderingContext2D): void {
+  const s = ICON_PX;
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-atop';
+  ctx.translate(s / 2, s / 2);
+  ctx.rotate(-Math.PI / 4);
+  const R = s * 1.5;
+  for (let x = -R; x < R; x += 18) {
+    ctx.fillStyle = 'rgba(146, 84, 255, 0.30)';
+    ctx.fillRect(x, -R, 9, R * 2);
+    ctx.fillStyle = 'rgba(214, 172, 255, 0.42)';
+    ctx.fillRect(x + 3, -R, 3, R * 2);
+  }
+  ctx.restore();
+}
 
 function renderIcon(id: string): HTMLCanvasElement {
   const def = ITEMS.get(id);
@@ -2066,6 +2085,7 @@ function renderIcon(id: string): HTMLCanvasElement {
     else drawProcedural(ctx, def.icon.art, colors);
     ctx.restore();
   }
+  if (id === 'enchanted_book') applyGlint(ctx);
   return canvas;
 }
 
@@ -2075,6 +2095,22 @@ export function itemIcon(id: string): string {
   if (cached) return cached;
   const url = renderIcon(id).toDataURL();
   cache.set(id, url);
+  return url;
+}
+
+/** Icon with the enchantment glint baked in (cached per item id) — for enchanted stacks. */
+export function itemIconGlint(id: string): string {
+  const cached = glintCache.get(id);
+  if (cached) return cached;
+  const src = renderIcon(id);
+  const canvas = document.createElement('canvas');
+  canvas.width = ICON_PX; canvas.height = ICON_PX;
+  const ctx = canvas.getContext('2d')!;
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(src, 0, 0);
+  applyGlint(ctx);
+  const url = canvas.toDataURL();
+  glintCache.set(id, url);
   return url;
 }
 

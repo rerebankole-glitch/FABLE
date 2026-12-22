@@ -492,6 +492,8 @@ export function InventoryScreen({ game }: { game: Game }) {
   // armour column + player panel + 2x2 crafting; shared by the survival inventory and the creative "Survival inventory" tab
   const survivalTop = (opts: { extra?: React.ReactNode } = {}) => (
     <div className="inv-top inv-top-survival">
+      {/* Vanilla places the recipe book button at the top-left corner of the panel. */}
+      <button className={'book-btn' + (book ? ' active' : '')} title="Recipe book" aria-label="Recipe book" onMouseDown={(e) => { e.preventDefault(); setBook(!book); }} />
       <div className="armor-col">{[0, 1, 2, 3].map((i) => armorSlot(i))}</div>
       <div className="player-preview">
         <PlayerPreview game={game} />
@@ -508,7 +510,6 @@ export function InventoryScreen({ game }: { game: Game }) {
           <Slot stack={game.craftOutput.get(0)} className="craft-out" onHover={onHover} drag={{ game, c: game.craftOutput, i: 0 }} onClick={(e) => game.slotClick(game.craftOutput, 0, 0, e.shiftKey)} onContext={(e) => game.slotClick(game.craftOutput, 0, 2, e.shiftKey)} />
         </div>
         <div className="craft-under">
-          <button className={'book-btn' + (book ? ' active' : '')} title="Recipe book" aria-label="Recipe book" onMouseDown={(e) => { e.preventDefault(); setBook(!book); }} />
           {opts.extra}
         </div>
       </div>

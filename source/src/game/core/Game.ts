@@ -1214,6 +1214,8 @@ export class Game {
     const p = this.player;
     const held = p.inventory.held;
     const id = p.mode === 'spectator' ? '__none' : held?.id ?? '__hand';
+    const glint = !!held?.ench && Object.keys(held.ench).length > 0;
+    const handKey = id + (glint ? '+g' : '');
     // tinted blocks (grass, leaves, tall grass) follow the biome the player is standing in, like the world mesh does
     const biomeId = this.world ? this.world.getBiome(Math.floor(p.body.x), Math.floor(p.body.z)) : -1;
     // the empty-hand arm re-builds when the uploaded skin changes (or finishes decoding): the arm
@@ -1221,14 +1223,14 @@ export class Game {
     const skinKey = activeSkinKey();
     // a chestplate change re-dresses the empty-hand arm (armour bracer layer below)
     const armorKey = p.inventory.armor.items[1]?.id ?? '';
-    if (id !== this.handItem || this.handSkinKey !== skinKey || this.handArmorKey !== armorKey || (biomeId !== this.handBiome && this.handTinted)) {
-      this.handItem = id;
+    if (handKey !== this.handItem || this.handSkinKey !== skinKey || this.handArmorKey !== armorKey || (biomeId !== this.handBiome && this.handTinted)) {
+      this.handItem = handKey;
       this.handSkinKey = skinKey;
       this.handArmorKey = armorKey;
       this.handBiome = biomeId;
       if (this.handContent) { this.hand.remove(this.handContent); disposeObject(this.handContent); }
       this.handMats = [];
-      this.handContent = this.buildHandContent(id);
+      this.handContent = this.buildHandContent(id, glint);
       if (this.handContent) {
         // The viewmodel is rendered in its own depth-cleared pass (see render()), so it always
         // draws over the world while keeping correct self-occlusion — no depth-test hacks.
@@ -1441,7 +1443,7 @@ export class Game {
     // oversized lump poking out of the sleeve (and it ignored the slim-arm width).
   }
 
-  private buildHandContent(id: string): THREE.Object3D | null {
+  private buildHandContent(id: string, glint = false): THREE.Object3D | null {
     if (id === '__none') return null;
     const g = new THREE.Group();
     // orientation quaternions: local +y -> arm direction, local +z as camera-facing as possible
@@ -1521,7 +1523,7 @@ export class Game {
     // plate spanning the whole 0..1 block in x/y and sitting at z 7.5..8.5 (in 1/16 units). The
     // voxel extrusion is built in that same 0..1 frame (icon up -> +y, bottom-left at the origin),
     // so the FIRST_PERSON display transform in buildItemChain poses it exactly like vanilla.
-    const item = itemModelMesh(id);
+    const item = itemModelMesh(id, false, glint);
     this.handMats.push(item.material as THREE.MeshBasicMaterial);
     // The model spans the 0..1 unit square with its plate on z=0, which is exactly the frame the
     // FIRST_PERSON display transform expects. updateHand applies that transform (including its own
@@ -1709,10 +1711,11 @@ export class Game {
     const matches = tool && tool.kind === def.tool;
     const canHarvest = def.tier === 0 || (matches && tool!.tier >= def.tier);
     let mult = matches ? tool!.speed : 1;
-    if (matches && held?.ench?.swiftness) mult += held.ench.swiftness * held.ench.swiftness + 1;
+    const eff = (held?.ench?.swiftness ?? 0) + (held?.ench?.efficiency ?? 0);
+    if (matches && eff) mult += eff * eff + 1;
     if (def.tool === 'sword' || (tool?.kind === 'sword' && def.shape === 'cross')) mult = 1.5;
     let time = (def.hardness * (canHarvest ? 1.5 : 5)) / mult;
-    if (this.env.underwater) time *= 5;
+    if (this.env.underwater && !this.player.inventory.armor.items[0]?.ench?.aqua_affinity) time *= 5; // Aqua Affinity: full-speed underwater mining
     if (!this.player.body.onGround && !this.player.flying && !this.player.body.inWater) time *= 5;
     if (this.player.hasEffect('haste')) time *= 0.7;
     return Math.max(0.05, time);
@@ -1720,7 +1723,7 @@ export class Game {
 
   damageItem(stack: ItemStack, amount: number): void {
     if (this.player.mode === 'creative' || stack.durability === undefined || amount <= 0) return;
-    const unb = stack.ench?.endurance ?? 0;
+    const unb = (stack.ench?.endurance ?? 0) + (stack.ench?.unbreaking ?? 0);
     if (unb > 0 && Math.random() < unb / (unb + 1)) return;
     stack.durability -= amount;
     if (stack.durability <= 0) {
@@ -1750,13 +1753,19 @@ export class Game {
       this.particles.blockBreakFx(x, y, z, id);
     }
     if (drops && this.player.mode !== 'creative') {
-      const list = def.drops ?? [{ item: def.name, min: 1, max: 1, chance: 1 }];
-      const fortune = this.player.inventory.held?.ench?.fortune ?? 0;
-      for (const d of list) {
-        if (Math.random() > d.chance) continue;
-        let n = d.min + Math.floor(Math.random() * (d.max - d.min + 1));
-        if (fortune && d.item !== def.name && def.tool === 'pickaxe') n += Math.floor(Math.random() * (fortune + 1));
-        if (n > 0 && ITEMS.has(d.item)) this.dropItem(x + 0.5, y + 0.3, z + 0.5, makeStack(d.item, n), (Math.random() - 0.5) * 1.5, 2, (Math.random() - 0.5) * 1.5);
+      const silkTouch = (this.player.inventory.held?.ench?.silk_touch ?? 0) > 0;
+      if (silkTouch && ITEMS.has(def.name)) {
+        // Silk Touch: the block drops itself rather than its usual loot
+        this.dropItem(x + 0.5, y + 0.3, z + 0.5, makeStack(def.name, 1), (Math.random() - 0.5) * 1.5, 2, (Math.random() - 0.5) * 1.5);
+      } else {
+        const list = def.drops ?? [{ item: def.name, min: 1, max: 1, chance: 1 }];
+        const fortune = this.player.inventory.held?.ench?.fortune ?? 0;
+        for (const d of list) {
+          if (Math.random() > d.chance) continue;
+          let n = d.min + Math.floor(Math.random() * (d.max - d.min + 1));
+          if (fortune && d.item !== def.name && def.tool === 'pickaxe') n += Math.floor(Math.random() * (fortune + 1));
+          if (n > 0 && ITEMS.has(d.item)) this.dropItem(x + 0.5, y + 0.3, z + 0.5, makeStack(d.item, n), (Math.random() - 0.5) * 1.5, 2, (Math.random() - 0.5) * 1.5);
+        }
       }
       const xp: Record<number, number> = { [B.COAL_ORE]: 1, [B.COPPER_ORE]: 1, [B.IRON_ORE]: 1, [B.GOLD_ORE]: 2, [B.EMBER_ORE]: 3, [B.CRYSTAL_ORE]: 6, [B.LUMEN]: 1 };
       if (xp[id]) this.spawnXp(x + 0.5, y + 0.5, z + 0.5, xp[id]);
@@ -1887,6 +1896,8 @@ export class Game {
       // the entity must still be in reach and in line of sight at the moment of the swing
       if (m.dead || m.distTo(p.body.x, p.eyeY, p.body.z) > this.entityReach() + m.body.w + 0.5) { audio.play('swing', { volume: 0.3 }); this.attackCooldown = 0.25; return; }
       m.damage(dmg, p.body.x, p.body.z, true, this.entityCtx, held?.ench?.knockback ? 1.6 : 1);
+      const fa = held?.ench?.fire_aspect ?? 0;
+      if (fa > 0) m.fireTicks = Math.max(m.fireTicks, fa * 4);
       this.handKick = 1; // viewmodel digs into the connected hit
       audio.play(crit ? 'crit' : 'hit', { pos: [m.x, m.y + 1, m.z] });
       if (crit) this.particles.hit(m.x, m.y + 1, m.z, true);
@@ -2117,11 +2128,18 @@ export class Game {
       if (charge < 0.15) return;
       const p = this.player;
       const held = p.inventory.held;
-      if (p.mode !== 'creative') { if (p.inventory.main.remove('arrow', 1) < 1) return; store.bump(); }
+      if (p.mode !== 'creative') {
+        if ((held?.ench?.infinity ?? 0) > 0) { if (p.inventory.main.count('arrow') < 1) return; }
+        else if (p.inventory.main.remove('arrow', 1) < 1) return;
+        store.bump();
+      }
       const [dx, dy, dz] = p.lookDir();
       const sp = 12 + charge * 30;
       const dmg = Math.round((2 + charge * 7 + (held?.ench?.power ?? 0) * 1.5) * 2) / 2;
       const a = new Projectile('arrow', p.body.x + dx * 0.5, p.eyeY - 0.1, p.body.z + dz * 0.5, dx * sp, dy * sp, dz * sp, true, dmg);
+      if ((held?.ench?.flame ?? 0) > 0) a.burnOnHit = true;
+      const punch = held?.ench?.punch ?? 0;
+      if (punch > 0) a.kbOnHit = punch;
       this.entities.add(a);
       audio.play('bow', { volume: 0.7 });
       if (held) this.damageItem(held, 1);

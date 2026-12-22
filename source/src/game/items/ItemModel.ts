@@ -23,8 +23,9 @@ export function invalidateItemModels(): void {
   geoCache.clear();
 }
 
-export function itemModelGeometry(id: string): THREE.BufferGeometry {
-  const cached = geoCache.get(id);
+export function itemModelGeometry(id: string, glint = false): THREE.BufferGeometry {
+  const key = glint ? id + '|g' : id;
+  const cached = geoCache.get(key);
   if (cached) return cached;
   const img = itemPixels(id);
   // Extrude at the art's NATIVE resolution, not the (2x upscaled) icon canvas: sampling the icon
@@ -56,7 +57,14 @@ export function itemModelGeometry(id: string): THREE.BufferGeometry {
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     if (!alpha(x, y)) continue;
     const i = at(x, y);
-    const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255;
+    let r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255;
+    if (glint) {
+      // Enchantment sheen baked into the voxels: diagonal violet bands across the sprite,
+      // the held-item counterpart of the icon glint (vanilla scrolls it; FABLE's is static).
+      const band = (x + y) % 10;
+      const a = band < 2 ? 0.5 : band < 4 ? 0.25 : 0;
+      if (a > 0) { r = r * (1 - a) + 0.62 * a; g = g * (1 - a) + 0.35 * a; b = b * (1 - a) + 1.0 * a; }
+    }
     const x0 = x * px, x1 = x0 + px, y0 = (N - 1 - y) * px, y1 = y0 + px, z0 = -depth / 2, z1 = depth / 2;
     // Per-face shading. The ramp is DIRECTIONAL -- a notional light from the upper left -- rather
     // than symmetric: giving the two side walls the same tone made the tool look flat exactly at
@@ -77,7 +85,7 @@ export function itemModelGeometry(id: string): THREE.BufferGeometry {
   geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   geo.setIndex(idx);
   geo.computeBoundingSphere();
-  geoCache.set(id, geo);
+  geoCache.set(key, geo);
   return geo;
 }
 
@@ -86,8 +94,8 @@ export function itemModelGeometry(id: string): THREE.BufferGeometry {
  * materials (the hand pass applies its own light multiplier), world drops use a lambert material so
  * they take scene lighting like every other entity.
  */
-export function itemModelMesh(id: string, lit = false): THREE.Mesh {
-  const geo = itemModelGeometry(id);
+export function itemModelMesh(id: string, lit = false, glint = false): THREE.Mesh {
+  const geo = itemModelGeometry(id, glint);
   const m = lit
     ? new THREE.MeshLambertMaterial({ vertexColors: true })
     : new THREE.MeshBasicMaterial({ vertexColors: true });

@@ -324,6 +324,7 @@ mat('book', 'Book', 'book', { A: '#6e4a22', B: '#d8d0b8', C: '#4a3016' });
 add({ id: 'writable_book', name: 'Book and Quill', type: 'misc', maxStack: 1, icon: { art: 'book', colors: { A: '#7a4a28', B: '#e8dfc8', C: '#c8b898' } }, desc: 'Write your tale. (Writing is not wired yet.)' });
 add({ id: 'written_book', name: 'Written Book', type: 'misc', maxStack: 16, icon: { art: 'book', colors: { A: '#5a3a1a', B: '#d8c8a8', C: '#3f2810' } }, desc: 'Bound and finished — a story in hand.' });
 add({ id: 'knowledge_book', name: 'Book of Knowledge', type: 'misc', maxStack: 1, icon: { art: 'book', colors: { A: '#4b7749', B: '#dce8c8', C: '#2f4f2c' } }, desc: 'For experiments with crafting.' });
+add({ id: 'enchanted_book', name: 'Enchanted Book', type: 'misc', maxStack: 1, icon: { art: 'book', colors: { A: '#8a5a34', B: '#e8dfc8', C: '#5f3d1e' } }, desc: 'A book humming with bound runes. Its glint gives it away.' });
 add({ id: 'lead', name: 'Lead', type: 'misc', maxStack: 64, icon: { art: 'lead', colors: { A: '#b8884a', B: '#7a5326' } }, desc: 'Walk a friend home on a rope.' });
 add({ id: 'wind_charge', name: 'Wind Charge', type: 'misc', maxStack: 64, icon: { art: 'orb', colors: { A: '#e8f4ff', B: '#8ab8d8' } }, desc: 'A swirling gust from the trial chambers. (Throwing is not wired yet.)' });
 add({ id: 'potion', name: 'Potion', type: 'misc', maxStack: 1, icon: { art: 'flask', colors: { A: '#b3cfec', B: '#5d8fc2', C: '#eef4fc', D: '#b85c34', o: '#5d8fc2' } }, desc: 'Brewed at a brewing stand — draughts are FABLE\u2019s bottled potions.' });

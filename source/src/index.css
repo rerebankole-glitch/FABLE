@@ -412,8 +412,6 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
 .slot:hover.slot-drop-ok { box-shadow: inset 0 0 0 2px #fff, inset 0 0 12px rgba(255,255,255,0.65); }
 .slot-drop-ok.slot-cursor, .slot-hover.slot-cursor, .slot-cursor:hover { box-shadow: none; }
 .slot-icon { pointer-events: none; display: block; }
-.slot-ench { filter: drop-shadow(0 0 3px #c060ff) drop-shadow(0 0 1px #fff); animation: enchglow 1.2s infinite alternate; }
-@keyframes enchglow { from { filter: drop-shadow(0 0 2px #c060ff); } to { filter: drop-shadow(0 0 5px #e0a0ff); } }
 .slot-ghost { opacity: 0.4; }
 .slot-count { position: absolute; right: 2px; bottom: 0; font-size: 16px; color: #fff; text-shadow: var(--text-shadow); pointer-events: none; line-height: 1; z-index: 1; }
 .slot-dur { position: absolute; left: 4px; right: 4px; bottom: 4px; height: 4px; background: #000; pointer-events: none; }

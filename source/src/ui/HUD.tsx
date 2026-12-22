@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { store, useStore } from './store';
-import { itemIcon } from '../game/items/Icons';
+import { itemIcon, itemIconGlint } from '../game/items/Icons';
 import { itemDef, maxDurability } from '../game/items/Items';
 import type { ItemStack } from '../game/core/types';
 import { Btn } from './components';
@@ -36,10 +36,10 @@ export function Slot({ stack, selected, onClick, onContext, size = 40, dim, high
     registerSlot(el, drag.game, drag.c, drag.i, setHov);
     return () => unregisterSlot(el);
   }, [drag]);
-  const url = stack ? itemIcon(stack.id) : null;
+  const ench = !!(stack?.ench && Object.keys(stack.ench).length > 0);
+  const url = stack ? (ench ? itemIconGlint(stack.id) : itemIcon(stack.id)) : null;
   const max = stack ? maxDurability(stack.id) : 0;
   const dur = stack && max > 0 && stack.durability !== undefined && stack.durability < max ? stack.durability / max : null;
-  const ench = !!(stack?.ench && Object.keys(stack.ench).length > 0);
   const hovered = hov && !!drag;
   const dropOk = hovered && !!drag?.game.player.inventory.cursor && cursorCanDrop(drag.game, drag.c, drag.i);
   return (
@@ -76,7 +76,7 @@ export function Slot({ stack, selected, onClick, onContext, size = 40, dim, high
       onMouseMove={(e) => { onHover?.(stack, e); if (drag) { pointerMoved(e.clientX, e.clientY); slotDragHover(drag.game, drag.c, drag.i); } }}
       onMouseLeave={() => { onHover?.(null); if (drag) slotDragLeave(drag.c, drag.i); }}
     >
-      {url && <img src={url} draggable={false} alt="" className={'slot-icon' + (ench ? ' slot-ench' : '') + (ghost ? ' slot-ghost' : '')} style={{ width: size * 0.89, height: size * 0.89 }} />}
+      {url && <img src={url} draggable={false} alt="" className={'slot-icon' + (ghost ? ' slot-ghost' : '')} style={{ width: size * 0.89, height: size * 0.89 }} />}
       {stack && stack.count > 1 && <span className="slot-count">{stack.count}</span>}
       {dur !== null && (
         <div className="slot-dur"><div className="slot-dur-fill" style={{ width: `${Math.max(0, dur) * 100}%`, background: dur > 0.5 ? '#4c4' : dur > 0.25 ? '#cc4' : '#c44' }} /></div>
