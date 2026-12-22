@@ -1,8 +1,9 @@
 // FABLE offline cache. Version bump = new deploy; old caches are cleared on activate.
 const VERSION = 'fable-__BUILD_ID__';
+const GAME_ENTRY = './game/index.html?v=__BUILD_ID__';
 const SITE_ASSETS = []; // GENERATED_BY_BUILD
 const GAME_ASSETS = []; // GENERATED_BY_BUILD
-const CORE = [...new Set(['./', './index.html', './play.html', './privacy.html', './style.css', './font.css', './manifest.webmanifest', './assets/logo.svg', './assets/icon.svg', './game/index.html', ...SITE_ASSETS, ...GAME_ASSETS])];
+const CORE = [...new Set(['./', './index.html', './play.html', './privacy.html', './style.css', './font.css', './manifest.webmanifest', './assets/logo.svg', './assets/icon.svg', './game/index.html', GAME_ENTRY, ...SITE_ASSETS, ...GAME_ASSETS])];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(CORE)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== VERSION).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {

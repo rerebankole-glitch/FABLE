@@ -5,8 +5,26 @@ import { World } from '../game/world/World';
 import { Environment } from '../game/renderer/Environment';
 import { settings, mesherParamsOf } from '../game/core/Settings';
 
-/** Slowly panning 3D world behind the main menu. */
-export function MenuBackground() {
+const titlePanorama = new URL('../../site/assets/shot-sunset.webp', import.meta.url).href;
+
+/**
+ * The title screen uses a known, composed panorama rather than a randomly seeded camera position.
+ * The procedural preview is still used on the other menu pages, but its random spawn could put the
+ * camera inside a tree or against a cliff and leave the title view looking broken.
+ */
+export function MenuBackground({ titleScreen = false }: { titleScreen?: boolean }) {
+  return titleScreen ? <TitlePanorama /> : <ProceduralMenuBackground />;
+}
+
+function TitlePanorama() {
+  return (
+    <div className="menu-title-backdrop" aria-hidden="true">
+      <img src={titlePanorama} alt="" draggable={false} fetchPriority="low" />
+    </div>
+  );
+}
+
+function ProceduralMenuBackground() {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const canvas = ref.current;
@@ -52,7 +70,9 @@ function boot(canvas: HTMLCanvasElement): () => void {
     let angle = Math.random() * Math.PI * 2;
     let raf = 0;
     let alive = true;
-    const cx = 0.5, cz = 0.5;
+    // Stay in the centre of the opening chunk and well above tree canopies so random world seeds
+    // cannot start the menu camera embedded in leaves or a trunk.
+    const cx = 8, cz = 8;
     const resize = () => {
       const w = canvas.clientWidth || window.innerWidth, h = canvas.clientHeight || window.innerHeight;
       renderer.setSize(w, h, false);
@@ -62,7 +82,7 @@ function boot(canvas: HTMLCanvasElement): () => void {
     window.addEventListener('resize', resize);
     let last = performance.now();
     let lastFrame = 0;
-    let camY = 90;
+    let camY = 120;
     const tint = new THREE.Color(1, 1, 1);
     const frameInterval = 1000 / 30;
     const loop = () => {
@@ -77,10 +97,11 @@ function boot(canvas: HTMLCanvasElement): () => void {
       angle += dt * 0.035;
       dayTime = (dayTime + dt * 60) % 24000;
       world.update(cx, cz);
-      const groundY = world.isLoaded(cx, cz) ? world.surfaceY(Math.floor(cx), Math.floor(cz)) : 70;
-      camY += (Math.max(groundY + 14, 70) - camY) * Math.min(1, dt * 2);
+      const groundY = world.isLoaded(cx, cz) ? world.surfaceY(cx, cz) : 70;
+      const targetY = Math.max(groundY + 32, 104);
+      camY += (targetY - camY) * Math.min(1, dt * 2);
       camera.position.set(cx, camY, cz);
-      camera.rotation.set(-0.22, angle, 0);
+      camera.rotation.set(-0.12, angle, 0);
       env.update(dt, dayTime, camera.position, (x, z) => world.getTop(x, z), true);
       const [near, far] = env.fogRange(world.renderDistance);
       world.setTime(now / 1000);

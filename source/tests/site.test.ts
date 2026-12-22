@@ -41,6 +41,11 @@ console.log('=== service worker precaches only files that exist');
   ok(siteAssets.length > 0, 'site asset list is not empty');
   ok(gameAssets.length > 0, 'game asset list is not empty');
 
+  const entryVersion = /const GAME_ENTRY = '\.\/game\/index\.html\?v=([^']+)'/.exec(sw)?.[1];
+  ok(!!entryVersion, 'service worker precaches the versioned game entry');
+  ok(sw.includes('GAME_ENTRY, ...SITE_ASSETS'), 'service worker installs the versioned game entry');
+  if (entryVersion) ok(read('play.html').includes(`frame.src = 'game/index.html?v=${entryVersion}'`), 'play page opens the matching current game build');
+
   for (const url of [...siteAssets, ...gameAssets]) {
     const p = url.replace(/^\.\//, '');
     ok(existsSync(at(p)), `precached file exists: ${p}`);

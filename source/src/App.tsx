@@ -122,7 +122,7 @@ export default function App() {
     <div className="app" data-screen={screen}>
       {/* The WebGL canvas is kept mounted for the whole session so the renderer context survives screen changes. */}
       <canvas key={session} id={CANVAS_ID} data-session={session} className="game-canvas" style={{ visibility: game && screen !== 'loading' ? 'visible' : 'hidden' }} />
-      {showMenuBg && <MenuBackground />}
+      {showMenuBg && <MenuBackground titleScreen={screen === 'menu'} />}
 
       {screen === 'menu' && <MainMenu />}
       {screen === 'singleplayer' && <SinglePlayer />}
