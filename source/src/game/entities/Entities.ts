@@ -1227,7 +1227,7 @@ export class ItemEntity extends Entity {
     } else {
       // dropped items are the same voxel-extruded model the hand holds (vanilla's extruded sprite),
       // not a flat billboard: they have real thickness and catch the scene light as they spin
-      const mesh = itemModelMesh(stack.id, true);
+      const mesh = itemModelMesh(stack.id, true, !!(stack.ench && Object.keys(stack.ench).length));
       mesh.scale.setScalar(0.35);
       mesh.position.set(-0.175, 0.02, 0);
       this.obj.add(mesh);

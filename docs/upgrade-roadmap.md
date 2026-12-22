@@ -8,6 +8,18 @@ Companion plan: `docs/improvement-prompt.md` (P1–P6); this doc maps the big
 
 ## Stage 1 — Visuals (§2, §12) — largely done in earlier batches
 
+> **Vanilla-exact HUD pass (latest):** hearts/hunger/armour/bubbles are now pixel-exact vanilla
+> 1.21.9 sprites (incl. low-health blink swaps, starving drumstick variants + shake, bursting air
+> bubble); hotbar is vanilla's own 182×22 strip + selection sprite at 2×; XP bar uses vanilla's
+> background/progress sprites; crosshair is the vanilla sprite (difference-blended); container
+> panels are CSS bevels sampled from `inventory.png` (flat #c6c6c6, black keyline, white/#555
+> bevel) so they stay crisp at any size. All tool/weapon item sprites (axe, pickaxe, shovel, hoe,
+> sword per tier, mace, trident, bow, crossbow) are pixel-exact vanilla textures — icons AND the
+> voxel-extruded held models. Enchantment glint is the real vanilla glint texture, scrolling
+> diagonally over inventory icons (CSS mask) and held/dropped items (UV overlay mesh). Bow and
+> crossbow swap their pulling-frame sprites while drawing; the fishing rod uses its cast sprite
+> and fishing is wired for real (cast → wait → bite window → fish/junk catch, rod takes damage).
+
 | Item | Status | Where |
 |---|---|---|
 | 64×64 procedural textures + icons, audited vs vanilla | ✅ | `blocks/painters.ts`, `reference/vanilla-tex/` |

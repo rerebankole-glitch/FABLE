@@ -22,7 +22,7 @@ import { activeSkinCanvas, activeSkinSlim, activeSkinKey, prepareSkinCanvas, bui
 import { SaveManager } from '../save/SaveManager';
 import { ArrayContainer, clickSlot, quickMove, type Container } from '../inventory/Inventory';
 import { ITEMS, itemDef, makeStack } from '../items/Items';
-import { itemModelMesh } from '../items/ItemModel';
+import { itemModelMesh, tickItemGlint } from '../items/ItemModel';
 import { isHandledArt } from '../items/Icons';
 import { PostFX } from '../renderer/PostFX';
 import { matchRecipe, recipeResult, consumeGrid, SMELTING } from '../crafting/Recipes';
@@ -121,11 +121,17 @@ export class Game {
   private handBiome = -1;
   private handTinted = false;
   private handItem = '__none';
+  private handBase = '';
   private swingP = 1; // swing progress 0..1 (0 = swing just started, pose at rest; 1 = idle rest)
   private swingRate = 3.333; // progress per second: 300 ms full swing (vanilla 6 ticks); mining chops at 150 ms
   private useHold = 0;
   private eatTimer = 0;
   private bowCharge = -1;
+  // Fishing: the bobber, while cast. state fly (ballistic) -> wait (on the surface, timer to the
+  // bite) -> bite (brief window to reel in the catch). Cleared whenever the rod leaves the hand.
+  private bobber: { x: number; y: number; z: number; vx: number; vy: number; vz: number; surfY: number; state: 'fly' | 'wait' | 'bite'; t: number } | null = null;
+  private bobberMesh: THREE.Group | null = null;
+  private fishLine: THREE.Line | null = null;
   private placeCooldown = 0;
   private attackCooldown = 0;
   private brittleIcePos = '';
@@ -805,6 +811,7 @@ export class Game {
     if (!this.running) return;
     this.raf = requestAnimationFrame(this.loop);
     const elapsed = now - this.lastTime;
+    tickItemGlint(now / 1000);
     if (!this.displayHz && elapsed > 1 && elapsed < 60 && this.rafSamples.length < 90) {
       this.rafSamples.push(elapsed);
       if (this.rafSamples.length >= 40) {
@@ -1239,7 +1246,9 @@ export class Game {
     const held = p.inventory.held;
     const id = p.mode === 'spectator' ? '__none' : held?.id ?? '__hand';
     const glint = !!held?.ench && Object.keys(held.ench).length > 0;
-    const handKey = id + (glint ? '+g' : '');
+    const variant = this.heldArtVariant(held?.id ?? null);
+    const baseKey = id + (glint ? '+g' : '');
+    const handKey = baseKey + (variant ? '|' + variant : '');
     // tinted blocks (grass, leaves, tall grass) follow the biome the player is standing in, like the world mesh does
     const biomeId = this.world ? this.world.getBiome(Math.floor(p.body.x), Math.floor(p.body.z)) : -1;
     // the empty-hand arm re-builds when the uploaded skin changes (or finishes decoding): the arm
@@ -1254,7 +1263,7 @@ export class Game {
       this.handBiome = biomeId;
       if (this.handContent) { this.hand.remove(this.handContent); disposeObject(this.handContent); }
       this.handMats = [];
-      this.handContent = this.buildHandContent(id, glint);
+      this.handContent = this.buildHandContent(id, glint, variant);
       if (this.handContent) {
         // The viewmodel is rendered in its own depth-cleared pass (see render()), so it always
         // draws over the world while keeping correct self-occlusion — no depth-test hacks.
@@ -1266,7 +1275,9 @@ export class Game {
         this.handArmContent = this.buildHandArm();
         this.handArm.add(this.handArmContent);
       }
-      this.handEquip = 1; // item drops in from below when switched
+      // the equip drop plays only when the held item itself changes -- bow-pull stages and the
+      // rod's cast sprite swap the model in place without replaying it
+      if (baseKey !== this.handBase) { this.handBase = baseKey; this.handEquip = 1; }
       this.handLightTimer = 0;
     }
     if (this.swingP < 1) {
@@ -1467,7 +1478,7 @@ export class Game {
     // oversized lump poking out of the sleeve (and it ignored the slim-arm width).
   }
 
-  private buildHandContent(id: string, glint = false): THREE.Object3D | null {
+  private buildHandContent(id: string, glint = false, artKey?: string): THREE.Object3D | null {
     if (id === '__none') return null;
     const g = new THREE.Group();
     // orientation quaternions: local +y -> arm direction, local +z as camera-facing as possible
@@ -1547,7 +1558,7 @@ export class Game {
     // plate spanning the whole 0..1 block in x/y and sitting at z 7.5..8.5 (in 1/16 units). The
     // voxel extrusion is built in that same 0..1 frame (icon up -> +y, bottom-left at the origin),
     // so the FIRST_PERSON display transform in buildItemChain poses it exactly like vanilla.
-    const item = itemModelMesh(id, false, glint);
+    const item = itemModelMesh(id, false, glint, artKey);
     this.handMats.push(item.material as THREE.MeshBasicMaterial);
     // The model spans the 0..1 unit square with its plate on z=0, which is exactly the frame the
     // FIRST_PERSON display transform expects. updateHand applies that transform (including its own
@@ -1661,6 +1672,7 @@ export class Game {
         this.bowCharge += dt;
       } else if (this.placeCooldown <= 0 && this.useHold > 0.25) this.use(false);
     }
+    this.updateFishing(dt);
   }
 
   private mineTick(dt: number): void {
@@ -2098,6 +2110,8 @@ export class Game {
       if (p.mode === 'creative' || p.inventory.main.count('arrow') > 0) this.bowCharge = 0;
       return;
     }
+    // Fishing Rod: cast / reel in / strike on the bite (see useFishingRod).
+    if (held.id === 'fishing_rod' && initial) { this.useFishingRod(); return; }
     // Ender Pearl: throw it, and teleport to wherever it lands. This is the item that makes the
     // Enderman's ability something the player shares rather than only a mob behaviour.
     if (held?.id === 'ender_pearl' && initial) {
@@ -2158,6 +2172,136 @@ export class Game {
     }
     // block placement
     if (hdef.block !== undefined) this.placeBlock(held, hdef.block, t);
+  }
+
+  /**
+   * Which alternate sprite the held model should wear right now: bow/crossbow pulling frames
+   * while drawing (vanilla swaps bow_pulling_0/1/2 by charge), and the cast fishing rod while
+   * the bobber is out. Undefined = the item's normal sprite.
+   */
+  private heldArtVariant(heldId: string | null): string | undefined {
+    if (!heldId) return undefined;
+    if (this.bowCharge >= 0 && (heldId === 'bow' || heldId === 'crossbow')) {
+      const stage = this.bowCharge < 0.3 ? 0 : this.bowCharge < 0.7 ? 1 : 2;
+      return `${heldId}_pulling_${stage}`;
+    }
+    if (heldId === 'fishing_rod' && this.bobber) return 'fishing_rod_cast';
+    return undefined;
+  }
+
+  /** Right-click with the rod: cast when idle, strike during the bite window, reel in otherwise. */
+  private useFishingRod(): void {
+    const p = this.player;
+    if (this.bobber) {
+      if (this.bobber.state === 'bite') this.catchFish();
+      else this.clearBobber();
+      this.startSwing();
+      return;
+    }
+    const [dx, dy, dz] = p.lookDir();
+    this.bobber = {
+      x: p.body.x + dx * 1.1, y: p.eyeY - 0.15, z: p.body.z + dz * 1.1,
+      vx: dx * 13, vy: dy * 13 + 3.4, vz: dz * 13,
+      surfY: 0, state: 'fly', t: 0,
+    };
+    this.ensureBobberMeshes();
+    this.startSwing();
+  }
+
+  /** The bite window was hit: roll the catch table (mostly fish, some junk) into the inventory. */
+  private catchFish(): void {
+    const p = this.player;
+    const b = this.bobber!;
+    const roll = Math.random();
+    let loot = 'cod';
+    if (roll < 0.03) loot = 'pufferfish';
+    else if (roll < 0.11) loot = 'tropical_fish';
+    else if (roll < 0.36) loot = 'salmon';
+    else if (roll < 0.45) loot = ['stick', 'bone', 'string', 'leather', 'bowl'][Math.floor(Math.random() * 5)];
+    if (p.inventory.add(makeStack(loot, 1)) > 0) this.entities.add(new ItemEntity(b.x, b.y + 0.3, b.z, makeStack(loot, 1)));
+    audio.play('splash', { pos: [b.x, b.y, b.z], volume: 0.6 });
+    audio.play('pickup', { volume: 0.45 });
+    this.particles.magic(b.x, b.y + 0.25, b.z, 10, [0.5, 0.7, 1]);
+    const held = p.inventory.held;
+    if (held && p.mode !== 'creative') this.damageItem(held, 1);
+    store.bump();
+    this.clearBobber();
+  }
+
+  private clearBobber(): void {
+    this.bobber = null;
+    if (this.bobberMesh) this.bobberMesh.visible = false;
+    if (this.fishLine) this.fishLine.visible = false;
+  }
+
+  /** Bobber (red-over-white ball) + line, built once and reused for every cast. */
+  private ensureBobberMeshes(): void {
+    if (!this.bobberMesh) {
+      const g = new THREE.Group();
+      const white = new THREE.MeshLambertMaterial({ color: 0xf2f2f2 });
+      const red = new THREE.MeshLambertMaterial({ color: 0xd92323 });
+      const top = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), white);
+      const bot = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), red);
+      g.add(top, bot);
+      this.bobberMesh = g;
+      this.scene.add(g);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(6), 3));
+      this.fishLine = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x1c1c1c, transparent: true, opacity: 0.55 }));
+      this.fishLine.frustumCulled = false;
+      this.scene.add(this.fishLine);
+    }
+    this.bobberMesh.visible = true;
+    if (this.fishLine) this.fishLine.visible = true;
+  }
+
+  /** Ballistic flight, surface wait, bite window; keeps the bobber/line meshes glued to the cast. */
+  private updateFishing(dt: number): void {
+    const b = this.bobber;
+    if (!b) return;
+    const p = this.player;
+    if (p.inventory.held?.id !== 'fishing_rod' || p.mode === 'spectator') { this.clearBobber(); return; }
+    const W = this.world;
+    const land = () => {
+      const bx = Math.floor(b.x), bz = Math.floor(b.z);
+      let top = Math.floor(b.y);
+      while (W.getBlock(bx, top + 1, bz) === B.WATER && top < Math.floor(b.y) + 16) top++;
+      b.surfY = top + 1;
+      b.y = b.surfY - 0.12;
+      b.state = 'wait';
+      b.t = 4 + Math.random() * 9;
+      this.particles.magic(b.x, b.surfY, b.z, 8, [0.5, 0.7, 1]);
+      audio.play('splash', { pos: [b.x, b.surfY, b.z], volume: 0.45 });
+    };
+    if (b.state === 'fly') {
+      b.vy -= 16 * dt;
+      b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt;
+      const here = W.getBlock(Math.floor(b.x), Math.floor(b.y), Math.floor(b.z));
+      if (here === B.WATER) land();
+      else if (here !== B.AIR && b.vy < 0) { this.clearBobber(); return; }
+    } else if (b.state === 'wait') {
+      b.y = b.surfY - 0.12 + Math.sin(performance.now() * 0.0022 + b.x * 3 + b.z) * 0.03;
+      b.t -= dt;
+      if (b.t <= 0) {
+        b.state = 'bite'; b.t = 1.15;
+        this.particles.magic(b.x, b.surfY + 0.1, b.z, 12, [0.55, 0.75, 1]);
+        audio.play('splash', { pos: [b.x, b.surfY, b.z], volume: 0.7 });
+      }
+    } else {
+      b.y = b.surfY - 0.22;
+      if (Math.random() < dt * 6) this.particles.magic(b.x, b.surfY + 0.05, b.z, 3, [0.55, 0.75, 1]);
+      b.t -= dt;
+      if (b.t <= 0) { b.state = 'wait'; b.t = 4 + Math.random() * 9; audio.play('splash', { pos: [b.x, b.surfY, b.z], volume: 0.35 }); }
+    }
+    if (this.bobberMesh) { this.bobberMesh.visible = true; this.bobberMesh.position.set(b.x, b.y, b.z); }
+    if (this.fishLine) {
+      this.fishLine.visible = true;
+      const [dx, dy, dz] = p.lookDir();
+      const pos = this.fishLine.geometry.getAttribute('position') as THREE.BufferAttribute;
+      pos.setXYZ(0, p.body.x + dx * 0.5 + dz * 0.22, p.eyeY - 0.35 + dy * 0.3, p.body.z + dz * 0.5 - dx * 0.22);
+      pos.setXYZ(1, b.x, b.y + 0.06, b.z);
+      pos.needsUpdate = true;
+    }
   }
 
   private releaseUse(): void {
@@ -2682,6 +2826,7 @@ export class Game {
     for (const k of Object.keys(this.savedBlockEntities)) if (k.startsWith(prefix)) delete this.savedBlockEntities[k];
     Object.assign(this.savedBlockEntities, bes);
     this.entities.clear();
+    this.clearBobber();
     this.dimension = dim;
     const scale = dim === 'void' ? 1 / 8 : 8;
     const tx = Math.floor(this.player.body.x * scale), tz = Math.floor(this.player.body.z * scale);

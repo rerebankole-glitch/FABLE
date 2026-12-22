@@ -281,7 +281,7 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
 
 /* ------------------------------------------------------------------ HUD */
 .hud { position: absolute; inset: 0; z-index: 5; pointer-events: none; font-size: calc(16px * var(--ui-scale)); text-shadow: var(--text-shadow); }
-.hud-bottom { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%) scale(calc(var(--ui-scale) * var(--hud-scale, 1))); transform-origin: bottom center; display: flex; flex-direction: column; align-items: center; gap: 0; padding-bottom: 0; width: min(360px, 97vw); }
+.hud-bottom { position: absolute; left: 50%; bottom: 0; transform: translateX(-50%) scale(calc(var(--ui-scale) * var(--hud-scale, 1))); transform-origin: bottom center; display: flex; flex-direction: column; align-items: center; gap: 0; padding-bottom: 0; width: min(364px, 97vw); }
 /* hotbar sprite look: dark translucent frame with a light inner bevel, selector drawn as a white square */
 /* Light, high-contrast slots so the bar still reads when the sun goes down: a lifted cell fill, a
    visible divider between slots, and a bright white selector with a dark keyline for separation. */
@@ -289,14 +289,13 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
    inner bevel over a 0.55 black field, which read as a bright chrome strip and pulled the eye off
    the world. Minecraft's hotbar is visually quiet - a dark neutral panel that separates the slots
    without competing with the terrain. */
-.hotbar { display: flex; gap: 0; padding: 0; pointer-events: auto; position: relative; }
-/* Vanilla hotbar cells: recessed dark wells with the pressed-in bevel (dark inner top-left edge,
-   light inner bottom-right edge) and a 1px keyline — the look of the hotbar texture's slot wells. */
-.hotbar .slot { width: 40px; height: 40px; box-sizing: border-box; background: rgba(18, 18, 18, 0.55); border: var(--px) solid rgba(0, 0, 0, 0.65); box-shadow: inset calc(var(--px) * 2) calc(var(--px) * 2) 0 rgba(0, 0, 0, 0.45), inset calc(var(--px) * -2) calc(var(--px) * -2) 0 rgba(255, 255, 255, 0.32); }
+.hotbar { display: flex; gap: 0; pointer-events: auto; position: relative; }
+.hotbar .slot { width: 40px; height: 40px; }
 .hotbar .slot-selected { outline: none; }
-/* Offhand well: sits left of the bar (vanilla), doesn't widen the bar/XP layout. */
-.hotbar .offhand-wrap { position: absolute; right: calc(100% + 6px); top: 0; }
-.hotbar .slot-selected::before { content: ""; position: absolute; inset: calc(var(--px) * -2); border: calc(var(--px) * 2) solid #fff; box-shadow: 0 0 0 var(--px) rgba(0,0,0,0.6); z-index: 2; pointer-events: none; }
+/* Offhand well: sits left of the bar (vanilla), doesn't widen the bar/XP layout. Its slot keeps
+   the container slot texture (the hotbar strip's transparent-slot override would hide it). */
+.hotbar .offhand-wrap { position: absolute; right: calc(100% + 6px); top: 2px; }
+.hotbar .offhand-wrap .slot { background-image: var(--tex-slot); background-size: 40px 40px; }
 .status-bars { display: flex; justify-content: space-between; width: 100%; padding: 0; margin-bottom: 4px; }
 .status-left, .status-right { display: flex; flex-direction: column; gap: 0; }
 .status-right { align-items: flex-end; }
@@ -311,17 +310,28 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
 .heart::after { content: ""; position: absolute; inset: 0; background: var(--spr-heart-full) no-repeat; background-size: 18px 18px; }
 .heart.half::after { background-image: var(--spr-heart-half); }
 .heart.empty::after { display: none; }
-.heart.low { animation: heartjiggle 0.5s steps(2) infinite; }
-@keyframes heartjiggle { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
-/* critical health: faster jiggle + a hot glow, still readable, never screen-filling */
-.hearts.critical .heart.low { animation-duration: 0.3s; filter: drop-shadow(0 0 4px rgba(255, 48, 32, 0.6)); }
+/* Low health: vanilla blinks the lowest set heart by swapping in the blinking sprite variants. */
+.heart.blink.full::after { animation: heartblinkfull 1s steps(1) infinite; }
+.heart.blink.half::after { animation: heartblinkhalf 1s steps(1) infinite; }
+@keyframes heartblinkfull { 0%, 49% { background-image: var(--spr-heart-full); } 50%, 100% { background-image: var(--spr-heart-full-blink); } }
+@keyframes heartblinkhalf { 0%, 49% { background-image: var(--spr-heart-half); } 50%, 100% { background-image: var(--spr-heart-half-blink); } }
+.hardcore-hearts .heart.blink.full::after { animation-name: heartblinkfullhc; }
+.hardcore-hearts .heart.blink.half::after { animation-name: heartblinkhalfhc; }
+@keyframes heartblinkfullhc { 0%, 49% { background-image: var(--spr-heart-hc-full); } 50%, 100% { background-image: var(--spr-heart-hc-full-blink); } }
+@keyframes heartblinkhalfhc { 0%, 49% { background-image: var(--spr-heart-hc-half); } 50%, 100% { background-image: var(--spr-heart-hc-half-blink); } }
+/* critical health: a hot glow on the blinking heart */
+.hearts.critical .heart.blink { filter: drop-shadow(0 0 4px rgba(255, 48, 32, 0.6)); }
 /* damage: white flash + squash; heal: pop from small; both stepped so they stay pixel-crisp */
 .heart.anim-dmg::after { animation: pipdmg 0.42s steps(4) both; }
 .heart.anim-heal::after { animation: pipheal 0.36s steps(5) both; }
 @keyframes pipdmg { 0% { filter: brightness(4) saturate(0.2); transform: scale(1.3); } 100% { filter: none; transform: scale(1); } }
 @keyframes pipheal { 0% { transform: scale(0.3); } 60% { transform: scale(1.25); } 100% { transform: scale(1); } }
-.hunger.critical .drum { animation: hungercrit 0.9s steps(2) infinite; }
-@keyframes hungercrit { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-1px); } 75% { transform: translateX(1px); } }
+/* Starving: vanilla swaps in the hunger drumstick variants, and shakes the icons at zero food. */
+.hunger.hungering .drum { background-image: var(--spr-drum-bg-hunger); }
+.hunger.hungering .drum::after { background-image: var(--spr-drum-full-hunger); }
+.hunger.hungering .drum.half::after { background-image: var(--spr-drum-half-hunger); }
+.hunger.starving .drum { animation: hungershake 0.22s steps(2) infinite; }
+@keyframes hungershake { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(1px); } }
 .drum.anim-gain::after { animation: pipheal 0.36s steps(5) both; }
 .drum.anim-loss::after { animation: piploss 0.4s steps(4) both; }
 @keyframes piploss { 0% { filter: brightness(2.4) saturate(0.3); transform: translateY(-2px); } 100% { filter: none; transform: translateY(0); } }
@@ -339,12 +349,13 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
 .armor-icon.empty::after { display: none; }
 .bubble { background-image: var(--spr-bubble); }
 .bubble.pop { background-image: var(--spr-bubble-pop); }
-.xp-bar { position: relative; width: 100%; height: 10px; background: #0d1206; border: var(--px) solid #000; box-shadow: inset 0 0 0 var(--px) #26331a, inset 0 calc(var(--px) * 2) 0 rgba(0, 0, 0, 0.5); margin: 2px 0 4px; overflow: hidden; }
-.xp-track { position: absolute; inset: 0; pointer-events: none; }
-.xp-fill { position: relative; height: 100%; background: linear-gradient(#baff70 0 12%, #8df226 12% 34%, #64d60e 34% 68%, #4cae08 68% 100%); }
+.bubble.burst { background-image: var(--spr-bubble-burst); }
+.xp-bar { position: relative; width: 100%; height: 10px; background: var(--tex-xp-bg) 0 0 / 364px 10px no-repeat; image-rendering: pixelated; margin: 2px 0 4px; overflow: hidden; }
+.xp-track { display: none; }
+.xp-fill { position: relative; height: 100%; background: var(--tex-xp-fg) 0 0 / 364px 10px no-repeat; image-rendering: pixelated; }
 .xp-fill::after { display: none; }
 .xp-bar.xp-flash { animation: xpflash 0.5s steps(5) both; }
-.xp-bar.xp-flash .xp-fill { background: linear-gradient(#ffffff 0 14%, #eaffb0 14% 60%, #b6f26a 60% 86%, #8ed643 86% 100%); }
+.xp-bar.xp-flash .xp-fill { filter: brightness(1.7); }
 @keyframes xpflash { 0% { filter: brightness(2.6); } 100% { filter: none; } }
 .xp-level { position: absolute; left: 50%; top: -15px; transform: translateX(-50%); color: #7dff26; font-size: 16px; text-shadow: var(--px) var(--px) 0 #254a00; }
 .xp-level.xp-level-pop { animation: levelpop 0.5s steps(6) both; }
@@ -375,6 +386,7 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
 .crosshair-circle::before { display: block; content: ""; position: absolute; inset: 0; width: auto; height: auto; left: 0; transform: none; background: transparent; border: 2px solid var(--ch-color, #fff); border-radius: 50%; box-sizing: border-box; }
 .crosshair-circle::after { display: block; content: ""; position: absolute; background: var(--ch-color, #fff); left: 50%; top: 50%; width: 2px; height: 2px; transform: translate(-50%, -50%); }
 .crosshair-dot, .crosshair-circle { background: none; }
+.crosshair-cross { background: var(--spr-crosshair) center / contain no-repeat; image-rendering: pixelated; }
 
 .overlay-water, .overlay-fire, .overlay-hurt, .overlay-flash, .overlay-portal, .overlay-sleep { position: absolute; inset: 0; pointer-events: none; }
 .overlay-water { background: rgba(20, 70, 140, 0.35); }

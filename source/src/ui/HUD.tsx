@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { store, useStore } from './store';
-import { itemIcon, itemIconGlint } from '../game/items/Icons';
+import { itemIcon } from '../game/items/Icons';
 import { itemDef, maxDurability } from '../game/items/Items';
 import type { ItemStack } from '../game/core/types';
 import { Btn } from './components';
@@ -37,7 +37,7 @@ export function Slot({ stack, selected, onClick, onContext, size = 40, dim, high
     return () => unregisterSlot(el);
   }, [drag]);
   const ench = !!(stack?.ench && Object.keys(stack.ench).length > 0);
-  const url = stack ? (ench ? itemIconGlint(stack.id) : itemIcon(stack.id)) : null;
+  const url = stack ? itemIcon(stack.id) : null;
   const max = stack ? maxDurability(stack.id) : 0;
   const dur = stack && max > 0 && stack.durability !== undefined && stack.durability < max ? stack.durability / max : null;
   const hovered = hov && !!drag;
@@ -77,6 +77,7 @@ export function Slot({ stack, selected, onClick, onContext, size = 40, dim, high
       onMouseLeave={() => { onHover?.(null); if (drag) slotDragLeave(drag.c, drag.i); }}
     >
       {url && <img src={url} draggable={false} alt="" className={'slot-icon' + (ghost ? ' slot-ghost' : '')} style={{ width: size * 0.89, height: size * 0.89 }} />}
+      {url && ench && <span className="slot-icon-glint" style={{ WebkitMaskImage: `url("${url}")`, maskImage: `url("${url}")` }} />}
       {stack && stack.count > 1 && <span className="slot-count">{stack.count}</span>}
       {dur !== null && (
         // Vanilla's durability bar lerps red -> green with the remaining fraction (at 1%: (252,3,0)).
@@ -212,6 +213,9 @@ function Hearts({ health, max, hurt, hardcore, motion }: { health: number; max: 
     return () => clearTimeout(t);
   }, [health, n, motion]);
   const critical = health <= 4 && health > 0;
+  // Vanilla blinks the lowest set heart when health is low (<= 3 hearts), swapping in the
+  // blinking sprite variants; FABLE does the same instead of the old jiggle.
+  const blinkIdx = health > 0 && health <= 6 ? Math.ceil(health / 2) - 1 : -1;
   return (
     <div className={'hud-row hearts' + (hardcore ? ' hardcore-hearts' : '') + (hurt > 0 ? ' shake' : '') + (critical ? ' critical' : '')}>
       {Array.from({ length: n }, (_, i) => {
@@ -219,7 +223,7 @@ function Hearts({ health, max, hurt, hardcore, motion }: { health: number; max: 
         const cls = v >= 2 ? 'full' : v >= 1 ? 'half' : 'empty';
         const f = fx.find((x) => x.idx === i);
         // the timestamp in the key remounts the pip so the CSS animation restarts on every change
-        return <span key={i + ':' + (f ? f.at : 0)} className={'heart ' + cls + (critical ? ' low' : '') + (f ? ' anim-' + f.kind : '')} />;
+        return <span key={i + ':' + (f ? f.at : 0)} className={'heart ' + cls + (i === blinkIdx ? ' blink' : '') + (f ? ' anim-' + f.kind : '')} />;
       })}
     </div>
   );
@@ -241,7 +245,7 @@ function Hunger({ hunger, motion }: { hunger: number; motion: boolean }) {
   }, [hunger, motion]);
   const critical = hunger <= 2;
   return (
-    <div className={'hud-row hunger' + (critical ? ' critical' : '')}>
+    <div className={'hud-row hunger' + (critical ? ' critical hungering' : '') + (hunger <= 0 ? ' starving' : '')}>
       {Array.from({ length: 10 }, (_, i) => {
         const v = hunger - (9 - i) * 2;
         const cls = v >= 2 ? 'full' : v >= 1 ? 'half' : 'empty';
@@ -334,9 +338,11 @@ function Armor({ armor }: { armor: number }) {
 function Air({ air }: { air: number }) {
   if (air >= 300) return null;
   const bubbles = Math.ceil((air / 300) * 10);
+  // Vanilla shows the bursting sprite on the last bubble when air is nearly spent.
+  const burstIdx = air <= 30 && bubbles > 0 ? 10 - bubbles : -1;
   return (
     <div className="hud-row air">
-      {Array.from({ length: 10 }, (_, i) => <span key={i} className={'bubble ' + (i < 10 - bubbles ? 'pop' : 'full')} />)}
+      {Array.from({ length: 10 }, (_, i) => <span key={i} className={'bubble ' + (i === burstIdx ? 'burst' : i < 10 - bubbles ? 'pop' : 'full')} />)}
     </div>
   );
 }
