@@ -347,6 +347,7 @@ function Hotbar({ game, selected }: { game: Game; selected: number }) {
   const main = game.player.inventory.main;
   return (
     <div className="hotbar">
+      <div className="offhand-wrap"><Slot stack={game.player.inventory.offhandItem} size={40} /></div>
       {Array.from({ length: 9 }, (_, i) => <Slot key={i} stack={main.get(i)} selected={i === selected} size={40} onClick={() => game.selectSlot(i)} />)}
     </div>
   );

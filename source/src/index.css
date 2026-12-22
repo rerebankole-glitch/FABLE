@@ -294,6 +294,8 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
    light inner bottom-right edge) and a 1px keyline — the look of the hotbar texture's slot wells. */
 .hotbar .slot { width: 40px; height: 40px; box-sizing: border-box; background: rgba(18, 18, 18, 0.55); border: var(--px) solid rgba(0, 0, 0, 0.65); box-shadow: inset calc(var(--px) * 2) calc(var(--px) * 2) 0 rgba(0, 0, 0, 0.45), inset calc(var(--px) * -2) calc(var(--px) * -2) 0 rgba(255, 255, 255, 0.32); }
 .hotbar .slot-selected { outline: none; }
+/* Offhand well: sits left of the bar (vanilla), doesn't widen the bar/XP layout. */
+.hotbar .offhand-wrap { position: absolute; right: calc(100% + 6px); top: 0; }
 .hotbar .slot-selected::before { content: ""; position: absolute; inset: calc(var(--px) * -2); border: calc(var(--px) * 2) solid #fff; box-shadow: 0 0 0 var(--px) rgba(0,0,0,0.6); z-index: 2; pointer-events: none; }
 .status-bars { display: flex; justify-content: space-between; width: 100%; padding: 0; margin-bottom: 4px; }
 .status-left, .status-right { display: flex; flex-direction: column; gap: 0; }

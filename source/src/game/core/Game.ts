@@ -2053,6 +2053,7 @@ export class Game {
       if (there === B.AIR || there === B.WATER) {
         if (this.entities.spawnMob(hdef.spawnMob, hx, hy, hz)) {
           audio.play(`mob.${MOBS[hdef.spawnMob].sound}`, { pos: [hx, hy + 1, hz], volume: 0.8 });
+          this.particles.magic(hx, hy + 1, hz, 12, [0.85, 0.85, 1]);
           if (p.mode !== 'creative') { held.count--; if (held.count <= 0) p.inventory.setHeld(null); store.bump(); }
           this.startSwing(); this.placeCooldown = 0.25; return;
         }
