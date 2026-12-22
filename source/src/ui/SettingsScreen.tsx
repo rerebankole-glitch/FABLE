@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { fullscreenSupported, isFullscreen, onFullscreenChange, toggleFullscreen } from './fullscreen';
 import { Btn, Slider, Toggle, Cycle, TextInput } from './components';
-import { store, useStore } from './store';
+import { store, useStore, type SettingsEntryPage } from './store';
 import { settings, t, keyName, KEY_LABELS, DEFAULT_KEYS, graphicsModeOf, type Settings, type QualityPreset } from '../game/core/Settings';
 import { audio } from '../game/audio/Audio';
 import { loadResourcePack, clearResourcePack } from '../game/core/ResourcePacks';
@@ -26,9 +26,10 @@ const DIFFS: Difficulty[] = ['peaceful', 'easy', 'normal', 'hard'];
  * and touch controls share Controls. Every control writes a real setting that Game.ts applies live —
  * there are no decorative buttons.
  */
-export function SettingsScreen() {
+export function SettingsScreen({ initialPage = 'main' }: { initialPage?: SettingsEntryPage }) {
   const [, force] = useState(0);
-  const [page, setPage] = useState<Page>('main');
+  const [page, setPage] = useState<Page>(initialPage);
+  useEffect(() => setPage(initialPage), [initialPage]);
   const [langSearch, setLangSearch] = useState('');
   const [packMsg, setPackMsg] = useState('');
   const [audioDevices, setAudioDevices] = useState<Array<{ deviceId: string; label: string }>>([]);

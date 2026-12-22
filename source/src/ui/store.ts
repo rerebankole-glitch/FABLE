@@ -5,6 +5,7 @@ import { speakText } from '../game/core/Speech';
 import { audio } from '../game/audio/Audio';
 
 export type Screen = 'menu' | 'singleplayer' | 'create' | 'multiplayer' | 'settings' | 'marketplace' | 'language' | 'credits' | 'loading' | 'game';
+export type SettingsEntryPage = 'main' | 'character' | 'accessibility';
 
 export type Overlay =
   | { kind: 'inventory' }
@@ -53,6 +54,8 @@ export interface ChatLine { id: number; text: string; time: number; wallTime: nu
 export interface StoreState {
   screen: Screen;
   prevScreen: Screen;
+  /** Quick-entry category for title-screen settings shortcuts. */
+  settingsEntryPage: SettingsEntryPage;
   /** increments every time a game session ends so the canvas can be re-created */
   session: number;
   paused: boolean;
@@ -99,7 +102,7 @@ const initialHud: HudState = {
 const isMobile = typeof window !== 'undefined' && (('ontouchstart' in window && navigator.maxTouchPoints > 0) || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)) && !window.matchMedia('(pointer: fine)').matches;
 
 let state: StoreState = {
-  screen: 'menu', prevScreen: 'menu', session: 0, paused: false, pausePanel: 'main', playerListOpen: false,
+  screen: 'menu', prevScreen: 'menu', settingsEntryPage: 'main', session: 0, paused: false, pausePanel: 'main', playerListOpen: false,
   soundCaption: null, hitMarkerAt: 0, dead: false, deathMessage: '', won: false, overlay: null,
   chatOpen: false, chatDraft: '', chat: [], messages: [], debug: null, loading: { stage: '', progress: 0 }, worldName: '',
   mobile: isMobile, tooltipItem: null, hud: initialHud, inv: 0, error: null, popups: [],
@@ -154,7 +157,11 @@ export const store = {
     notify();
   },
   goto(screen: Screen): void {
-    state = { ...state, prevScreen: state.screen, screen };
+    state = { ...state, prevScreen: state.screen, screen, ...(screen === 'settings' ? { settingsEntryPage: 'main' as const } : {}) };
+    notify();
+  },
+  gotoSettings(page: SettingsEntryPage = 'main'): void {
+    state = { ...state, prevScreen: state.screen, screen: 'settings', settingsEntryPage: page };
     notify();
   },
   back(): void {
