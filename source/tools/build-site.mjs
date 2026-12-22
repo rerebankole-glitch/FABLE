@@ -53,14 +53,21 @@ const precacheFiles = [
 const digest = createHash('sha256');
 for (const file of precacheFiles) digest.update(file).update(readFileSync(join(out, file)));
 const buildId = digest.digest('hex').slice(0, 12);
+const playPath = join(out, 'play.html');
+let play = readFileSync(playPath, 'utf8');
+if (!play.includes('__FABLE_BUILD_ID__')) throw new Error('site/play.html is missing the versioned game-entry marker');
+play = play.replaceAll('__FABLE_BUILD_ID__', buildId);
+writeFileSync(playPath, play);
+
 const swPath = join(out, 'sw.js');
 let sw = readFileSync(swPath, 'utf8');
 const siteMarker = 'const SITE_ASSETS = []; // GENERATED_BY_BUILD';
 const gameMarker = 'const GAME_ASSETS = []; // GENERATED_BY_BUILD';
-if (!sw.includes('fable-__BUILD_ID__') || !sw.includes(siteMarker) || !sw.includes(gameMarker)) {
+const entryMarker = "const GAME_ENTRY = './game/index.html?v=__BUILD_ID__';";
+if (!sw.includes('fable-__BUILD_ID__') || !sw.includes(entryMarker) || !sw.includes(siteMarker) || !sw.includes(gameMarker)) {
   throw new Error('site/sw.js is missing the build-time PWA precache markers');
 }
-sw = sw.replace('fable-__BUILD_ID__', `fable-${buildId}`)
+sw = sw.replaceAll('__BUILD_ID__', buildId)
   .replace(siteMarker, `const SITE_ASSETS = ${JSON.stringify(siteAssets)}; // GENERATED_BY_BUILD`)
   .replace(gameMarker, `const GAME_ASSETS = ${JSON.stringify(gameAssets)}; // GENERATED_BY_BUILD`);
 writeFileSync(swPath, sw);

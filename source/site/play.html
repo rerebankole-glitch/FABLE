@@ -58,7 +58,9 @@
         buttons.hidden = false;
         if (!isFullscreenSupported()) { document.getElementById('play-fs').hidden = true; document.getElementById('gate-note').textContent = 'This browser cannot enter fullscreen from a page; the game will fill the window instead. Your worlds are saved in this browser.'; }
       });
-      frame.src = 'game/index.html';
+      // The build id is substituted by build-site.mjs. A versioned URL bypasses an old cached
+      // game/index.html after a release while retaining offline support via the matching SW entry.
+      frame.src = 'game/index.html?v=__FABLE_BUILD_ID__';
 
       function isFullscreenSupported() { var d = document.documentElement; return !!(document.fullscreenEnabled || d.requestFullscreen || d.webkitRequestFullscreen); }
       function isFs() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
