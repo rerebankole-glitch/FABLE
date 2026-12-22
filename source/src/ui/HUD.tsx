@@ -16,7 +16,7 @@ export function itemName(id: string): string {
   return itemDef(id)?.name ?? id.replace(/_/g, ' ');
 }
 
-export function Slot({ stack, selected, onClick, onContext, size = 44, dim, highlight, className, onHover, ghost, drag }: {
+export function Slot({ stack, selected, onClick, onContext, size = 40, dim, highlight, className, onHover, ghost, drag }: {
   stack: ItemStack | null; selected?: boolean; onClick?: (e: React.MouseEvent) => void; onContext?: (e: React.MouseEvent) => void;
   size?: number; dim?: boolean; highlight?: boolean; className?: string; onHover?: (s: ItemStack | null, e?: React.MouseEvent) => void; ghost?: boolean;
   /** Enables Minecraft-style press-drag-release for this slot (carried stacks drop on release). */
@@ -76,7 +76,7 @@ export function Slot({ stack, selected, onClick, onContext, size = 44, dim, high
       onMouseMove={(e) => { onHover?.(stack, e); if (drag) { pointerMoved(e.clientX, e.clientY); slotDragHover(drag.game, drag.c, drag.i); } }}
       onMouseLeave={() => { onHover?.(null); if (drag) slotDragLeave(drag.c, drag.i); }}
     >
-      {url && <img src={url} draggable={false} alt="" className={'slot-icon' + (ench ? ' slot-ench' : '') + (ghost ? ' slot-ghost' : '')} style={{ width: size * 0.72, height: size * 0.72 }} />}
+      {url && <img src={url} draggable={false} alt="" className={'slot-icon' + (ench ? ' slot-ench' : '') + (ghost ? ' slot-ghost' : '')} style={{ width: size * 0.89, height: size * 0.89 }} />}
       {stack && stack.count > 1 && <span className="slot-count">{stack.count}</span>}
       {dur !== null && (
         <div className="slot-dur"><div className="slot-dur-fill" style={{ width: `${Math.max(0, dur) * 100}%`, background: dur > 0.5 ? '#4c4' : dur > 0.25 ? '#cc4' : '#c44' }} /></div>

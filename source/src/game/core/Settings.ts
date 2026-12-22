@@ -36,6 +36,12 @@ export interface Settings {
   migratedShaderDefault: boolean;
   /** internal: set once the auto-jump default migration has been applied to a saved profile */
   migratedAutoJump: boolean;
+  /** one-time marker: weak devices were offered the performance preset automatically */
+  migratedPerf: boolean;
+  /** one-time marker: the old untouched 60 fps cap was raised to 120 */
+  migratedFps120: boolean;
+  /** dynamically step render scale / distance / effects down (and back up) to hold the target fps */
+  autoPerformance: boolean;
   /** 0 = unlimited (vsync) */
   maxFps: number;
   /** render scale: multiplier on the native device pixel ratio (0.5 .. 2, applied relative to the
@@ -117,10 +123,14 @@ export interface Settings {
   headwear: string;
 }
 
-export type QualityPreset = 'low' | 'medium' | 'high' | 'ultra' | 'custom';
+export type QualityPreset = 'performance' | 'low' | 'medium' | 'high' | 'ultra' | 'custom';
 
 /** Video values applied by each quality preset (everything else is left as the player set it). */
 export const QUALITY_PRESETS: Record<Exclude<QualityPreset, 'custom'>, Partial<Settings>> = {
+  // Tuned to hold high frame rates on weak integrated GPUs (Chromebooks, older laptops):
+  // native resolution, short draw distance, gentle chunk loading, shader pack off, but the
+  // Minecraft look itself (clouds, weather, smooth lighting) stays on.
+  performance: { renderDistance: 5, smoothLighting: true, particles: 1, clouds: true, fog: true, weather: true, renderScale: 1, entityDistance: 56, chunkSpeed: 1, shaders: false },
   low: { renderDistance: 4, smoothLighting: false, particles: 0, clouds: false, fog: true, weather: false, renderScale: 0.75, entityDistance: 48, chunkSpeed: 1, shaders: false },
   medium: { renderDistance: 6, smoothLighting: true, particles: 1, clouds: true, fog: true, weather: true, renderScale: 1, entityDistance: 64, chunkSpeed: 2, shaders: true },
   high: { renderDistance: 8, smoothLighting: true, particles: 2, clouds: true, fog: true, weather: true, renderScale: 1.5, entityDistance: 96, chunkSpeed: 2, shaders: true },
@@ -149,11 +159,11 @@ export const DEFAULT_SETTINGS: Settings = {
   masterVolume: 0.8, musicVolume: 0.5, envVolume: 0.8, weatherVolume: 0.8, mobVolume: 0.9, blockVolume: 0.9, uiVolume: 0.8, playerVolume: 1,
   sensitivity: 0.3, invertMouse: false, toggleSprint: false, uiScale: 1, cameraShake: true, motionEffects: true,
   crosshairSize: 1, crosshairColor: '#ffffff', language: 'en', keys: { ...DEFAULT_KEYS }, playerName: 'Player', flyKey: 'KeyF',
-  autoJump: true, migratedAutoJump: true, migratedShaderDefault: true, migratedSensitivity: true, maxFps: 60, renderScale: 1.5, showCoordinates: false, weather: true, entityDistance: 64, quality: 'medium', textScale: 1,
+  autoJump: true, migratedAutoJump: true, migratedShaderDefault: true, migratedSensitivity: true, migratedPerf: false, migratedFps120: false, autoPerformance: true, maxFps: 120, renderScale: 1.5, showCoordinates: false, weather: true, entityDistance: 64, quality: 'medium', textScale: 1,
   reducedFlashing: false, highContrastOutline: false, sneakToggle: false, hideChecklist: false,
   shaders: false, shaderWaving: true, shaderWater: true, shaderGrade: true, shaderSunlight: true, shaderGodrays: true, shaderBloom: true, shaderVignette: true,
   brightness: 0, cloudHeight: 150, showHand: true, mainHand: 'right', crosshairStyle: 'cross', hudOpacity: 1, hudScale: 1, heldItemTooltips: true, damageTint: true, shaderColorTemp: 0,
-  shaderSunshafts: true, shaderContactAO: true, shaderVolumetrics: true, shaderGrade2: true,
+  shaderSunshafts: false, shaderContactAO: true, shaderVolumetrics: true, shaderGrade2: false,
   resourcePack: '', sprintFov: true, heldArm: true, timeSpeed: 1, crosshairOpacity: 1,
   skin: { skin: '#d8a878', hair: '#5a3a22', shirt: '#3f6f9f', pants: '#3b3b5a' }, skinUrl: '', skinSlim: false, skinPreset: 'steve', headwear: 'none',
 };
@@ -193,6 +203,12 @@ export function migrateStoredSettings(base: Settings, parsed: Partial<Settings>)
   // changes either setting afterwards keeps their choice - the flag is stored with settings.
   if (!parsed.migratedShaderDefault) {
     value = { ...value, shaders: false, migratedShaderDefault: true, ...(parsed.maxFps === 0 ? { maxFps: 60 } : {}) };
+  }
+  // The old untouched profile was capped at 60 fps. Displays now commonly run 120 Hz and the
+  // game can hold it with the performance scaler, so an untouched 60 moves to 120 once; anyone
+  // who deliberately set 60 keeps it (and can set it again after this one-time move).
+  if (!parsed.migratedFps120) {
+    value = { ...value, migratedFps120: true, ...(parsed.maxFps === 60 ? { maxFps: 120 } : {}) };
   }
   return value;
 }
@@ -267,6 +283,24 @@ export function postFxActive(s: Settings = settings.value): boolean {
   // reason to pay for the chain, but sun glare, filmic grading and volume haze are now real work too.
   // Colour grading (shaderGrade) is a chunk-shader feature and must NOT enable this pass.
   return s.shaders && (s.shaderBloom || s.shaderVignette || Math.abs(s.shaderColorTemp) > 0.01 || s.shaderSunshafts || s.shaderVolumetrics || s.shaderGrade2);
+}
+
+/**
+ * Cheap "is this a weak device" heuristic, used once to offer the performance preset:
+ * few CPU cores, little RAM (Chromebooks are typically 4 cores / 4 GB), a mobile-class GPU
+ * or a mobile browser. GPU name needs a WebGL context, so Game.ts passes it in when it has one.
+ */
+export function isWeakDevice(gpu = ''): boolean {
+  try {
+    const nav = typeof navigator !== 'undefined' ? navigator : undefined;
+    if (!nav) return false;
+    const cores = nav.hardwareConcurrency || 8;
+    const mem = (nav as Navigator & { deviceMemory?: number }).deviceMemory || 8;
+    const ua = nav.userAgent || '';
+    const mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+    const gpuWeak = /swiftshader|llvmpipe|softpipe|software raster|mali|adreno [3-6]\d\d|apple a[0-9]\b|intel.*\b(hd|uhd) ?(4|5|6)\d\d/i.test(gpu);
+    return cores <= 4 || mem <= 4 || mobile || gpuWeak;
+  } catch { return false; }
 }
 
 export function keyName(code: string): string {

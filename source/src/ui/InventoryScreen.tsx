@@ -45,7 +45,7 @@ function useTooltip() {
 }
 
 /** Renders a container's slots and wires them to Game.slotClick. */
-function Grid({ game, container, cols, size = 44, count, onHover, from = 0 }: { game: Game; container: Container; cols: number; size?: number; count?: number; onHover: (s: ItemStack | null, e?: React.MouseEvent) => void; from?: number }) {
+function Grid({ game, container, cols, size = 40, count, onHover, from = 0 }: { game: Game; container: Container; cols: number; size?: number; count?: number; onHover: (s: ItemStack | null, e?: React.MouseEvent) => void; from?: number }) {
   const n = count ?? container.size - from;
   return (
     <div className="slot-grid" style={{ gridTemplateColumns: `repeat(${cols}, ${size}px)` }}>
@@ -482,10 +482,10 @@ export function InventoryScreen({ game }: { game: Game }) {
   const title = kind === 'chest' ? (game.openEntity?.type === 'barrel' ? 'Barrel' : 'Chest') : kind === 'furnace' ? 'Furnace' : kind === 'crafting' ? 'Crafting' : kind === 'mending' ? 'Mending Stone' : kind === 'hearth' ? 'Brewing Hearth' : kind === 'altar' ? 'Rune Altar' : kind === 'trade' ? 'Trading' : creative ? 'Creative' : 'Inventory';
   const close = (e: React.MouseEvent) => { e.preventDefault(); game.closeOverlay(); };
 
-  const armorSlot = (i: number, size = 44) => (
+  const armorSlot = (i: number, size = 40) => (
     <Slot key={i} stack={inv.armor.get(i)} size={size} className={'armor-slot armor-' + i} onHover={onHover} drag={{ game, c: inv.armor, i }} onClick={(e) => game.slotClick(inv.armor, i, 0, e.shiftKey)} onContext={(e) => game.slotClick(inv.armor, i, 2, e.shiftKey)} />
   );
-  const offhandSlot = (size = 44) => (
+  const offhandSlot = (size = 40) => (
     <Slot stack={inv.offhand.get(0)} size={size} className="offhand-slot" onHover={onHover} drag={{ game, c: inv.offhand, i: 0 }} onClick={(e) => game.slotClick(inv.offhand, 0, 0, e.shiftKey)} onContext={(e) => game.slotClick(inv.offhand, 0, 2, e.shiftKey)} />
   );
 
@@ -496,16 +496,18 @@ export function InventoryScreen({ game }: { game: Game }) {
       <div className="player-preview">
         <PlayerPreview game={game} />
       </div>
+      {/* Vanilla puts the off-hand slot beside the player model, lower right -- not under the
+          crafting grid. It sat in craft-under until the inventory mock showed the difference. */}
+      <div className="offhand-side">{offhandSlot()}</div>
       <div className="craft-area">
         <div className="craft-row">
-          <div className="slot-grid" style={{ gridTemplateColumns: 'repeat(2, 44px)' }}>
+          <div className="slot-grid" style={{ gridTemplateColumns: 'repeat(2, 40px)' }}>
             {[0, 1, 3, 4].map((i) => <Slot key={i} stack={game.craftGrid.get(i)} onHover={onHover} drag={{ game, c: game.craftGrid, i }} onClick={(e) => game.slotClick(game.craftGrid, i, 0, e.shiftKey)} onContext={(e) => game.slotClick(game.craftGrid, i, 2, e.shiftKey)} />)}
           </div>
           <div className="craft-arrow" />
           <Slot stack={game.craftOutput.get(0)} className="craft-out" onHover={onHover} drag={{ game, c: game.craftOutput, i: 0 }} onClick={(e) => game.slotClick(game.craftOutput, 0, 0, e.shiftKey)} onContext={(e) => game.slotClick(game.craftOutput, 0, 2, e.shiftKey)} />
         </div>
         <div className="craft-under">
-          {offhandSlot()}
           <button className={'book-btn' + (book ? ' active' : '')} title="Recipe book" aria-label="Recipe book" onMouseDown={(e) => { e.preventDefault(); setBook(!book); }} />
           {opts.extra}
         </div>
@@ -551,7 +553,7 @@ export function InventoryScreen({ game }: { game: Game }) {
                 </div>
                 <div className="creative-list">
                   {creativeItems.map((d) => (
-                    <Slot key={d.id} stack={{ id: d.id, count: 1 }} size={44} onHover={onHover} onClick={() => game.creativeTake(d.id, 0)} onContext={() => game.creativeTake(d.id, 2)} />
+                    <Slot key={d.id} stack={{ id: d.id, count: 1 }} size={40} onHover={onHover} onClick={() => game.creativeTake(d.id, 0)} onContext={() => game.creativeTake(d.id, 2)} />
                   ))}
                   {creativeItems.length === 0 && <div className="menu-text creative-empty">No items match "{search}".</div>}
                 </div>
@@ -585,8 +587,8 @@ export function InventoryScreen({ game }: { game: Game }) {
   return (
     <div className="inv-screen menu-dim" onMouseMove={(e) => setMouse({ x: e.clientX, y: e.clientY })} onMouseDown={(e) => { if (e.target === e.currentTarget && e.button === 0) game.dropCursor(); }} onContextMenu={(e) => e.preventDefault()}>
       <div className={'inv-panel inv-' + kind}>
-        {kind !== 'inventory' && <div className="inv-title"><span className="inv-title-name">{title}</span><button className="inv-close" onMouseDown={close}>x</button></div>}
-        {kind === 'inventory' && <div className="inv-title"><span className="inv-title-name">Inventory</span><button className="inv-close" onMouseDown={close} aria-label="Close">x</button></div>}
+        {kind !== 'inventory' && kind !== 'crafting' && <div className="inv-title"><span className="inv-title-name">{title}</span><button className="inv-close" onMouseDown={close}>x</button></div>}
+        {(kind === 'inventory' || kind === 'crafting') && <button className="inv-close inv-close-corner" onMouseDown={close} aria-label="Close">x</button>}
 
         {kind === 'inventory' && survivalTop()}
 
@@ -596,7 +598,7 @@ export function InventoryScreen({ game }: { game: Game }) {
               <div className="craft-row">
                 <Grid game={game} container={game.craftGrid} cols={3} onHover={onHover} />
                 <div className="craft-arrow" />
-                <Slot stack={game.craftOutput.get(0)} size={56} className="craft-out" onHover={onHover} drag={{ game, c: game.craftOutput, i: 0 }} onClick={(e) => game.slotClick(game.craftOutput, 0, 0, e.shiftKey)} onContext={(e) => game.slotClick(game.craftOutput, 0, 2, e.shiftKey)} />
+                <Slot stack={game.craftOutput.get(0)} size={40} className="craft-out" onHover={onHover} drag={{ game, c: game.craftOutput, i: 0 }} onClick={(e) => game.slotClick(game.craftOutput, 0, 0, e.shiftKey)} onContext={(e) => game.slotClick(game.craftOutput, 0, 2, e.shiftKey)} />
               </div>
             </div>
             <RecipeBook game={game} onHover={onHover} size={3} />

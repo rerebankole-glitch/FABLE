@@ -50,7 +50,7 @@ function ditherFace(ctx: Ctx, x0: number, y0: number, w: number, h: number, seed
       // Vanilla's panel is *almost flat*: a handful of slightly darker and lighter pixels scattered
       // over #c6c6c6, enough to break up the fill without reading as noise. Denser than this and it
       // looks like JPEG grain; completely flat and it looks like a plastic web button.
-      const col = r < 0.018 ? PANEL_LO : r > 0.986 ? PANEL_HI : PANEL;
+      const col = r < 0.002 ? PANEL_LO : r > 0.998 ? PANEL_HI : PANEL;
       ctx.fillStyle = rgba(col);
       ctx.fillRect(x0 + x, y0 + y, 1, 1);
     }
@@ -64,24 +64,22 @@ function rect(ctx: Ctx, x: number, y: number, w: number, h: number, col: number[
 }
 
 /**
- * A container panel, drawn the way vanilla draws one: a black 1px outline, a 1px white bevel inside
- * the top and left, the dithered face, then a 1px #555 bevel inside the bottom and right. It is the
- * bevelled frame around a textured face that makes it read as a solid object rather than a rectangle.
+ * A container panel, drawn the way vanilla draws one: NO black outline (that belongs to buttons
+ * and the hotbar, which keep theirs) -- the bevel sits on the very edge of the texture, white along
+ * the top and left, #555 along the bottom and right, over a flat #c6c6c6 face. Measured against a
+ * real inventory mock, the old black frame plus 3% dither noise was the single biggest reason the
+ * GUI read as a web panel instead of a Minecraft container: vanilla's face is flat.
  */
 function panel(w: number, h: number, opts: { bevel?: boolean } = {}): ReturnType<typeof createCanvas> {
   const c = createCanvas(w, h);
   const ctx = c.getContext('2d');
-  rect(ctx, 1, 1, w - 2, h - 2, PANEL);
-  ditherFace(ctx, 1, 1, w - 2, h - 2, 7);
+  rect(ctx, 0, 0, w, h, PANEL);
+  ditherFace(ctx, 0, 0, w, h, 7);
   if (opts.bevel !== false) {
-    rect(ctx, 0, 0, w, 1, OUTLINE);
-    rect(ctx, 0, h - 1, w, 1, OUTLINE);
-    rect(ctx, 0, 0, 1, h, OUTLINE);
-    rect(ctx, w - 1, 0, 1, h, OUTLINE);
-    rect(ctx, 1, 1, w - 2, 1, BEVEL_HI);
-    rect(ctx, 1, 1, 1, h - 2, BEVEL_HI);
-    rect(ctx, 1, h - 2, w - 2, 1, BEVEL_LO);
-    rect(ctx, w - 2, 1, 1, h - 2, BEVEL_LO);
+    rect(ctx, 0, 0, w, 1, BEVEL_HI);
+    rect(ctx, 0, 0, 1, h, BEVEL_HI);
+    rect(ctx, 0, h - 1, w, 1, BEVEL_LO);
+    rect(ctx, w - 1, 0, 1, h, BEVEL_LO);
   }
   return c;
 }
@@ -97,6 +95,22 @@ function slot(size = 18): ReturnType<typeof createCanvas> {
   rect(ctx, 0, 0, 1, size, SLOT_LO);
   rect(ctx, 0, size - 1, size, 1, SLOT_HI);
   rect(ctx, size - 1, 0, 1, size, SLOT_HI);
+  return c;
+}
+
+/** The HUD hotbar: a black strip with nine slot wells, exactly as widgets.png draws it. */
+function hotbar(w = 182, h = 22): ReturnType<typeof createCanvas> {
+  const c = createCanvas(w, h);
+  const ctx = c.getContext('2d');
+  rect(ctx, 0, 0, w, h, OUTLINE);
+  for (let i = 0; i < 9; i++) {
+    const x = 1 + i * 20, y = 2, s = 18;
+    rect(ctx, x, y, s, s, SLOT);
+    rect(ctx, x, y, s, 1, SLOT_LO);
+    rect(ctx, x, y, 1, s, SLOT_LO);
+    rect(ctx, x, y + s - 1, s, 1, SLOT_HI);
+    rect(ctx, x + s - 1, y, 1, s, SLOT_HI);
+  }
   return c;
 }
 
@@ -133,15 +147,16 @@ parts.push(`  --tex-slot: ${dataUrl(slot(18))};`);
 parts.push(`  --tex-btn: ${dataUrl(button(200, 20))};`);
 parts.push(`  --tex-btn-hover: ${dataUrl(button(200, 20, 'hover'))};`);
 parts.push(`  --tex-btn-disabled: ${dataUrl(button(200, 20, 'disabled'))};`);
-parts.push(`  --tex-hotbar: ${dataUrl(panel(182, 22, { bevel: true }))};`);
+parts.push(`  --tex-hotbar: ${dataUrl(hotbar())};`);
 parts.push('}');
 
 // A ready-made rule block for the shared surfaces. Slots and buttons tile their texture to fill
 // whatever size the component asks for, with `background-size` pinned so the pixels never resample.
 parts.push(`
 /* ---------------------------------------------------------------- surfaces
-   border-image would resample the bevel; tiling the texture keeps every pixel on the device grid,
-   which is the whole point of a pixel-art GUI. */
+   Vanilla scales the whole 176x166 GUI texture (bevel included) by the GUI scale, so panels are a
+   single stretched copy of the texture. Repeating it would stamp the black outline + bevel across
+   the middle of every large panel. */
 .tex-panel,
 .mc-panel,
 .inv-panel,
@@ -150,8 +165,8 @@ parts.push(`
 .inv-hotbar-panel {
   background-color: transparent;
   background-image: var(--tex-panel);
-  background-repeat: repeat;
-  background-size: 176px 166px;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
   image-rendering: pixelated;
   border: 0;
   border-radius: 0;
@@ -217,7 +232,7 @@ sctx.drawImage(button(200, 20, 'disabled'), 200, 100);
 sctx.drawImage(panel(176, 166), 10, 190);
 // a 9x9 grid of slots inside a panel, the crafting-table layout
 for (let gy = 0; gy < 3; gy++) for (let gx = 0; gx < 3; gx++) sctx.drawImage(slot(18), 20 + gx * 20, 200 + gy * 20);
-sctx.drawImage(panel(182, 22, { bevel: true }), 200, 140);
+sctx.drawImage(hotbar(), 200, 140);
 // zoomed slot so the dither is visible
 const big = createCanvas(108, 108);
 const bctx = big.getContext('2d');

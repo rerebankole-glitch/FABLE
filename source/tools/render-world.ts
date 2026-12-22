@@ -101,7 +101,18 @@ const COL = (PRESET === 'vista' ? 34 : 24);
 // find a standable surface: highest solid block near the camera origin, then lift for the preset
 // Choose a camera spot on dry, open land with clear sky above and terrain in front of it.
 let surf = 0;
-{
+// RW_X/RW_Z pin the camera to a fixed column (for matched before/after shots); RW_YAW,
+// RW_PITCH, RW_FOV and RW_LIFT override the preset's framing.
+const RW_X = process.env.RW_X ? Number(process.env.RW_X) : NaN;
+if (Number.isFinite(RW_X)) {
+  const gx = RW_X, gz = Number(process.env.RW_Z ?? 0);
+  let top = 62;
+  for (let y = 127; y > 0; y--) { const b = getBlock(gx, y, gz); if (b && BLOCKS[b]?.solid && !BLOCKS[b]?.liquid && !BLOCKS[b]?.leaves && !/log/.test(BLOCKS[b]?.name ?? '')) { top = y; break; } }
+  cam.pos[0] = gx; cam.pos[2] = gz; surf = top;
+  if (process.env.RW_YAW) cam.yaw = Number(process.env.RW_YAW);
+  if (process.env.RW_PITCH) cam.pitch = Number(process.env.RW_PITCH);
+  if (process.env.RW_FOV) cam.fov = Number(process.env.RW_FOV);
+} else {
   let best = { x: 8, z: 8, y: 62, score: -1 };
   for (let gx = -40; gx <= 40; gx += 2) for (let gz = -40; gz <= 40; gz += 2) {
     // topmost solid block first, then reject the spot if there is water anywhere above it
@@ -126,15 +137,16 @@ let surf = 0;
     // prefer land near sea level with height variety nearby (looks like terrain, not a flat plain)
     let variety = 0;
     for (let d = 4; d <= 20; d += 4) { const h = (() => { for (let y = 127; y > 0; y--) { const b = getBlock(gx + d, y, gz); if (b && BLOCKS[b]?.solid) return y; } return 0; })(); variety += Math.abs(h - top); }
-    // favour open, sunlit ground near sea level over deep cave floors
-    // prefer high, open ground so the camera is above the canopy with a long sightline
-    const score = variety * 0.5 + top;
+    // Prefer the classic Minecraft vista: open ground near sea level with rolling terrain in
+    // front of it, not the highest mountain top (scoring by raw height put the camera on a
+    // y=97 peak staring at sky for half the frame).
+    const score = Math.min(variety, 18) * 0.5 - Math.abs(top - 66) * 1.5;
     if (score > best.score) best = { x: gx, z: gz, y: top, score };
   }
   cam.pos[0] = best.x; cam.pos[2] = best.z; surf = best.y;
   console.log('camera column', best.x, best.z, 'ground', best.y, 'score', best.score.toFixed(1));
 }
-cam.pos[1] = surf + (PRESET === 'vista' ? 24 : PRESET === 'ground' ? 1.7 : 2.6);
+cam.pos[1] = surf + (process.env.RW_LIFT ? Number(process.env.RW_LIFT) : (PRESET === 'vista' ? 24 : PRESET === 'ground' ? 1.7 : 2.6));
 console.log('camera at', cam.pos, 'ground y', surf);
 
 // ---------------------------------------------------------------- sun / sky (matches Environment.ts colours)
@@ -312,12 +324,21 @@ for (let py = 0; py < H; py++) {
       const tCloud = (CLOUD_Y - cam.pos[1]) / dy;
       if (tCloud > 0 && (!hit || tCloud < hit.t)) {
         const cx = cam.pos[0] + dx * tCloud, cz = cam.pos[2] + dz * tCloud;
-        // Clump in two scales: a coarse mask decides broad cloud banks, a second finer one erodes
-        // their edges. A single hash cell gave an unbroken chequerboard of squares across the whole
-        // sky -- 12-block cells tiling edge to edge is not what a cloud layer looks like.
-        const bank = chash(Math.floor(cx / 48), Math.floor(cz / 48), 91);
-        const fine = chash(Math.floor(cx / 12), Math.floor(cz / 12), 137);
-        if (bank > 0.42 && fine > 0.36) {
+        // Minecraft-style cloud cells: a smooth field sampled once per 12-block cell, whole cell
+        // on/off. (The old coarse-bank x fine-hash product stretched into giant triangles at
+        // grazing angles, because the 48-block bank cells projected across half the sky.)
+        const cellX = Math.floor(cx / 12), cellZ = Math.floor(cz / 12);
+        const lattice = (div: number, seed: number): number => {
+          const gx = cellX / div, gz = cellZ / div;
+          const x0 = Math.floor(gx), z0 = Math.floor(gz);
+          const tx = gx - x0, tz = gz - z0;
+          const sx = tx * tx * (3 - 2 * tx), sz = tz * tz * (3 - 2 * tz);
+          const a = chash(x0, z0, seed) + (chash(x0 + 1, z0, seed) - chash(x0, z0, seed)) * sx;
+          const b = chash(x0, z0 + 1, seed) + (chash(x0 + 1, z0 + 1, seed) - chash(x0, z0 + 1, seed)) * sx;
+          return a + (b - a) * sz;
+        };
+        const f = lattice(6, 91) * 0.65 + lattice(2, 137) * 0.35;
+        if (f > 0.56) {
           // Fade toward the horizon. Clouds converge to sub-pixel size as the plane approaches eye
           // level, which aliased into a hard moiré band right at the horizon line; atmospheric
           // distance should soften them instead, which is also what the game's own cloud shader does.

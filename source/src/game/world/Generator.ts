@@ -55,10 +55,10 @@ export class Generator {
     // interesting land biomes starved (measured: Badlands 0.1%, Swamp 0.3%, Desert 0.4%). Biasing
     // the mean landward keeps the full range of worlds (archipelago .. supercontinent) while making
     // the typical world one a player can actually explore on foot.
-    this.seaBias = 0.22 + (rng() - 0.5) * 0.5;
-    this.mtnPower = 0.72 + rng() * 0.95;      // 0.72x .. 1.67x mountain amplitude
+    this.seaBias = 0.38 + (rng() - 0.5) * 0.5;
+    this.mtnPower = 0.7 + rng() * 0.55;       // 0.7x .. 1.25x mountain amplitude
     this.hillPower = 0.75 + rng() * 0.75;     // how rolling the lowlands are
-    this.mtnFrom = 0.3 + rng() * 0.14;        // ridge height at which peaks start rising
+    this.mtnFrom = 0.42 + rng() * 0.16;       // ridge height at which peaks start rising
     this.terrN = 4 + Math.floor(rng() * 5);   // cliff terrace quantisation (4 .. 8)
   }
 
@@ -97,7 +97,7 @@ export class Generator {
     let c = clamp(this.cont.fbm2(x / this.contScale, z / this.contScale, 4) * 1.6 + this.seaBias, -1, 1);
     if (this.opts.worldType === 'islands') c -= 0.45;
     const e = (this.ero.fbm2(x / 700, z / 700, 3) + 1) / 2;
-    const p = this.peaks.ridged2(x / 320, z / 320, 3);
+    const p = this.peaks.ridged2(x / 470, z / 470, 3);
     const d = this.detail.fbm2(x / 45, z / 45, 3);
     const hl = (this.hills.fbm2(x / 130, z / 130, 3) + 1) / 2;
     const amp = this.opts.worldType === 'amplified' ? 1.9 : 1;
@@ -154,6 +154,10 @@ export class Generator {
         mushroom = true;
       }
     }
+    // World height is 128; stacked hill + mountain + detail terms used to sail past it (peaks
+    // measured at y 144-159), silently truncating the tops of the tallest cones. Cap land below
+    // the build limit so summits stay inside the world, like Minecraft's height limit.
+    h = Math.min(h, this.opts.worldType === 'amplified' ? 126 : 118);
     t -= Math.max(0, h - 88) * 0.012;
     let biome: number;
     const isRiver = c > -0.12 && riverN < 0.03 * 0.7;
@@ -240,6 +244,10 @@ export class Generator {
         const wx = ox + lx, wz = oz + lz;
         biomes[lx * S + lz] = col.biome;
         const base = blockIndex(lx, 0, lz);
+        // Steepest drop to a neighbour column: Minecraft exposes bare stone on steep mountain
+        // faces and keeps grass/dirt on gentler slopes, instead of the whole range being rock.
+        const nbMin = Math.min(colAt(lx - 1, lz).h, colAt(lx + 1, lz).h, colAt(lx, lz - 1).h, colAt(lx, lz + 1).h);
+        const steepFace = h - nbMin >= 4;
         const soilDepth = 3 + Math.floor(hash2(seed, wx, wz) * 2);
         const stoneTop = h - soilDepth;
         const deepLine = 14 + Math.floor(hash2(seed ^ 77, wx, wz) * 5);
@@ -257,8 +265,8 @@ export class Generator {
               } else id = biome.filler;
               if (col.biome === BIOME.BADLANDS && y < h && ((y >> 1) & 1) === 0 && hash2(seed ^ 5, y, 0) < 0.4) id = B.RED_SAND;
             } else id = y < deepLine ? B.DEEP_STONE : B.STONE;
-            // mountains: bare stone above tree line
-            if (col.biome === BIOME.MOUNTAINS && y === h && h > 100) id = B.STONE;
+            // mountains: bare stone on steep faces and above the tree line, grass/dirt elsewhere
+            if (y === h && (col.biome === BIOME.MOUNTAINS || col.biome === BIOME.SNOWY_MOUNTAINS) && (steepFace || h > 104)) id = B.STONE;
           } else if (y <= SEA_LEVEL) {
             id = B.WATER;
             if (y === SEA_LEVEL && col.temp < 0.16) id = B.ICE;
@@ -783,21 +791,33 @@ export function placeTree(type: TreeType, x: number, y: number, z: number, rng: 
     const h = 6 + Math.floor(rng() * 3);
     for (let i = 0; i < h; i++) set(x, y + i, z, log, true);
     const top = y + h - 1;
+    crownRow(x, top - 2, z, 2, 0.34);
     crownRow(x, top - 1, z, 2, 0.28);
     crownRow(x, top, z, 2, 0.20);
     crownRow(x, top + 1, z, 1, 0.18);
     set(x, top + 2, z, leaf);
   } else if (type === 'spruce') {
-    const h = 7 + Math.floor(rng() * 5);
+    // Vanilla-style spruce: stacked square foliage tiers stepping in toward a leaf spike.
+    // The old alternating blob layers produced a thin star-stack silhouette that read as a
+    // miniature pine ornament on the peaks instead of a spruce canopy.
+    const h = 5 + Math.floor(rng() * 4);
     for (let i = 0; i < h; i++) set(x, y + i, z, log, true);
-    let r = 1;
-    for (let ly = y + h; ly >= y + 2; ly--) {
-      const layer = y + h - ly;
-      const rad = layer === 0 ? 0 : layer % 2 === 1 ? Math.min(r, 3) : Math.min(r - 1, 2);
-      if (layer % 2 === 0 && layer > 0) r++;
-      blob(x, ly, z, Math.max(rad, 0), true);
-    }
-    set(x, y + h, z, leaf); set(x, y + h + 1, z, leaf);
+    const top = y + h - 1;
+    const tier = (cy: number, r: number) => {
+      for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
+        if (r === 2 && Math.abs(dx) === r && Math.abs(dz) === r && rng() < 0.55) continue;
+        if (r === 1 && Math.abs(dx) === 1 && Math.abs(dz) === 1 && rng() < 0.35) continue;
+        set(x + dx, cy, z + dz, leaf);
+      }
+    };
+    tier(top - 3, 2);
+    tier(top - 2, 2);
+    tier(top - 1, 1);
+    tier(top, 1);
+    tier(top + 1, 1);
+    // plus-shaped cap and a single-leaf spike, like the vanilla spruce tip
+    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [0, 0]]) set(x + dx, top + 2, z + dz, leaf);
+    set(x, top + 3, z, leaf);
   } else if (type === 'dark') {
     const h = 6 + Math.floor(rng() * 3);
     for (let i = 0; i < h; i++) { set(x, y + i, z, log, true); set(x + 1, y + i, z, log, true); set(x, y + i, z + 1, log, true); set(x + 1, y + i, z + 1, log, true); }

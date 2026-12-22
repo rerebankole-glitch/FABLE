@@ -130,8 +130,9 @@ export function SettingsScreen() {
         )}
         {page === 'video' && (
           <div className="settings-grid">
-            <Cycle label="Graphics" value={s.quality} options={['low', 'medium', 'high', 'ultra', 'custom'] as const} labels={{ low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra', custom: 'Custom' }}
+            <Cycle label="Graphics" value={s.quality} options={['performance', 'low', 'medium', 'high', 'ultra', 'custom'] as const} labels={{ performance: 'Performance (120 FPS)', low: 'Low', medium: 'Medium', high: 'High', ultra: 'Ultra', custom: 'Custom' }}
               onChange={(v: QualityPreset) => { settings.applyPreset(v); force((n) => n + 1); if (game) { game.applySettings(); game.setSmoothLighting(settings.value.smoothLighting); } }} />
+            <Toggle label="Auto Performance (Dynamic FPS)" value={s.autoPerformance} onChange={(v) => set('autoPerformance', v)} on={t('on')} off={t('off')} />
             {fullscreenSupported() && <Toggle label="Fullscreen" value={fs} onChange={() => { void toggleFullscreen(); }} on={t('on')} off={t('off')} />}
             <Slider label="Render Distance" value={s.renderDistance} min={2} max={16} onChange={(v) => set('renderDistance', v)} format={(v) => v + ' chunks'} />
             <Slider label="Max Framerate" value={s.maxFps} min={0} max={240} step={10} onChange={(v) => set('maxFps', v)} format={(v) => v === 0 || v >= 240 ? 'Unlimited' : v + ' fps'} />

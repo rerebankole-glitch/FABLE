@@ -1,6 +1,6 @@
 import { T } from './Tiles';
 
-export type ToolKind = 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'sword' | 'none';
+export type ToolKind = 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'sword' | 'mace' | 'spear' | 'trident' | 'none';
 export type SoundKind = 'grass' | 'stone' | 'wood' | 'sand' | 'gravel' | 'snow' | 'glass' | 'cloth' | 'liquid' | 'plant' | 'metal' | 'leaves';
 export type Shape = 'cube' | 'cross' | 'box' | 'liquid' | 'none';
 

@@ -149,36 +149,47 @@ export class Environment {
 
     // Clouds.
     //
-    // The old layer was random noise box-blurred over 5x5 and thresholded, which produced a soft,
-    // uniform dither of blobs whose silhouette changed with the threshold. Minecraft's clouds are
-    // crisp-edged irregular masses: big flat white areas with sharp, genuinely lumpy borders.
+    // Minecraft clouds are unions of flat rectangles on a fixed 12-block grid: a smooth noise
+    // field is sampled once per grid cell and each cell is wholly on or off, so every edge is a
+    // straight axis-aligned segment and the layer reads as stacked white slabs. The old layer
+    // thresholded a per-pixel fractal, which gave organic blob silhouettes and, seen at grazing
+    // angles, huge stretched triangles.
     //
-    // So: fractal value noise (three octaves, which gives large masses with detail on their edges),
-    // thresholded hard for the crisp edge, at 4x the resolution so the silhouettes are not blocky.
-    // The alpha is kept binary - antialiasing is what made the old layer look like fog.
+    // So: evaluate a tileable fractal field at CELL centres only, then fill whole cells. With a
+    // 512-block texture tile (see update(): repeat cancels the plane scale) and 32 cells across,
+    // one cell is 16 blocks on the ground -- the same chunky rectangle scale as vanilla.
     const cw = 256;
+    const cellPx = 8;
+    const cells = cw / cellPx;
     const cdata = new Uint8Array(cw * cw * 4);
-    const cn = new Float32Array(cw * cw);
-    const cn2 = new Float32Array(cw * cw);
-    const cn3 = new Float32Array(cw * cw);
-    const crnd = mulberry32(99);
-    for (let i = 0; i < cn.length; i++) { cn[i] = crnd(); cn2[i] = crnd(); cn3[i] = crnd(); }
-    const sample = (arr: Float32Array, period: number, x: number, y: number): number => {
-      // tileable bilinear sample of a `period x period` lattice
-      const fx = (x / cw) * period, fy = (y / cw) * period;
+    const mkLat = (seed: number) => {
+      const r = mulberry32(seed);
+      const a = new Float32Array(64 * 64);
+      for (let i = 0; i < a.length; i++) a[i] = r();
+      return a;
+    };
+    const latA = mkLat(99), latB = mkLat(7), latC = mkLat(31);
+    const latVal = (lat: Float32Array, period: number, cx: number, cy: number): number => {
+      const fx = (cx / cells) * period, fy = (cy / cells) * period;
       const x0 = Math.floor(fx), y0 = Math.floor(fy);
       const tx = fx - x0, ty = fy - y0;
-      const w = (a: number, b: number) => arr[(((b % period) + period) % period) * period + (((a % period) + period) % period)];
+      const w = (a: number, b: number) => lat[(((b % period) + period) % period) * period + (((a % period) + period) % period)];
       const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
       const a = w(x0, y0) + (w(x0 + 1, y0) - w(x0, y0)) * sx;
       const b = w(x0, y0 + 1) + (w(x0 + 1, y0 + 1) - w(x0, y0 + 1)) * sx;
       return a + (b - a) * sy;
     };
-    for (let i = 0; i < cw * cw; i++) {
-      const x = i % cw, y = Math.floor(i / cw);
-      const f = sample(cn, 8, x, y) * 0.55 + sample(cn2, 16, x, y) * 0.30 + sample(cn3, 32, x, y) * 0.15;
-      const v = f > 0.545 ? 255 : 0;
-      cdata[i * 4] = 255; cdata[i * 4 + 1] = 255; cdata[i * 4 + 2] = 255; cdata[i * 4 + 3] = v;
+    for (let cy = 0; cy < cells; cy++) {
+      for (let cx = 0; cx < cells; cx++) {
+        const f = latVal(latA, 6, cx, cy) * 0.55 + latVal(latB, 13, cx, cy) * 0.30 + latVal(latC, 27, cx, cy) * 0.15;
+        if (f <= 0.53) continue;
+        for (let y = cy * cellPx; y < (cy + 1) * cellPx; y++) {
+          for (let x = cx * cellPx; x < (cx + 1) * cellPx; x++) {
+            const i = (y * cw + x) * 4;
+            cdata[i] = 255; cdata[i + 1] = 255; cdata[i + 2] = 255; cdata[i + 3] = 255;
+          }
+        }
+      }
     }
     const ctex = new THREE.DataTexture(cdata, cw, cw, THREE.RGBAFormat);
     ctex.magFilter = THREE.NearestFilter; ctex.minFilter = THREE.NearestFilter;

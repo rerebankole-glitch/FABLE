@@ -1253,7 +1253,8 @@ export class XpOrb extends Entity {
 // ------------------------------------------------------------ projectiles
 export class Projectile extends Entity {
   stuck = false;
-  constructor(public kind: 'arrow' | 'fireball' | 'pearl', x: number, y: number, z: number, vx: number, vy: number, vz: number, public fromPlayer: boolean, public damage: number) {
+  diskSpin: THREE.Object3D | null = null;
+  constructor(public kind: 'arrow' | 'fireball' | 'pearl' | 'disk' | 'trident', x: number, y: number, z: number, vx: number, vy: number, vz: number, public fromPlayer: boolean, public damage: number) {
     super(x, y, z, 0.1, 0.1);
     this.body.vx = vx; this.body.vy = vy; this.body.vz = vz;
     if (kind === 'arrow') {
@@ -1261,6 +1262,31 @@ export class Projectile extends Entity {
       const tip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.12), new THREE.MeshLambertMaterial({ color: 0xd0d0d0 })); tip.position.z = -0.3;
       const fl = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.02, 0.15), new THREE.MeshLambertMaterial({ color: 0xf0f0f0 })); fl.position.z = 0.25;
       this.obj.add(shaft, tip, fl);
+    } else if (kind === 'trident') {
+      // A thrown trident: three-pronged steel head on a long wooden shaft, spinning as it flies.
+      const spin = new THREE.Group();
+      const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.055, 0.85), new THREE.MeshLambertMaterial({ color: 0x8a6a3a }));
+      spin.add(shaft);
+      const prongGeo = new THREE.BoxGeometry(0.045, 0.045, 0.34);
+      const prongMat = new THREE.MeshLambertMaterial({ color: 0xd0d4da, emissive: 0x1c1c20 });
+      const center = new THREE.Mesh(prongGeo, prongMat); center.position.z = -0.55;
+      const leftP = new THREE.Mesh(prongGeo, prongMat); leftP.position.set(-0.1, 0, -0.48); leftP.rotation.y = 0.38;
+      const rightP = new THREE.Mesh(prongGeo, prongMat); rightP.position.set(0.1, 0, -0.48); rightP.rotation.y = -0.38;
+      spin.add(center, leftP, rightP);
+      this.diskSpin = spin;
+      this.obj.add(spin);
+    } else if (kind === 'disk') {
+      // A thrown Throwing Disk: flat iron disc with a brass hub, spinning around its flight axis.
+      const spin = new THREE.Group();
+      const geo = new THREE.CylinderGeometry(0.3, 0.3, 0.055, 20);
+      geo.rotateX(Math.PI / 2);
+      const discMesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color: 0xb8bcc4, emissive: 0x1c1c20 }));
+      const hubGeo = new THREE.CylinderGeometry(0.09, 0.09, 0.1, 10);
+      hubGeo.rotateX(Math.PI / 2);
+      const hub = new THREE.Mesh(hubGeo, new THREE.MeshLambertMaterial({ color: 0xffd75e, emissive: 0x332a08 }));
+      spin.add(discMesh, hub);
+      this.diskSpin = spin;
+      this.obj.add(spin);
     } else if (kind === 'pearl') {
       // A thrown Ender Pearl: a small teal orb, emissive so it stays readable in the dark.
       const m = new THREE.Mesh(
@@ -1280,12 +1306,13 @@ export class Projectile extends Entity {
     const b = this.body;
     if (this.stuck) {
       const p = ctx.player;
-      if (this.fromPlayer && this.kind === 'arrow' && this.age > 1 && Math.hypot(p.body.x - b.x, p.body.y + 0.9 - b.y, p.body.z - b.z) < 1.4) {
-        if (p.inventory.add(makeStack('arrow', 1)) === 0) { audio.play('pickup', { volume: 0.4 }); this.removed = true; }
+      if (this.fromPlayer && (this.kind === 'arrow' || this.kind === 'disk' || this.kind === 'trident') && this.age > 1 && Math.hypot(p.body.x - b.x, p.body.y + 0.9 - b.y, p.body.z - b.z) < 1.4) {
+        if (p.inventory.add(makeStack(this.kind === 'disk' ? 'throwing_disk' : this.kind === 'trident' ? 'trident' : 'arrow', 1)) === 0) { audio.play('pickup', { volume: 0.4 }); this.removed = true; }
       }
       return;
     }
     if (this.kind === 'arrow') b.vy -= 16 * dt;
+    else if (this.kind === 'disk' || this.kind === 'trident') { b.vy -= (this.kind === 'disk' ? 4.5 : 6) * dt; if (this.diskSpin) this.diskSpin.rotation.z += dt * (this.kind === 'disk' ? 24 : 16); }
     else if (Math.random() < 0.8) ctx.particles.magic(b.x, b.y, b.z, 1, [0.4, 1, 0.9]);
     const steps = 3;
     for (let s = 0; s < steps; s++) {
@@ -1315,6 +1342,8 @@ export class Projectile extends Entity {
           if (Math.abs(m.x - b.x) < m.body.w + 0.2 && Math.abs(m.z - b.z) < m.body.w + 0.2 && b.y > m.y - 0.2 && b.y < m.y + m.body.h + 0.2) {
             m.damage(this.damage, b.x - b.vx, b.z - b.vz, true, ctx, 0.6);
             audio.play('arrowhit', { pos: [b.x, b.y, b.z] });
+            // A disk that hits keeps flying in stories but not here: it drops at the hit so you can pick it back up.
+            if (this.kind === 'disk' || this.kind === 'trident') ctx.dropItem(b.x, b.y, b.z, makeStack(this.kind === 'disk' ? 'throwing_disk' : 'trident', 1));
             this.removed = true; return;
           }
         }

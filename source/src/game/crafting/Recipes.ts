@@ -143,7 +143,7 @@ shaped('melon', 1, ['MMM', 'MMM', 'MMM'], { M: 'melon_slice' });
 
 // Tools
 const TOOL_MATS: Record<string, string> = {
-  wood: 'tag:planks', stone: 'tag:stone_tool_material', copper: 'copper_ingot', iron: 'iron_ingot', gold: 'gold_ingot', crystal: 'sky_crystal',
+  wood: 'tag:planks', stone: 'tag:stone_tool_material', copper: 'copper_ingot', iron: 'iron_ingot', gold: 'gold_ingot', crystal: 'sky_crystal', diamond: 'diamond', netherite: 'netherite_ingot',
 };
 for (const [tier, m] of Object.entries(TOOL_MATS)) {
   shaped(`${tier}_pickaxe`, 1, ['MMM', ' S ', ' S '], { M: m, S: 'stick' });
@@ -151,9 +151,41 @@ for (const [tier, m] of Object.entries(TOOL_MATS)) {
   shaped(`${tier}_shovel`, 1, ['M', 'S', 'S'], { M: m, S: 'stick' });
   shaped(`${tier}_hoe`, 1, ['MM', ' S', ' S'], { M: m, S: 'stick' });
   shaped(`${tier}_sword`, 1, ['M', 'M', 'S'], { M: m, S: 'stick' });
+  shaped(`${tier}_spear`, 1, ['  M', ' S ', 'S  '], { M: m, S: 'stick' });
 }
+shaped('mace', 1, ['III', ' S ', ' S '], { I: 'iron_ingot', S: 'stick' });
+shaped('throwing_disk', 1, [' I ', 'I I', ' I '], { I: 'iron_ingot' });
+shapeless('mace', 1, ['heavy_core', 'breeze_rod', 'breeze_rod', 'breeze_rod']);
+shaped('bucket', 1, ['I I', ' I '], { I: 'iron_ingot' });
+shaped('compass', 1, [' I ', 'IRI', ' I '], { I: 'iron_ingot', R: 'redstone' });
+shaped('clock', 1, [' G ', 'GRG', ' G '], { G: 'gold_ingot', R: 'redstone' });
+shapeless('paper', 3, ['sugar_cane', 'sugar_cane', 'sugar_cane']);
+shapeless('book', 1, ['paper', 'paper', 'paper', 'leather']);
+shaped('shears', 1, [' I', 'I '], { I: 'iron_ingot' });
+shaped('flint_and_steel', 1, ['IF'], { I: 'iron_ingot', F: 'flint' });
+shaped('fishing_rod', 1, ['  S', ' ST', 'ST '], { S: 'stick', T: 'string' });
+shaped('brush', 1, [' F ', ' C ', ' S '], { F: 'feather', C: 'copper_ingot', S: 'stick' });
+shaped('spyglass', 1, [' A ', ' C ', ' C '], { A: 'amethyst_shard', C: 'copper_ingot' });
+shaped('crossbow', 1, ['S S', 'STS', ' I '], { S: 'stick', T: 'string', I: 'iron_ingot' });
+shapeless('lead', 2, ['string', 'string', 'string', 'string', 'slime_ball']);
+shaped('turtle_shell', 1, ['SS', 'SS'], { S: 'turtle_scute' });
+shaped('wolf_armor', 1, ['SSS', 'SSS'], { S: 'armadillo_scute' });
+shapeless('eye_of_ender', 1, ['ender_pearl', 'blaze_powder']);
+shaped('end_crystal', 1, ['GGG', 'GEG', 'GTG'], { G: 'glass', E: 'eye_of_ender', T: 'ghast_tear' });
+shaped('golden_carrot', 1, ['NNN', 'NCN', 'NNN'], { N: 'gold_nugget', C: 'carrot' });
+shaped('golden_apple', 1, ['GGG', 'GAG', 'GGG'], { G: 'gold_ingot', A: 'apple' });
+shaped('glistering_melon_slice', 1, ['GGG', 'GMG', 'GGG'], { G: 'gold_nugget', M: 'melon_slice' });
+shapeless('cookie', 8, ['wheat', 'wheat', 'dye_brown']);
+shapeless('pumpkin_pie', 1, ['pumpkin', 'sugar', 'egg']);
+shaped('beetroot_soup', 1, ['TTT', 'TTT', ' B '], { T: 'beetroot', B: 'bowl' });
+shapeless('rabbit_stew', 1, ['bowl', 'cooked_rabbit', 'carrot', 'baked_potato']);
+shaped('bowl', 4, ['P P', ' P '], { P: 'tag:planks' });
+shaped('heart_of_the_sea', 1, ['CSC', 'SNS', 'CSC'], { C: 'prismarine_crystals', S: 'prismarine_shard', N: 'nautilus_shell' });
+shapeless('fermented_spider_eye', 1, ['spider_eye', 'sugar', 'brown_mushroom']);
+shapeless('suspicious_stew', 1, ['bowl', 'sweet_berries', 'brown_mushroom']);
+shaped('trident', 1, ['P P', ' P ', ' S '], { P: 'prismarine_shard', S: 'stick' });
 // Armor
-const ARMOR_MATS: Record<string, string> = { leather: 'leather', iron: 'iron_ingot', gold: 'gold_ingot', crystal: 'sky_crystal' };
+const ARMOR_MATS: Record<string, string> = { leather: 'leather', iron: 'iron_ingot', gold: 'gold_ingot', crystal: 'sky_crystal', diamond: 'diamond', netherite: 'netherite_ingot' };
 for (const [tier, m] of Object.entries(ARMOR_MATS)) {
   shaped(`${tier}_helmet`, 1, ['AAA', 'A A'], { A: m });
   shaped(`${tier}_chestplate`, 1, ['A A', 'AAA', 'AAA'], { A: m });

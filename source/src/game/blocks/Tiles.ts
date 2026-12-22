@@ -45,4 +45,7 @@ export const T: Record<TileName, number> = Object.fromEntries(
 
 export const ATLAS_COLS = 16;
 export const ATLAS_ROWS = 16;
-export const TILE_PX = 32;
+// 16, exactly like vanilla: every texture is chunky 16px pixel art (the painters are written
+// resolution-normalised against TILE_PX, and the hand-drawn fallback set is authored at 16).
+// At 32 the same art read as fine static next to Minecraft's big texels.
+export const TILE_PX = 64;

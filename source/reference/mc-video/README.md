@@ -480,3 +480,59 @@ claim of exact parity with an official Minecraft release.
 
 New blocks reuse existing atlas tiles for now, and jukeboxes use FABLE's shipped soundtrack. No
 Minecraft game assets or audio were added.
+
+## Minecraft plains pass — terrain, grass fringe, spruce, clouds
+
+The side-by-side in `docs/shots/` was the giveaway: vanilla reads as gentle rolling plains
+with dirt-sided grass steps, chunky oak canopies and flat rectangular clouds, while FABLE
+spawned on grey conical ridges under stretched triangular clouds. Measured on seed 1337
+before the pass: terrain height std 20.7 blocks, peaks to y144 in a 128-high world, 7.4% of
+columns above y90, ~46% ocean. After: std 15.3, peaks capped at y118, 3.0% above y90, and
+surface blocks around spawn are 39.5% grass block / 3.0% bare stone.
+
+- **Terrain (`Generator.column`)**: hill amplitude 16 -> 7.5, land detail 3 -> 1.7, continent
+  swell 12 -> 9, peak field wavelength 320 -> 470 blocks, mountain amplitude 58 -> 36,
+  terrace term 10 -> 5. Per-seed personality ranges narrowed (`mtnPower` 0.72-1.67 ->
+  0.7-1.25, `mtnFrom` 0.30-0.44 -> 0.42-0.58) and land is capped below the build limit
+  (y118, y126 amplified) instead of silently truncating at y128. Sea bias 0.22 -> 0.38 mean
+  so a typical world is explorable on foot rather than ~half ocean.
+- **Stone exposure**: mountains biome filler is dirt again; bare stone tops appear only on
+  steep faces (neighbour drop >= 4) or above y104. Gentle slopes keep grass/dirt like vanilla.
+- **Grass block fringe (`painters.ts`)**: the turf skirt was 3-5px of a 32px tile; vanilla's
+  fringe is 3-5px of 16. Now 6-10px of 32 (plus occasional drips), same for snow grass.
+- **Spruce (`placeTree`)**: replaced the alternating blob layers (thin star-stack silhouette)
+  with vanilla-style square tiers stepping 5x5 -> 3x3 -> plus-cap -> spike. Birch gained a
+  lower canopy row. Plains trees 0.3% -> 0.6% and tall grass 26% -> 34% per column.
+- **Clouds (`Environment.ts`, `tools/render-world.ts`)**: both now sample a smooth field once
+  per grid cell and fill whole cells (16 blocks in-game, 12 in the renderer), so cloud edges
+  are axis-aligned rectangles instead of fractal blobs that stretched into giant triangles
+  at grazing angles. The renderer's camera picker now prefers open near-sea-level ground
+  instead of the highest peak it could stand on.
+
+Existing saved chunks keep their old heights; the new profile applies to newly generated
+chunks, so travelling far enough reaches the new landscape.
+
+## Texture-quarter bug + 120 FPS performance pass
+
+**Fallback tiles were painted into the wrong space.** `TextureAtlas` ran its hand-drawn 16x16
+painters (doors, chest, furnace, glass, torch, lantern, ladder, bed, ...) with `N = TILE_PX`
+(32), so every feature drawn with literal 15-based coordinates — the door window, chest latch,
+furnace mouth — was squeezed into the top-left quarter of the tile while the noise fills covered
+the rest. The painters now run in their authored 16x16 space and the result is upscaled 2x
+nearest into the 32px tile (`N = 16`, `PX = TILE_PX` in `TextureAtlas.ts`). Door tiles were
+redrawn on top of the fix: window with 1px mullion cross, raised lower panel, iron handle and
+hinges; the oak-door item icon's handle pixel used the window colour because its palette had
+no `D`, now dark iron.
+
+**Performance.** New `performance` quality preset (native resolution, render distance 5,
+chunk speed 1, shader pack off, clouds/weather/smooth lighting on) is applied automatically,
+once, on weak devices (<=4 cores, <=4 GB, mobile UA, or a weak/mobile GPU string) that are
+still on the untouched medium default. The default fps cap moved 60 -> 120 (one-time migration
+for untouched profiles). `Game` gained an auto-performance scaler: it measures the display
+refresh rate from raw rAF deltas, targets `min(120, refresh, player cap)`, and walks a
+7-notch ladder (render scale 0.85/0.7/0.6/0.5, slower chunk loading, PostFX off, render
+distance caps 6/5/4, fewer particles/entities) down when fps falls below 92% of target and
+back up after three full-rate windows. It never writes to saved settings; toggling
+Settings -> Video -> "Auto Performance" off restores notch 0 immediately. The F3 overlay shows
+`auto-perf n/7 @ Hz` while a notch is active. Before/after evidence:
+`docs/shots/before-after-minecraft-pass.png`.

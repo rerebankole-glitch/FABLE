@@ -53,7 +53,7 @@ vec3 toSRGB(vec3 c) { return pow(max(c, 0.0), vec3(1.0 / 2.2)); }
 export class PostFX {
   enabled = false;
   bloom = true;
-  bloomStrength = 0.28; // balanced default: a glow around sun/lava/torches without haloing bright scenes
+  bloomStrength = 0.18; // balanced default: a glow around sun/lava/torches without haloing bright scenes
   vignette = true;
   colorTemp = 0; // -1 cool .. 1 warm
   /** anamorphic sun glare: ghost discs + horizontal spectral streaks */
@@ -61,7 +61,7 @@ export class PostFX {
   /** second, wider bloom blur fed into the composite as atmospheric haze */
   volumetrics = true;
   /** filmic shoulder + lift/gamma/gain grade on top of the plain vignette */
-  grade2 = true;
+  grade2 = false;
 
   private sceneRT: THREE.WebGLRenderTarget;
   private brightRT: THREE.WebGLRenderTarget;
@@ -329,7 +329,7 @@ export class PostFX {
     this.compMat.uniforms.tBloom.value = bloomTex ?? this.blurRT.texture;
     this.compMat.uniforms.tWide.value = this.volumetrics ? this.wideRT.texture : this.blurRT.texture;
     this.compMat.uniforms.uBloom.value = bloomTex ? this.bloomStrength : 0;
-    this.compMat.uniforms.uVignette.value = this.vignette ? 0.24 : 0;
+    this.compMat.uniforms.uVignette.value = this.vignette ? 0.12 : 0;
     this.compMat.uniforms.uTemp.value = this.colorTemp;
     this.compMat.uniforms.uSunScreen.value.copy(sunUV);
     this.compMat.uniforms.uSunEnergy.value = this.sunshafts ? f.sunStrength : 0;

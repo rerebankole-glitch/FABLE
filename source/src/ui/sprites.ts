@@ -405,7 +405,7 @@ export function installSprites(): void {
   set('--spr-armor-half', bitmap(ARMOR_HALF, armorPal, hud));
   set('--spr-bubble', bitmap(BUBBLE, bubblePal, hud));
   set('--spr-bubble-pop', bitmap(BUBBLE_POP, { X: '#9fd0ff' }, hud));
-  set('--spr-arrow', bitmap(ARROW, { X: '#000000', a: '#8b8b8b' }, 1));
+  set('--spr-arrow', bitmap(ARROW, { X: '#4c4c4c', a: '#8b8b8b' }, 1));
   set('--spr-arrow-big-off', bitmap(ARROW, { X: '#3f3f3f', a: '#8b8b8b' }, 2));
   set('--spr-arrow-big-on', bitmap(ARROW, { X: '#3f3f3f', a: '#ffffff' }, 2));
   set('--spr-fire-off', bitmap(FIRE, { X: '#3f3f3f', f: '#6f6f6f', y: '#8b8b8b', w: '#a0a0a0' }, 2));

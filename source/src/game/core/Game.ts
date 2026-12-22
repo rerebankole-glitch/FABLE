@@ -17,7 +17,7 @@ import { SKIFF_DRAFT as SKIFF_FLOAT } from '../world/Boating';
 import { ParticleSystem } from '../particles/Particles';
 import { Environment } from '../renderer/Environment';
 import { audio, JUKEBOX_PLAYLISTS } from '../audio/Audio';
-import { settings, shaderFeatures, postFxActive } from './Settings';
+import { settings, shaderFeatures, postFxActive, isWeakDevice } from './Settings';
 import { activeSkinCanvas, activeSkinSlim, activeSkinKey, prepareSkinCanvas, buildSkinArmMesh, paletteArmCanvas } from './SkinTexture';
 import { SaveManager } from '../save/SaveManager';
 import { ArrayContainer, clickSlot, quickMove, type Container } from '../inventory/Inventory';
@@ -157,6 +157,24 @@ export class Game {
   fps = 0;
   private frames = 0;
   private fpsTimer = 0;
+  // ---- auto-performance scaler (Settings.autoPerformance) -------------------------------
+  // A ladder of internal quality cuts applied on top of the player's settings, stepped down
+  // when the measured fps falls short of the display target and back up when there is headroom.
+  // Internal only: saved settings never change, and turning the toggle off restores notch 0.
+  perfNotch = 0;
+  private perfScale = 1;
+  private perfNoPostFx = false;
+  private perfRdCap = 0;
+  private perfParticles = -1;
+  private perfChunkCap = 0;
+  private perfEntityCap = 0;
+  private perfFrames = 0;
+  private perfTime = 0;
+  private perfGoodWindows = 0;
+  private perfCooldown = 0;
+  /** measured display refresh (Hz), 0 until sampled from raw rAF deltas */
+  displayHz = 0;
+  private rafSamples: number[] = [];
   entityCtx!: EntityContext;
   private unsubMods: () => void = () => {};
 
@@ -171,7 +189,7 @@ export class Game {
     const s = src ?? settings.value;
     const dpr = Math.max(1, window.devicePixelRatio || 1);
     const scale = s.renderScale || 1;
-    return Math.min(2, Math.max(0.5, dpr * scale));
+    return Math.min(2, Math.max(0.5, dpr * scale * (this.perfScale || 1)));
   }
 
   constructor(canvas: HTMLCanvasElement, options: WorldOptions, saveId: string, created: number) {
@@ -190,12 +208,22 @@ export class Game {
     // broken (magenta patches / washed-out terrain) on software rasterisers (SwiftShader/llvmpipe)
     // and some mobile drivers. Software rendering is detected once here and the pack stays off;
     // anything that still fails to compile at runtime falls back via onShaderFailure below.
+    let gpuName = '';
     try {
       const gl = this.renderer.getContext() as WebGL2RenderingContext;
       const dbg = gl.getExtension('WEBGL_debug_renderer_info');
-      const gpu = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
-      if (/swiftshader|llvmpipe|softpipe|software raster|basic render/i.test(gpu) && settings.value.shaders) settings.set('shaders', false);
+      gpuName = dbg ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
+      if (/swiftshader|llvmpipe|softpipe|software raster|basic render/i.test(gpuName) && settings.value.shaders) settings.set('shaders', false);
     } catch { /* renderer info unavailable: the runtime fallback below still covers it */ }
+    // Weak devices (Chromebooks, older laptops, phones) start on the performance preset,
+    // once: the medium default's 1.5x supersampling + full shader pack sinks them before
+    // the dynamic scaler even gets a chance to measure. Anyone who has seen this before
+    // (migratedPerf) keeps whatever they chose afterwards.
+    if (!settings.value.migratedPerf) {
+      settings.value.migratedPerf = true;
+      if (isWeakDevice(gpuName)) settings.applyPreset('performance');
+      settings.save();
+    }
     this.renderer.debug.onShaderError = () => this.onShaderFailure();
     this.camera = new THREE.PerspectiveCamera(settings.value.fov, window.innerWidth / window.innerHeight, 0.05, 600);
     this.camera.rotation.order = 'YXZ';
@@ -416,23 +444,88 @@ export class Game {
     }
   }
 
+  /** Render distance after the auto-performance cap (player setting when notch is 0). */
+  effRenderDistance(): number {
+    const rd = settings.value.renderDistance;
+    return this.perfRdCap > 0 ? Math.min(rd, this.perfRdCap) : rd;
+  }
+
+  /** Map a scaler notch (0 = player's settings .. 7 = bare minimum) onto internal fields. */
+  private setPerfNotch(n: number): void {
+    this.perfNotch = n;
+    const t = [
+      { scale: 1, post: false, rd: 0, part: -1, chunk: 0, ent: 0 },
+      { scale: 0.85, post: false, rd: 0, part: -1, chunk: 0, ent: 0 },
+      { scale: 0.7, post: false, rd: 0, part: -1, chunk: 0, ent: 0 },
+      { scale: 0.7, post: false, rd: 0, part: -1, chunk: 1, ent: 0 },
+      { scale: 0.7, post: true, rd: 0, part: -1, chunk: 1, ent: 0 },
+      { scale: 0.7, post: true, rd: 6, part: -1, chunk: 1, ent: 0 },
+      { scale: 0.6, post: true, rd: 5, part: 1, chunk: 1, ent: 48 },
+      { scale: 0.5, post: true, rd: 4, part: 0, chunk: 1, ent: 40 },
+    ][Math.max(0, Math.min(7, n))];
+    this.perfScale = t.scale; this.perfNoPostFx = t.post; this.perfRdCap = t.rd;
+    this.perfParticles = t.part; this.perfChunkCap = t.chunk; this.perfEntityCap = t.ent;
+  }
+
+  /**
+   * Every 0.75s of game time, compare measured fps with the target (the display's refresh
+   * rate, capped at 120 and at the player's own Max Framerate). Below 92% -> step down one
+   * notch; three windows at full rate -> step back up. The display rate is measured from raw
+   * rAF deltas, so a 60 Hz panel settles at a 60 fps target instead of pointlessly degrading
+   * the picture chasing an impossible 120.
+   */
+  private perfTick(dt: number): void {
+    const s = settings.value;
+    if (!s.autoPerformance) {
+      if (this.perfNotch) { this.setPerfNotch(0); this.applySettings(); }
+      return;
+    }
+    this.perfFrames++; this.perfTime += dt;
+    this.perfCooldown = Math.max(0, this.perfCooldown - dt);
+    if (this.perfTime < 0.75) return;
+    if (!this.displayHz || this.paused || this.playTime < 5) { this.perfFrames = 0; this.perfTime = 0; return; }
+    const avg = this.perfFrames / Math.max(this.perfTime, 1e-3);
+    this.perfFrames = 0; this.perfTime = 0;
+    if (this.perfCooldown > 0) return;
+    const cap = s.maxFps > 0 ? s.maxFps : 120;
+    const target = Math.min(120, this.displayHz, cap);
+    if (avg < target * 0.92 && this.perfNotch < 7) {
+      this.setPerfNotch(this.perfNotch + 1);
+      this.perfGoodWindows = 0; this.perfCooldown = 3;
+      this.applySettings();
+    } else if (avg >= target * 0.99 && this.perfNotch > 0) {
+      if (++this.perfGoodWindows >= 3) {
+        this.setPerfNotch(this.perfNotch - 1);
+        this.perfGoodWindows = 0; this.perfCooldown = 3;
+        this.applySettings();
+      }
+    } else this.perfGoodWindows = 0;
+  }
+
   applySettings(): void {
     const s = settings.value;
-    this.world.renderDistance = s.renderDistance;
-    this.world.chunkSpeed = s.chunkSpeed;
-    this.particles.quality = s.particles;
+    if (!s.autoPerformance && this.perfNotch) this.setPerfNotch(0);
+    const effRd = this.effRenderDistance();
+    this.world.renderDistance = effRd;
+    this.world.chunkSpeed = this.perfChunkCap ? Math.min(s.chunkSpeed, this.perfChunkCap) : s.chunkSpeed;
+    this.particles.quality = this.perfParticles >= 0 ? this.perfParticles : s.particles;
     this.player.autoJump = s.autoJump;
-    this.entities.renderDistance = s.entityDistance;
-    this.camera.far = s.renderDistance * 16 + 200;
+    this.entities.renderDistance = this.perfEntityCap ? Math.min(s.entityDistance, this.perfEntityCap) : s.entityDistance;
+    this.camera.far = effRd * 16 + 200;
     this.camera.updateProjectionMatrix();
     this.frameInterval = s.maxFps > 0 && s.maxFps < 240 ? 1000 / s.maxFps : 0;
     const pr = this.targetPixelRatio(s);
     if (Math.abs(this.renderer.getPixelRatio() - pr) > 1e-3) { this.renderer.setPixelRatio(pr); this.renderer.setSize(window.innerWidth, window.innerHeight, false); }
     // shader pack: chunk-shader features are #defines (recompiled only when the set changes); bloom / vignette
     // / colour temperature are a post pass that is skipped entirely when off
-    this.world.setShaderFeatures(shaderFeatures(s));
-    this.postFx.enabled = postFxActive(s); // same predicate drives shaderFeatures().linearOut
-    this.env.setLinearOut(this.postFx.enabled); // sky must match the terrain's colour space
+    // The scaler's postFx cut must move the chunk shaders' linearOut define with it, or the
+    // sky and terrain disagree about colour space for one frame-set (see Settings.ts).
+    const wantPostFx = postFxActive(s) && !this.perfNoPostFx;
+    const feats = shaderFeatures(s);
+    feats.linearOut = wantPostFx;
+    this.world.setShaderFeatures(feats);
+    this.postFx.enabled = wantPostFx;
+    this.env.setLinearOut(wantPostFx); // sky must match the terrain's colour space
     this.postFx.bloom = s.shaderBloom;
     this.postFx.vignette = s.shaderVignette;
     this.postFx.colorTemp = s.shaderColorTemp;
@@ -441,7 +534,7 @@ export class Game {
     this.postFx.sunshafts = s.shaderSunshafts;
     this.postFx.volumetrics = s.shaderVolumetrics;
     this.postFx.grade2 = s.shaderGrade2;
-    this.env.skyGlow = s.shaders ? 1 : 0;
+    this.env.skyGlow = s.shaders && !this.perfNoPostFx ? 1 : 0;
     // "Lumen Visor" client mod: soft fullbright lift on top of the saved brightness setting
     this.world.setBrightness(Math.min(1, s.brightness + (modOn('lumen_visor') ? 0.6 : 0)));
     this.env.cloudHeight = s.cloudHeight;
@@ -704,6 +797,16 @@ export class Game {
     if (!this.running) return;
     this.raf = requestAnimationFrame(this.loop);
     const elapsed = now - this.lastTime;
+    if (!this.displayHz && elapsed > 1 && elapsed < 60 && this.rafSamples.length < 90) {
+      this.rafSamples.push(elapsed);
+      if (this.rafSamples.length >= 40) {
+        const sorted = [...this.rafSamples].sort((a, b) => a - b);
+        const p10 = sorted[Math.floor(sorted.length * 0.1)] || sorted[0];
+        const hz = 1000 / Math.max(p10, 1);
+        this.displayHz = hz >= 200 ? 240 : hz >= 110 ? 120 : hz >= 85 ? 90 : hz >= 55 ? 60 : Math.round(hz);
+        this.rafSamples.length = 0;
+      }
+    }
     if (this.frameInterval > 0) {
       // FPS limit: accumulate display frames until the interval has elapsed (carry the remainder so the average rate is exact)
       this.frameAcc += elapsed;
@@ -738,6 +841,7 @@ export class Game {
     const t0 = performance.now();
     this.frames++; this.fpsTimer += dt;
     if (this.fpsTimer >= 0.5) { this.fps = Math.round(this.frames / this.fpsTimer); this.frames = 0; this.fpsTimer = 0; }
+    this.perfTick(dt);
     if (!this.paused || this.transport.connected) this.update(dt);
     this.render(dt);
     this.frameMs = this.frameMs * 0.9 + (performance.now() - t0) * 0.1;
@@ -787,7 +891,7 @@ export class Game {
     this.env.underwater = eyeId === B.WATER;
     this.weatherTick(dt);
     this.env.update(dt, dimDef.fixedTime ?? this.dayTime, this.camera.position, (x, z) => this.world.getTop(x, z), settings.value.clouds && dimDef.sky);
-    const [near, far] = this.env.fogRange(settings.value.renderDistance);
+    const [near, far] = this.env.fogRange(this.effRenderDistance());
     // sun strength: only while the sun is up and not hidden by weather (drives the shader-pack sun highlight / glitter / fog glow)
     const sunUp = !dimDef.sky ? 0 : Math.max(0, Math.min(1, (this.env.sunDir.y + 0.05) / 0.25)) * (1 - this.env.weatherIntensity * 0.85);
     const wind = this.env.weatherIntensity * (this.weather.type === 'storm' ? 1 : 0.5);
@@ -845,7 +949,7 @@ export class Game {
       const memLine = mem ? `Mem ${(mem.usedJSHeapSize / 1048576).toFixed(0)} / ${(mem.jsHeapSizeLimit / 1048576).toFixed(0)} MB` : 'Mem n/a';
       const tgt = this.target ? `${BLOCKS[this.target.id].name} @ ${this.target.x} ${this.target.y} ${this.target.z}` : this.targetEntity ? this.targetEntity.customName || this.targetEntity.def.name : '-';
       store.set({ debug: [
-        `${GAME_TITLE} ${GAME_VERSION} | ${this.fps} fps | ${this.frameMs.toFixed(1)} ms/frame${this.frameInterval ? ` (cap ${Math.round(1000 / this.frameInterval)})` : ''}`,
+        `${GAME_TITLE} ${GAME_VERSION} | ${this.fps} fps | ${this.frameMs.toFixed(1)} ms/frame${this.frameInterval ? ` (cap ${Math.round(1000 / this.frameInterval)})` : ''}${this.perfNotch ? ` | auto-perf ${this.perfNotch}/7 @ ${this.displayHz || '?'}Hz` : ''}`,
         `XYZ ${p.body.x.toFixed(2)} / ${p.body.y.toFixed(2)} / ${p.body.z.toFixed(2)} | Block ${bx} ${by} ${bz} | Chunk ${bx & 15} ${by & 15} ${bz & 15} in ${Math.floor(bx / 16)} ${Math.floor(bz / 16)}`,
         `Facing ${facing} (${yawDeg.toFixed(1)} / ${(p.pitch * 180 / Math.PI).toFixed(1)}) | Biome ${biome.name} | Light sky ${sky} block ${blk}`,
         `Time ${Math.floor(this.dayTime)} day ${this.day} | Weather ${this.weather.type} | Dim ${this.dimension} | Seed ${this.options.seed}`,
@@ -1793,7 +1897,7 @@ export class Game {
       this.particles.knockbackDust(m.x, m.y, m.z, m.x - p.body.x, m.z - p.body.z);
       this.damagePopups.push({ x: m.x, y: m.y + m.body.h + 0.3, z: m.z, text: (crit ? '*' : '') + (Math.round(dmg * 10) / 10), t: 0 });
       if (held && tool) this.damageItem(held, tool.kind === 'sword' ? 1 : 2);
-      this.attackCooldown = tool?.kind === 'sword' ? 0.55 : tool?.kind === 'axe' ? 0.9 : 0.45;
+      this.attackCooldown = tool?.kind === 'mace' ? 0.85 : tool?.kind === 'sword' ? 0.55 : tool?.kind === 'axe' ? 0.9 : (tool?.kind === 'spear' || tool?.kind === 'trident') ? 0.6 : 0.45;
       if (settings.value.cameraShake) this.camShake = Math.max(this.camShake, crit ? 0.12 : 0.05);
       p.exhaustion += 0.1;
     } else {
@@ -1953,6 +2057,28 @@ export class Game {
         dx * power, dy * power + 2, dz * power, true, 0));
       audio.play('bow', { volume: 0.4 });
       if (p.mode !== 'creative') { p.inventory.main.remove('ender_pearl', 1); store.bump(); p.exhaustion += 0.1; }
+      return;
+    }
+    // Throwing Disk: a flat blade flicked at range — fast, flat flight, and it drops where it lands.
+    if (held?.id === 'throwing_disk' && initial) {
+      const power = 26;
+      const [dx, dy, dz] = p.lookDir();
+      this.entities.add(new Projectile('disk', p.body.x + dx * 0.5, p.eyeY - 0.1, p.body.z + dz * 0.5,
+        dx * power, dy * power + 1.5, dz * power, true, 6));
+      audio.play('bow', { volume: 0.45 });
+      if (p.mode !== 'creative') { p.inventory.main.remove('throwing_disk', 1); store.bump(); p.exhaustion += 0.05; }
+      this.startSwing();
+      return;
+    }
+    // Trident: hurled like a spear — it sticks in blocks, drops on a hit, and can be picked back up.
+    if (held?.id === 'trident' && initial) {
+      const power = 30;
+      const [dx, dy, dz] = p.lookDir();
+      this.entities.add(new Projectile('trident', p.body.x + dx * 0.5, p.eyeY - 0.1, p.body.z + dz * 0.5,
+        dx * power, dy * power + 1, dz * power, true, 9));
+      audio.play('bow', { volume: 0.5 });
+      if (p.mode !== 'creative') { p.inventory.main.remove('trident', 1); store.bump(); p.exhaustion += 0.05; }
+      this.startSwing();
       return;
     }
     if (!this.target) return;
@@ -2893,6 +3019,21 @@ export class Game {
   // ------------------------------------------------------------------ death / respawn
   private onDeath(src: string): void {
     const p = this.player;
+    // A held Totem of Undying pops instead of letting you die: consume it and restore half health.
+    const offStack = p.inventory.offhand.get(0);
+    const heldStack = p.inventory.held;
+    if (offStack?.id === 'totem_of_undying' || heldStack?.id === 'totem_of_undying') {
+      if (offStack?.id === 'totem_of_undying') { offStack.count--; if (offStack.count <= 0) p.inventory.offhand.items[0] = null; }
+      else if (heldStack) { heldStack.count--; if (heldStack.count <= 0) p.inventory.setHeld(null); }
+      p.dead = false;
+      p.health = Math.max(1, Math.round(p.maxHealth * 0.5));
+      p.fireTicks = 0;
+      p.hurtTime = 0;
+      this.particles.magic(p.body.x, p.body.y + 1.2, p.body.z, 24, [1, 0.85, 0.4]);
+      audio.play('pickup', { volume: 0.8 });
+      store.bump();
+      return;
+    }
     audio.play('death');
     const msgs: Record<string, string> = { fall: 'You fell from a high place', mob: 'You were slain', lava: 'You tried to swim in lava', fire: 'You burned to death', drown: 'You drowned', starve: 'You starved to death', suffocate: 'You suffocated in a wall', cactus: 'You were pricked to death', arrow: 'You were shot', void: 'You fell out of the world', explosion: 'You were blown up' };
     if (!this.options.keepInventory) {
@@ -3230,15 +3371,29 @@ const HELD_POSES: Record<string, HeldPose> = {
   // Baseline flat item -- the measured, verified pose. Anything unclassified uses this.
   default:  { t: { x: 0,     y: 0.25,  z: 0.125 }, r: { x: 0,   y: -135 * D2R, z: 25 * D2R }, s: 1.45 },
   // Pickaxe: head carried higher and rolled back, the way a pick is held before an overhead swing.
-  pickaxe:  { t: { x: 0.02,  y: 0.30,  z: 0.125 }, r: { x: -6 * D2R,  y: -138 * D2R, z: 32 * D2R }, s: 1.42 },
+  pickaxe:  { t: { x: 0.02,  y: 0.30,  z: 0.125 }, r: { x: -6 * D2R,  y: -92 * D2R, z: 70 * D2R }, s: 1.42 },
   // Axe: choked up slightly and rolled further over, so the bit leads.
-  axe:      { t: { x: 0.02,  y: 0.27,  z: 0.125 }, r: { x: -4 * D2R,  y: -132 * D2R, z: 34 * D2R }, s: 1.44 },
+  axe:      { t: { x: 0.02,  y: 0.27,  z: 0.125 }, r: { x: -4 * D2R,  y: -92 * D2R, z: 70 * D2R }, s: 1.44 },
   // Shovel: carried lower and flatter -- it is scooped, not swung.
-  shovel:   { t: { x: 0,     y: 0.20,  z: 0.125 }, r: { x: 4 * D2R,   y: -140 * D2R, z: 18 * D2R }, s: 1.46 },
+  shovel:   { t: { x: 0,     y: 0.20,  z: 0.125 }, r: { x: 4 * D2R,   y: -92 * D2R, z: 70 * D2R }, s: 1.46 },
   // Hoe: held out at a shallow angle, closest to the working position.
-  hoe:      { t: { x: 0,     y: 0.22,  z: 0.13  }, r: { x: 6 * D2R,   y: -142 * D2R, z: 14 * D2R }, s: 1.44 },
+  hoe:      { t: { x: 0,     y: 0.22,  z: 0.13  }, r: { x: 6 * D2R,   y: -92 * D2R, z: 70 * D2R }, s: 1.44 },
   // Sword: blade up and rolled toward vertical, the classic ready stance.
-  sword:    { t: { x: -0.02, y: 0.30,  z: 0.11  }, r: { x: 0,   y: -128 * D2R, z: 42 * D2R }, s: 1.40 },
+  sword:    { t: { x: -0.02, y: 0.30,  z: 0.11  }, r: { x: 0,   y: -92 * D2R, z: 70 * D2R }, s: 1.65 },
+  // Mace: heavy head carried like an axe, rolled further over so the blocky head leads.
+  mace:    { t: { x: 0.02,  y: 0.28,  z: 0.125 }, r: { x: -4 * D2R,  y: -92 * D2R, z: 70 * D2R }, s: 1.42 },
+  // Spear: long shaft held more upright-diagonal so the leaf blade leads the eye.
+  spear:   { t: { x: 0,     y: 0.28,  z: 0.125 }, r: { x: -6 * D2R,  y: -92 * D2R, z: 70 * D2R }, s: 1.56 },
+  // Trident: carried like a spear, slightly more upright.
+  trident:  { t: { x: 0,     y: 0.30,  z: 0.125 }, r: { x: -6 * D2R,  y: -92 * D2R, z: 70 * D2R }, s: 1.56 },
+  // Throwing disk: flat plate presented face-on, ready to flick.
+  disk:    { t: { x: 0,     y: 0.25,  z: 0.125 }, r: { x: 18 * D2R,   y: -55 * D2R, z: 8 * D2R }, s: 1.52 },
+  // Shield (off-hand idle): face turned toward the camera like vanilla, not edge-on like a tool.
+  shield:  { t: { x: 0,     y: 0.33,  z: 0.13 }, r: { x: 10 * D2R,  y: -72 * D2R, z: -6 * D2R }, s: 1.62 },
+  // Totem: carried large and upright in the off-hand, like vanilla.
+  totem:   { t: { x: 0,     y: 0.25,  z: 0.125 }, r: { x: 0,   y: -135 * D2R, z: 48 * D2R }, s: 1.82 },
+  // Crossbow: carried between bow and sword — stock angled across the view, arms leading.
+  crossbow: { t: { x: 0,     y: 0.26,  z: 0.12 }, r: { x: -4 * D2R,  y: -124 * D2R, z: 26 * D2R }, s: 1.40 },
   // Bow: angled across the view so the stave reads, not the string edge.
   bow:      { t: { x: 0,     y: 0.24,  z: 0.12  }, r: { x: 0,   y: -118 * D2R, z: 10 * D2R }, s: 1.42 },
   // Torch and other upright held things: gripped near-vertical so the flame sits above the fist.
@@ -3273,7 +3428,11 @@ export function heldPoseFor(id: string | null, isBlock: boolean): HeldPose {
   const def = itemDef(id);
   if (!def) return HELD_POSES.default;
   if (def.food) return HELD_POSES.food;
+  if (id === 'crossbow') return HELD_POSES.crossbow;
   if (def.type === 'bow') return HELD_POSES.bow;
+  if (def.type === 'shield') return HELD_POSES.shield;
+  if (id === 'totem_of_undying') return HELD_POSES.totem;
+  if (id === 'throwing_disk') return HELD_POSES.disk;
   const kind = def.tool?.kind;
   if (kind && HELD_POSES[kind]) return HELD_POSES[kind];
   return HELD_POSES.default;

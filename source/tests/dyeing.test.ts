@@ -90,16 +90,22 @@ for (const c of COLOURS) {
   ok(d.cullSame === BLOCKS[B.GLASS].cullSame, 'stained glass cullSame differs from plain glass');
 }
 
-console.log('=== all 17 wool tiles are visually distinct');
+console.log('=== all 17 wool tiles are visually distinct (legacy wool shares white wool)');
 {
   const atlas = new TextureAtlas();
+  // Vanilla has one white wool: the legacy 'wool' block and 'wool_white' are the same block
+  // after the 1.13 flattening, so they share a texture by design. 16 distinct colours over
+  // 17 tiles, with plain wool === white wool the only allowed collision.
   const seen = new Set<string>();
+  const byName = new Map<string, string>();
   for (let t = 0; t < TILE_NAMES.length; t++) {
     if (!TILE_NAMES[t].startsWith('wool')) continue;
     const k = [0, 1, 2].map((i) => atlas.avg[t * 3 + i].toFixed(2)).join(',');
     seen.add(k);
+    byName.set(TILE_NAMES[t], k);
   }
-  ok(seen.size === 17, `expected 17 distinct wool colours, got ${seen.size}`);
+  ok(seen.size === 16 && byName.get('wool') === byName.get('wool_white'),
+    `expected 16 distinct wool colours (wool === wool_white), got ${seen.size}`);
   for (const fam of ['stained_glass', 'carpet']) {
     const distinct = new Set<string>();
     for (let t = 0; t < TILE_NAMES.length; t++) {
