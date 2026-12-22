@@ -69,6 +69,9 @@ uniform vec3 uSkyTint;
 uniform vec3 uSunDir;
 uniform float uSunStrength;
 uniform float uBrightness; // settings brightness 0..1: lifts the darkest light levels (like a gamma slider)
+uniform float uWaterOpacity; // settings water transparency 0..1 (water material only)
+uniform float uReflect;      // settings water-reflection strength 0..1 (water material only)
+uniform float uDynLight;     // settings dynamic lighting 0/1: block-light (torch/lava) contribution
 uniform int uWater;
 uniform float uTime;
 varying vec2 vUv;
@@ -114,7 +117,7 @@ void main() {
   // sky light: near-black in unlit caves, tinted by the time of day (uSkyTint = warm at sunset, cool at night)
   vec3 skyCol = mix(vec3(0.025, 0.03, 0.07), uSkyTint, sky);
   // block light: warm torch colour, slightly whiter when very bright
-  vec3 blockCol = mix(vec3(1.0, 0.72, 0.42), vec3(1.0, 0.92, 0.78), blockL * blockL) * blockL;
+  vec3 blockCol = mix(vec3(1.0, 0.72, 0.42), vec3(1.0, 0.92, 0.78), blockL * blockL) * blockL * uDynLight;
   vec3 light = max(skyCol, blockCol);
   // deep caves stay dark but never fully black so shapes remain readable
   light = max(light, vec3(0.035, 0.035, 0.045) + uBrightness * 0.09);
@@ -147,13 +150,14 @@ void main() {
     vec3 n = normalize(vec3(h1 * 0.08, 1.0, cos(rp.y * 2.3 + rp.x) * 0.08));
     float f = pow(1.0 - max(dot(n, v), 0.0), 3.0);
     vec3 skyLin = pow(uSkyTint, vec3(2.2)) * uDaylight;
-    col = mix(col, skyLin, f * 0.6);
+    col = mix(col, skyLin, f * 0.6 * uReflect);
     // sun glitter
     vec3 r = reflect(-v, n);
     float spec = pow(max(dot(r, normalize(uSunDir)), 0.0), 220.0) * uSunStrength * vLight.x;
     col += vec3(1.0, 0.95, 0.8) * spec * 0.8;
     alpha = min(1.0, alpha + f * 0.35 + spec * 0.5);
 #endif
+    alpha *= uWaterOpacity;
   }
   float fog = smoothstep(uFogNear, uFogFar, vFogDepth);
   vec3 fogCol = uFogColor;
@@ -292,6 +296,9 @@ export function createChunkMaterial(atlas: THREE.Texture, water: boolean, featur
       uSunDir: { value: new THREE.Vector3(0.4, 1, 0.25) },
       uSunStrength: { value: 1 },
       uBrightness: { value: 0 },
+      uWaterOpacity: { value: 1 },
+      uReflect: { value: 1 },
+      uDynLight: { value: 1 },
       uWater: { value: water ? 1 : 0 },
       uTime: { value: 0 },
       uWind: { value: 0 },

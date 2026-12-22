@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { getAtlas } from '../game/blocks/TextureAtlas';
 import { World } from '../game/world/World';
 import { Environment } from '../game/renderer/Environment';
-import { settings } from '../game/core/Settings';
+import { settings, smoothLevelOf, mesherParamsOf } from '../game/core/Settings';
 
 /** Slowly panning 3D world behind the main menu. */
 export function MenuBackground() {
@@ -40,7 +40,7 @@ function boot(canvas: HTMLCanvasElement): () => void {
     camera.rotation.order = 'YXZ';
     getAtlas();
     const seed = (Math.random() * 1e9) | 0;
-    const world = new World({ seed, worldType: 'default', structures: true, dimension: 'overworld' }, settings.value.smoothLighting);
+    const world = new World({ seed, worldType: 'default', structures: true, dimension: 'overworld' }, smoothLevelOf(settings.value), mesherParamsOf(settings.value));
     world.renderDistance = 5;
     world.chunkSpeed = 2;
     scene.add(world.group);

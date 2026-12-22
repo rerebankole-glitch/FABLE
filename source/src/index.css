@@ -390,6 +390,12 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
 
 .overlay-water, .overlay-fire, .overlay-hurt, .overlay-flash, .overlay-portal, .overlay-sleep { position: absolute; inset: 0; pointer-events: none; }
 .overlay-water { background: rgba(20, 70, 140, 0.35); }
+.overlay-vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 52%, rgba(0, 0, 0, 0.36) 100%); }
+.chat-time { opacity: 0.65; }
+.storage-row { display: flex; align-items: center; gap: 8px; width: min(620px, 94vw); padding: 6px 8px; background: rgba(0, 0, 0, 0.35); }
+.storage-row .storage-meta { flex: 1; min-width: 0; text-align: left; }
+.storage-row .storage-name { font-weight: bold; overflow-wrap: anywhere; }
+.storage-row .mc-btn { flex: 0 0 auto; }
 .overlay-fire { background: linear-gradient(to top, rgba(255, 120, 20, 0.65), rgba(255, 60, 0, 0.1) 40%, transparent 70%); animation: flicker 0.15s infinite alternate; }
 @keyframes flicker { from { opacity: 0.85; } to { opacity: 1; } }
 .overlay-hurt { box-shadow: inset 0 0 120px 40px rgba(200, 0, 0, 0.9); }

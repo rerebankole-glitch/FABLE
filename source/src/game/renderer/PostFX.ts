@@ -36,6 +36,8 @@ export interface PostFXFrame {
   time: number;
   /** true when the sun is roughly in front of the camera, so the volumetric pass is worth running */
   hasSun: boolean;
+  /** distance to whatever the crosshair is looking at (depth-of-field focus point) */
+  focusDist: number;
 }
 
 const QUAD_VERT = /* glsl */ `varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
@@ -62,6 +64,39 @@ export class PostFX {
   volumetrics = true;
   /** filmic shoulder + lift/gamma/gain grade on top of the plain vignette */
   grade2 = false;
+  /** FXAA-lite edge filter in the composite (anti-aliasing setting) */
+  fxaa = false;
+  /** MSAA samples on the scene target (0 = off); changing it recreates the target */
+  msaaSamples = 0;
+  /** rotational motion blur 0..1 */
+  motionBlur = 0;
+  /** depth of field 0..1 (focus comes from PostFXFrame.focusDist) */
+  depthOfField = 0;
+  /** depth-based screen-space reflections on/off */
+  screenSpaceReflections = false;
+  /** volumetric in-scatter density (the tuned default is 0.30) */
+  volumetricDensity = 0.30;
+  private prevForward = new THREE.Vector3(0, 0, -1);
+  private motionDirVec = new THREE.Vector2();
+
+  /** Set MSAA samples on the scene render target (WebGL2 multisampled RT). Recreates it when changed. */
+  setSamples(n: number): void {
+    n = Math.max(0, Math.min(8, n | 0));
+    if (n === this.msaaSamples) return;
+    this.msaaSamples = n;
+    const old = this.sceneRT;
+    const w = Math.max(2, old.width), h = Math.max(2, old.height);
+    const rt = new THREE.WebGLRenderTarget(w, h, {
+      minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true, stencilBuffer: false,
+      type: THREE.UnsignedByteType, colorSpace: THREE.NoColorSpace, samples: n,
+    });
+    rt.depthTexture = new THREE.DepthTexture(w, h);
+    rt.depthTexture.format = THREE.DepthFormat;
+    rt.depthTexture.type = THREE.UnsignedIntType;
+    this.sceneRT = rt;
+    old.dispose();
+    this.w = 0; this.h = 0; // force a resize so the new target gets the right size next frame
+  }
 
   private sceneRT: THREE.WebGLRenderTarget;
   private brightRT: THREE.WebGLRenderTarget;
@@ -79,7 +114,7 @@ export class PostFX {
   /** last frame's view data, so the composite can place the sun on screen without the game passing it twice */
   private frame: PostFXFrame = {
     camPos: new THREE.Vector3(), camForward: new THREE.Vector3(0, 0, -1), sunDir: new THREE.Vector3(0, 1, 0),
-    sunStrength: 0, sunColor: new THREE.Color(1, 0.9, 0.7), time: 0, hasSun: false,
+    sunStrength: 0, sunColor: new THREE.Color(1, 0.9, 0.7), time: 0, hasSun: false, focusDist: 64,
   };
 
   constructor(private renderer: THREE.WebGLRenderer) {
@@ -212,11 +247,109 @@ export class PostFX {
         uniform float uGlare;       // anamorphic glare/ghosts master (0/1)
         uniform float uGrade;       // filmic grade master (0/1)
         uniform float uTime;
+        uniform sampler2D tDepth;
+        uniform mat4 uProjInv;
+        uniform mat4 uProj;
+        uniform vec2 uTexel;
+        uniform float uCamNear;
+        uniform float uCamFar;
+        uniform float uFxaa;
+        uniform float uMotion;
+        uniform vec2 uMotionDir;
+        uniform float uDof;
+        uniform float uFocus;
+        uniform float uSsr;
         varying vec2 vUv;
         ${FILMIC}
+        float linDepth(vec2 uv) { float d = texture2D(tDepth, uv).x; return (uCamNear * uCamFar) / max(uCamFar - d * (uCamFar - uCamNear), 0.0001); }
+        vec3 viewPosOf(vec2 uv) { vec4 p = uProjInv * vec4(uv * 2.0 - 1.0, texture2D(tDepth, uv).x * 2.0 - 1.0, 1.0); return p.xyz / max(p.w, 0.0001); }
 
         void main() {
           vec3 c = texture2D(tScene, vUv).rgb;
+
+          // ---- screen-space reflections: reflect the view ray about the depth-derived normal and
+          // march it through the depth buffer; a hit blends the reflected scene colour by fresnel.
+          if (uSsr > 0.001) {
+            vec3 vp = viewPosOf(vUv);
+            vec3 sn = normalize(cross(dFdx(vp), dFdy(vp)));
+            vec3 vd = normalize(vp);
+            if (dot(sn, -vd) < 0.0) sn = -sn;
+            vec3 refl = reflect(vd, sn);
+            if (refl.z < -0.02) {
+              vec3 rp = vp + refl * 0.8;
+              float hit = 0.0;
+              vec3 hitCol = vec3(0.0);
+              for (int i = 1; i <= 14; i++) {
+                vec4 sp = uProj * vec4(rp, 1.0);
+                vec2 suv = sp.xy / max(sp.w, 0.0001) * 0.5 + 0.5;
+                if (sp.w < 0.0 || suv.x < 0.001 || suv.x > 0.999 || suv.y < 0.001 || suv.y > 0.999) break;
+                float rd = -rp.z;
+                float sd = -viewPosOf(suv).z;
+                if (rd > sd + 0.3 && rd < sd + 6.0) { hit = 1.0; hitCol = texture2D(tScene, suv).rgb; break; }
+                rp += refl * (0.5 + 0.55 * float(i));
+              }
+              float fres = pow(1.0 - max(dot(-vd, sn), 0.0), 2.0);
+              c = mix(c, hitCol, hit * uSsr * (0.2 + 0.6 * fres));
+            }
+          }
+
+          // ---- depth of field: poisson taps whose radius grows with |depth - focus|
+          if (uDof > 0.001) {
+            float vz = linDepth(vUv);
+            float coc = clamp(abs(vz - uFocus) / max(uFocus, 0.5), 0.0, 1.0) * uDof;
+            if (coc > 0.004) {
+              vec3 acc = c;
+              float wsum = 1.0;
+              for (int i = 0; i < 8; i++) {
+                float fi = float(i);
+                float ang = fi * 2.399963;
+                float rr = sqrt((fi + 0.5) / 8.0);
+                vec2 off = vec2(cos(ang), sin(ang)) * rr * coc * 0.02;
+                acc += texture2D(tScene, vUv + off).rgb;
+                wsum += 1.0;
+              }
+              c = acc / wsum;
+            }
+          }
+
+          // ---- rotational motion blur along the camera-motion direction
+          if (uMotion > 0.001) {
+            vec2 md = uMotionDir * uMotion * 0.035;
+            if (dot(md, md) > 0.0000001) {
+              vec3 acc = c;
+              float wsum = 1.0;
+              for (int i = 1; i <= 4; i++) {
+                float f = float(i) * 0.25;
+                acc += texture2D(tScene, vUv + md * f).rgb;
+                acc += texture2D(tScene, vUv - md * f).rgb;
+                wsum += 2.0;
+              }
+              c = acc / wsum;
+            }
+          }
+
+          // ---- FXAA-lite: soften 4-neighbour blends where local luma contrast says there's an edge
+          if (uFxaa > 0.5) {
+            vec3 tN = texture2D(tScene, vUv + vec2(0.0, uTexel.y)).rgb;
+            vec3 tS = texture2D(tScene, vUv - vec2(0.0, uTexel.y)).rgb;
+            vec3 tE = texture2D(tScene, vUv + vec2(uTexel.x, 0.0)).rgb;
+            vec3 tW = texture2D(tScene, vUv - vec2(uTexel.x, 0.0)).rgb;
+            float lC = dot(c, vec3(0.299, 0.587, 0.114));
+            float lMin = lC, lMax = lC;
+            lMin = min(lMin, dot(tN, vec3(0.299, 0.587, 0.114)));
+            lMin = min(lMin, dot(tS, vec3(0.299, 0.587, 0.114)));
+            lMin = min(lMin, dot(tE, vec3(0.299, 0.587, 0.114)));
+            lMin = min(lMin, dot(tW, vec3(0.299, 0.587, 0.114)));
+            lMax = max(lMax, dot(tN, vec3(0.299, 0.587, 0.114)));
+            lMax = max(lMax, dot(tS, vec3(0.299, 0.587, 0.114)));
+            lMax = max(lMax, dot(tE, vec3(0.299, 0.587, 0.114)));
+            lMax = max(lMax, dot(tW, vec3(0.299, 0.587, 0.114)));
+            float contrast = lMax - lMin;
+            if (contrast > 0.12) {
+              vec3 avg = (tN + tS + tE + tW) * 0.25;
+              c = mix(c, avg, clamp(contrast * 1.4, 0.15, 0.65));
+            }
+          }
           vec3 bloomTex = texture2D(tBloom, vUv).rgb;
           vec3 wideTex  = texture2D(tWide, vUv).rgb;
 
@@ -278,6 +411,10 @@ export class PostFX {
         uSunScreen: { value: new THREE.Vector2(-10, -10) }, uSunEnergy: { value: 0 },
         uSunColor: { value: new THREE.Color(1, 0.9, 0.7) }, uGlare: { value: 1 }, uGrade: { value: 1 },
         uTime: { value: 0 },
+        tDepth: { value: null }, uProjInv: { value: new THREE.Matrix4() }, uProj: { value: new THREE.Matrix4() },
+        uTexel: { value: new THREE.Vector2(1 / 256, 1 / 256) }, uCamNear: { value: 0.05 }, uCamFar: { value: 600 },
+        uFxaa: { value: 0 }, uMotion: { value: 0 }, uMotionDir: { value: new THREE.Vector2() },
+        uDof: { value: 0 }, uFocus: { value: 64 }, uSsr: { value: 0 },
       },
       depthTest: false, depthWrite: false,
     });
@@ -337,6 +474,31 @@ export class PostFX {
     this.compMat.uniforms.uGlare.value = this.sunshafts ? 1 : 0;
     this.compMat.uniforms.uGrade.value = this.grade2 ? 1 : 0;
     this.compMat.uniforms.uTime.value = f.time;
+    // new composite stages: depth-based effects + AA + camera-motion blur direction
+    {
+      const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
+      const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
+      const dx = f.camForward.x - this.prevForward.x, dy = f.camForward.y - this.prevForward.y, dz = f.camForward.z - this.prevForward.z;
+      const mx = dx * right.x + dy * right.y + dz * right.z;
+      const my = dx * up.x + dy * up.y + dz * up.z;
+      const len = Math.hypot(mx, my);
+      if (len > 1e-6) { const s = Math.min(1, len * 7) / len; this.motionDirVec.set(mx * s, my * s); }
+      else this.motionDirVec.set(0, 0);
+      this.prevForward.copy(f.camForward);
+    }
+    const pc = camera as THREE.PerspectiveCamera;
+    this.compMat.uniforms.tDepth.value = this.sceneRT.depthTexture;
+    (this.compMat.uniforms.uProjInv.value as THREE.Matrix4).copy(pc.projectionMatrixInverse);
+    (this.compMat.uniforms.uProj.value as THREE.Matrix4).copy(pc.projectionMatrix);
+    (this.compMat.uniforms.uTexel.value as THREE.Vector2).set(1 / Math.max(1, this.w), 1 / Math.max(1, this.h));
+    this.compMat.uniforms.uCamNear.value = pc.near;
+    this.compMat.uniforms.uCamFar.value = pc.far;
+    this.compMat.uniforms.uFxaa.value = this.fxaa ? 1 : 0;
+    this.compMat.uniforms.uMotion.value = this.motionBlur;
+    (this.compMat.uniforms.uMotionDir.value as THREE.Vector2).copy(this.motionDirVec);
+    this.compMat.uniforms.uDof.value = this.depthOfField;
+    this.compMat.uniforms.uFocus.value = f.focusDist;
+    this.compMat.uniforms.uSsr.value = this.screenSpaceReflections ? 1 : 0;
     r.setRenderTarget(null);
     r.render(this.scene, this.cam);
   }
@@ -386,6 +548,7 @@ export class PostFX {
     (this.volMat.uniforms.uSunDir.value as THREE.Vector3).copy(f.sunDir);
     (this.volMat.uniforms.uSunColor.value as THREE.Color).copy(f.sunColor);
     this.volMat.uniforms.uSunStrength.value = f.sunStrength;
+    this.volMat.uniforms.uDensity.value = this.volumetricDensity;
     this.volMat.uniforms.uTime.value = f.time;
     // additive blending into the existing scene target: keep depth, write colour only
     r.setRenderTarget(this.sceneRT);

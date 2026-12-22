@@ -6,7 +6,7 @@
 // the world looked washed out. PostFX's own comment claimed a LINEAR_OUT define handled this; the
 // define did not exist. These checks pin the contract so it cannot silently regress again.
 import { CHUNK_FRAG, SKY_FRAG, SHADERS_OFF, type ShaderFeatures } from '../src/game/renderer/Shaders';
-import { shaderFeatures, postFxActive, DEFAULT_SETTINGS, type Settings } from '../src/game/core/Settings';
+import { shaderFeatures, postFxActive, DEFAULT_SETTINGS, effectiveEntityDistance, effectiveUiScale, smoothLevelOf, mesherParamsOf, migrateStoredSettings, graphicsModeOf, type Settings } from '../src/game/core/Settings';
 
 let pass = 0, fail = 0;
 const ok = (n: string, c: boolean, x = '') => { console.log((c ? 'PASS ' : 'FAIL ') + n + (x ? '  ' + x : '')); c ? pass++ : fail++; };
@@ -46,6 +46,30 @@ const enc = (v: number) => Math.pow(v, 1 / 2.2);
 const lin = 0.25;
 ok('double encoding really does wash out midtones (the bug being prevented)',
   Math.abs(enc(enc(lin)) - enc(lin)) > 0.2, `single=${enc(lin).toFixed(3)} double=${enc(enc(lin)).toFixed(3)}`);
+
+// ---- extended options: derived values remain in sync with the engine contracts
+ok('default entity draw radius preserves the old 64-block radius', effectiveEntityDistance(DEFAULT_SETTINGS) === 64);
+ok('entity distance percent scales with render distance', effectiveEntityDistance(mk({ renderDistance: 16, entityDistancePercent: 50 })) === 128);
+ok('entity distance is capped at 1024 blocks', effectiveEntityDistance(mk({ renderDistance: 32, entityDistancePercent: 500 })) === 1024);
+ok('entity distance percent clamps to its 50% minimum', effectiveEntityDistance(mk({ renderDistance: 8, entityDistancePercent: 0 })) === 64);
+ok('auto GUI scale is 1 at 1080p', effectiveUiScale(mk({ guiScaleMode: 'auto' }), 1920, 1080) === 1);
+ok('auto GUI scale is 2 at 1440p', effectiveUiScale(mk({ guiScaleMode: 'auto' }), 2560, 1440) === 2);
+ok('manual GUI scale is pinned', effectiveUiScale(mk({ guiScaleMode: '4' }), 1920, 1080) === 4);
+ok('smooth-lighting modes map to mesher levels', smoothLevelOf(mk({ smoothLightingMode: 'off' })) === 0 && smoothLevelOf(mk({ smoothLightingMode: 'minimum' })) === 1 && smoothLevelOf(mk({ smoothLightingMode: 'maximum' })) === 2);
+const meshSettings = mesherParamsOf(mk({ smoothLightingMode: 'minimum', biomeBlend: 4, leavesMode: 'fast', shadowQuality: 'low', ambientOcclusion: 40 }));
+ok('video options derive all mesher parameters', meshSettings.smoothLevel === 1 && meshSettings.biomeBlend === 4 && meshSettings.leavesFast && meshSettings.shadowMul === 0.5 && meshSettings.aoMul === 0.4);
+ok('legacy settings migrate to equivalent extended options', (() => {
+  const old = migrateStoredSettings(DEFAULT_SETTINGS, { renderDistance: 8, entityDistance: 64, smoothLighting: false, clouds: false, sprintFov: false, uiScale: 2 });
+  return old.entityDistancePercent === 50 && old.entityDistance === 64 && old.smoothLightingMode === 'off' && old.cloudsMode === 'off' && old.fovEffects === 0 && old.guiScaleMode === '2';
+})());
+ok('legacy graphics bundle detection identifies the default Fancy mode', graphicsModeOf(DEFAULT_SETTINGS) === 'fancy');
+ok('manual graphics changes break the preset match', graphicsModeOf(mk({ leavesMode: 'fast' })) === 'custom');
+ok('MSAA can activate PostFX without the shader pack', postFxActive(mk({ shaders: false, antialias: 'msaa' })));
+ok('motion blur can activate PostFX without the shader pack', postFxActive(mk({ shaders: false, motionBlur: 1 })));
+ok('depth of field can activate PostFX without the shader pack', postFxActive(mk({ shaders: false, depthOfField: 1 })));
+ok('screen-space reflections can activate PostFX without the shader pack', postFxActive(mk({ shaders: false, screenSpaceReflections: true })));
+ok('no shader or post effects leaves PostFX inactive', !postFxActive(mk({ shaders: false, antialias: 'off', motionBlur: 0, depthOfField: 0, screenSpaceReflections: false })));
+ok('shader vignette obeys the global vignette switch', !postFxActive(mk({ shaders: true, shaderBloom: false, shaderVignette: true, vignette: false, shaderColorTemp: 0, shaderSunshafts: false, shaderVolumetrics: false, shaderGrade2: false })));
 
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail > 0) process.exit(1);

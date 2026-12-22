@@ -580,7 +580,12 @@ export class TextureAtlas {
   readonly data: Uint8Array;
   readonly tiles: Uint8ClampedArray[] = [];
   readonly avg: Float32Array;
-  readonly texture: THREE.DataTexture;
+  texture: THREE.DataTexture;
+  /** texels per tile in the current GPU texture (TILE_PX divided by the mip/resolution downscale) */
+  effTilePx = TILE_PX;
+  private mipLevels = 4;
+  private texDivisor = 1;
+  private anisoReq = 4;
 
   constructor() {
     this.data = new Uint8Array(this.width * this.height * 4);
@@ -669,29 +674,93 @@ export class TextureAtlas {
         this.data[di] = tile[si]; this.data[di + 1] = tile[si + 1]; this.data[di + 2] = tile[si + 2]; this.data[di + 3] = tile[si + 3];
       }
     });
-    this.texture = new THREE.DataTexture(this.data, this.width, this.height, THREE.RGBAFormat);
-    // Magnification stays NEAREST: blocks are pixel art and must stay crisp up close. That is the
-    // one place nearest filtering is right, and it is what Jappa means when he says the tiles
-    // should read flat and crisp rather than blurred.
-    this.texture.magFilter = THREE.NearestFilter;
-    // Minification is the opposite case. With NEAREST and no mipmaps, a block 200 metres away is
-    // sampled through a 512px atlas that has no smaller levels, so the per-texel noise in stone and
-    // gravel aliases into crawling shimmer across every distant surface -- the single biggest
-    // "this looks cheap" tell in a wide shot, and the thing that makes a far hillside boil when the
-    // camera moves. Mipmaps fix it by averaging the texels the pixel actually covers.
-    //
-    // NEAREST_MIPMAP_LINEAR keeps the crisp block look at close range and blends between levels
-    // further out, which is the usual compromise for pixel-art in perspective. Mipmaps cannot be
-    // generated on a DataTexture by three.js automatically, so they are built below.
-    this.texture.minFilter = THREE.NearestMipmapLinearFilter;
-    this.texture.generateMipmaps = true;
-    // Anisotropic filtering: without it, mip selection is wrong on any surface seen at a grazing
-    // angle -- which is most of a ground plane. 4x is the point of diminishing returns and is
-    // within every listed device's capability.
-    this.texture.anisotropy = 4;
-    this.texture.colorSpace = THREE.SRGBColorSpace;
-    this.texture.flipY = false;
+    this.texture = this.buildTexture();
+  }
+
+  /**
+   * Build the GPU texture from the master tile data. Like the reference engine, Mipmap Levels below 4
+   * downscales the whole atlas image (level L starts from a 2^(4-L) smaller base, then a full mip
+   * chain is generated from it); Texture Resolution downscales further (64/32/16 px tiles). Level 0
+   * ships no mipmaps at all, which is the authentic distant shimmer players ask for.
+   */
+  private texturePixels(): { data: Uint8Array; width: number; height: number } {
+    const div = this.texDivisor * (this.mipLevels > 0 ? Math.pow(2, 4 - this.mipLevels) : 1);
+    const width = Math.max(1, Math.round(this.width / div)), height = Math.max(1, Math.round(this.height / div));
+    this.effTilePx = TILE_PX / div;
+    if (div === 1) return { data: this.data, width, height };
+    const data = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      let r = 0, g = 0, b = 0, a = 0;
+      const x0 = x * div, y0 = y * div;
+      for (let dy = 0; dy < div; dy++) for (let dx = 0; dx < div; dx++) {
+        const si = ((y0 + dy) * this.width + x0 + dx) * 4;
+        r += this.data[si]; g += this.data[si + 1]; b += this.data[si + 2]; a += this.data[si + 3];
+      }
+      const di = (y * width + x) * 4, n = div * div;
+      data[di] = r / n; data[di + 1] = g / n; data[di + 2] = b / n; data[di + 3] = a / n;
+    }
+    return { data, width, height };
+  }
+
+  private buildTexture(): THREE.DataTexture {
+    const pixels = this.texturePixels();
+    const tex = new THREE.DataTexture(pixels.data, pixels.width, pixels.height, THREE.RGBAFormat);
+    // Magnification stays NEAREST: blocks are pixel art and must stay crisp up close.
+    tex.magFilter = THREE.NearestFilter;
+    if (this.mipLevels > 0) {
+      // Mipmaps fix distant aliasing (the "boiling hillside" tell); NEAREST_MIPMAP_LINEAR keeps the
+      // crisp block look at close range and blends between levels further out.
+      tex.minFilter = THREE.NearestMipmapLinearFilter;
+      tex.generateMipmaps = true;
+    } else {
+      tex.minFilter = THREE.NearestFilter;
+      tex.generateMipmaps = false;
+    }
+    // Anisotropic filtering fixes mip selection on grazing-angle surfaces (most ground planes).
+    tex.anisotropy = this.anisoReq;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.flipY = false;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  /** Refresh pixels in-place so existing material uniforms keep pointing at the live texture. */
+  private syncTexturePixels(): void {
+    const pixels = this.texturePixels();
+    this.texture.image = { data: pixels.data, width: pixels.width, height: pixels.height };
     this.texture.needsUpdate = true;
+  }
+
+  private rebuildTexture(): void {
+    const old = this.texture;
+    this.texture = this.buildTexture();
+    old?.dispose();
+  }
+
+  /** Mipmap Levels 0..4. Returns true when the texture was rebuilt (materials must rebind it). */
+  setMipmapLevels(n: number): boolean {
+    const v = Math.max(0, Math.min(4, n | 0));
+    if (v === this.mipLevels) return false;
+    this.mipLevels = v;
+    this.rebuildTexture();
+    return true;
+  }
+
+  /** Texture Resolution: tile texels 64 -> 32 -> 16. Returns true when rebuilt. */
+  setTextureResolution(r: 'high' | 'medium' | 'low'): boolean {
+    const d = r === 'low' ? 4 : r === 'medium' ? 2 : 1;
+    if (d === this.texDivisor) return false;
+    this.texDivisor = d;
+    this.rebuildTexture();
+    return true;
+  }
+
+  /** Anisotropic filtering request (Game clamps it to the device maximum before calling). */
+  setAnisotropy(n: number): void {
+    const v = Math.max(1, Math.min(16, n | 0));
+    if (v === this.anisoReq && this.texture?.anisotropy === v) return;
+    this.anisoReq = v;
+    if (this.texture) { this.texture.anisotropy = v; this.texture.needsUpdate = true; }
   }
 
   /** Draw a tile onto a 2D canvas context with an optional tint for tinted pixels. */
@@ -745,15 +814,13 @@ export class TextureAtlas {
       this.avg[t * 3] = cnt ? r / cnt / 255 : 0; this.avg[t * 3 + 1] = cnt ? g / cnt / 255 : 0; this.avg[t * 3 + 2] = cnt ? b / cnt / 255 : 0;
       n++;
     }
-    this.texture.needsUpdate = true;
+    this.syncTexturePixels();
     return n;
   }
 
   /** Restore every overridden tile to FABLE's built-in painted art. */
   resetTiles(): void {
     if (!this.originals.size) return;
-    const map = new Map<number, HTMLCanvasElement>();
-    this.applyTileOverrides(map); // no-op pass, just to keep texture flag symmetric
     for (const [t, original] of this.originals) {
       this.tiles[t].set(original);
       const col = t % ATLAS_COLS, row = Math.floor(t / ATLAS_COLS);
@@ -768,7 +835,7 @@ export class TextureAtlas {
       this.avg[t * 3] = cnt ? r / cnt / 255 : 0; this.avg[t * 3 + 1] = cnt ? g / cnt / 255 : 0; this.avg[t * 3 + 2] = cnt ? b / cnt / 255 : 0;
     }
     this.originals.clear();
-    this.texture.needsUpdate = true;
+    this.syncTexturePixels();
   }
 
   tileColor(t: number): [number, number, number] {

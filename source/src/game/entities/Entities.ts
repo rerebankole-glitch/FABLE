@@ -1829,6 +1829,10 @@ export class EntityManager {
   boss: Mob | null = null;
   /** Video setting: entities further than this (Chebyshev distance in blocks) are not drawn. */
   renderDistance = 64;
+  /** Simulation Distance setting: mobs beyond this Manhattan radius do not tick AI (they idle). */
+  simDistance = 64;
+  /** Entity Shadows setting: blob shadows under entities. */
+  shadows = true;
   private mobScratch: Mob[] = [];
 
   add(e: Entity): void {
@@ -1864,11 +1868,11 @@ export class EntityManager {
     for (const e of this.entities) {
       const dx = Math.abs(e.x - p.body.x), dz = Math.abs(e.z - p.body.z);
       const d = dx + dz;
-      const near = d < 64 && ctx.world.isLoaded(e.x, e.z);
+      const near = d < this.simDistance && ctx.world.isLoaded(e.x, e.z);
       e.update(Math.min(dt, 0.05), ctx, near);
       e.obj.visible = dx < rd && dz < rd;
       // Culling the model must cull its shadow too, or the ellipse is left behind on the ground.
-      if (!e.obj.visible) e.shadow.visible = false;
+      if (!e.obj.visible || !this.shadows) e.shadow.visible = false;
       if (e instanceof Mob && e.def.hostile && !e.persistent && d > 90) e.removed = true;
       if (e.y < -10) e.removed = true;
     }

@@ -20,9 +20,13 @@ export const VERSION = `${GAME_TITLE} ${GAME_VERSION}`;
 // menu would throw during render and replace the UI with the error boundary.
 const LAST_SERVER_KEY = 'fable.lastServer';
 function readLastServer(): string {
+  // The canonical copy lives in Settings (Multiplayer Settings shows/edits it); the legacy
+  // localStorage key is only a fallback for profiles saved before the field existed.
+  if (settings.value.lastServer) return settings.value.lastServer;
   try { return localStorage.getItem(LAST_SERVER_KEY) ?? ''; } catch { return ''; }
 }
 function writeLastServer(value: string): void {
+  try { settings.set('lastServer', value); } catch { /* settings store guards its own storage */ }
   try { localStorage.setItem(LAST_SERVER_KEY, value); } catch { /* the address just is not remembered */ }
 }
 

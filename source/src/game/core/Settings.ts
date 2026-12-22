@@ -1,3 +1,5 @@
+import type { MeshParams } from '../world/Mesher';
+
 export interface Settings {
   renderDistance: number;
   fov: number;
@@ -121,6 +123,82 @@ export interface Settings {
   skinPreset: string;
   /** equipped headwear cosmetic ('none' | 'crown' | 'miner' | ...) */
   headwear: string;
+  // ---- extended options (Minecraft-style categories) ----
+  /** chunk radius (4..12) inside which entities keep ticking AI; rendered chunks beyond it idle */
+  simulationDistance: number;
+  /** pace frames to the display refresh (browsers always pace rAF; this also targets the display rate in auto-performance) */
+  vsync: boolean;
+  /** mirrors the real fullscreen state (synced by the UI) */
+  fullscreen: boolean;
+  /** drawing-buffer target: 'auto' follows renderScale, 'native' is panel DPI, the rest cap buffer height */
+  resolutionMode: 'auto' | 'native' | '720p' | '1080p' | '1440p' | '4k';
+  /** GUI scale mode; 'auto' picks from window size (see effectiveUiScale) */
+  guiScaleMode: 'auto' | '1' | '2' | '3' | '4';
+  /** cloud layer mode: off / flat fast layer / fancy blocky double layer */
+  cloudsMode: 'off' | 'fast' | 'fancy';
+  /** smooth lighting: off / minimum (interpolated light, faint AO) / maximum (full AO) */
+  smoothLightingMode: 'off' | 'minimum' | 'maximum';
+  /** entity draw distance as % of render distance (50..500); `entityDistance` blocks is derived */
+  entityDistancePercent: number;
+  /** portal / water screen distortion amount 0..100 (%) */
+  distortionEffects: number;
+  /** sprint + bow FOV effect amount 0..100 (%) */
+  fovEffects: number;
+  /** standalone CSS vignette (works without the shader pack) */
+  vignette: boolean;
+  leavesMode: 'fast' | 'fancy';
+  /** last applied graphics bundle ('custom' when the knobs were moved by hand) */
+  graphicsMode: 'fast' | 'fancy' | 'fabulous' | 'custom';
+  /** baked sun-shadow strength in the mesher: off / softened / full */
+  shadowQuality: 'off' | 'low' | 'high';
+  /** blob shadows under entities */
+  entityShadows: boolean;
+  /** water surface opacity 0..100 (%) */
+  waterTransparency: number;
+  /** mesher ambient-occlusion strength 0..100 (%) */
+  ambientOcclusion: number;
+  /** anti-aliasing: none / FXAA-lite filter / MSAA render target samples */
+  antialias: 'off' | 'fxaa' | 'msaa';
+  /** atlas texel resolution: 64 / 32 / 16 px per tile (downsampled from the master art) */
+  textureResolution: 'high' | 'medium' | 'low';
+  /** block light (torches, lava, glow) contribution in the chunk shader */
+  dynamicLighting: boolean;
+  /** bloom strength 0..100 (%) of the tuned default */
+  bloomStrength: number;
+  /** camera-motion blur amount 0..100 (%) */
+  motionBlur: number;
+  /** depth-of-field amount 0..100 (%) */
+  depthOfField: number;
+  /** volumetric in-scatter density 0..100 (%) */
+  volumetricDensity: number;
+  /** depth-based screen-space reflection raymarch in the composite pass */
+  screenSpaceReflections: boolean;
+  /** texture anisotropic filtering 1/2/4/8/16 (clamped to device capability) */
+  anisotropicFiltering: number;
+  /** biome colour blend radius in blocks 0..7 (0 = per-column, no blend) */
+  biomeBlend: number;
+  /** mipmap levels 0..4 (4 = full chain from the full-res atlas, 0 = none) */
+  mipmapLevels: number;
+  /** autosave interval in seconds (0 = off; one of 30/60/90/180/300) */
+  autosaveSeconds: number;
+  /** invert the mouse-wheel hotbar scroll direction */
+  invertWheel: boolean;
+  chatEnabled: boolean;
+  /** render § colour codes in chat (multiplayer servers send them) */
+  chatColors: boolean;
+  chatOpacity: number; // 10..100 (%)
+  chatScale: number;
+  chatWidth: number; // 30..90 (% of viewport width)
+  chatTimestamps: boolean;
+  multiplayerEnabled: boolean;
+  /** last multiplayer server address (mirrors the join screen's remembered address) */
+  lastServer: string;
+  touchEnabled: boolean;
+  touchLookSensitivity: number;
+  touchMoveScale: number;
+  touchButtonScale: number;
+  touchHoldMs: number;
+  touchSprint: boolean;
 }
 
 export type QualityPreset = 'performance' | 'low' | 'medium' | 'high' | 'ultra' | 'custom';
@@ -130,11 +208,11 @@ export const QUALITY_PRESETS: Record<Exclude<QualityPreset, 'custom'>, Partial<S
   // Tuned to hold high frame rates on weak integrated GPUs (Chromebooks, older laptops):
   // native resolution, short draw distance, gentle chunk loading, shader pack off, but the
   // Minecraft look itself (clouds, weather, smooth lighting) stays on.
-  performance: { renderDistance: 5, smoothLighting: true, particles: 1, clouds: true, fog: true, weather: true, renderScale: 1, entityDistance: 56, chunkSpeed: 1, shaders: false },
-  low: { renderDistance: 4, smoothLighting: false, particles: 0, clouds: false, fog: true, weather: false, renderScale: 0.75, entityDistance: 48, chunkSpeed: 1, shaders: false },
-  medium: { renderDistance: 6, smoothLighting: true, particles: 1, clouds: true, fog: true, weather: true, renderScale: 1, entityDistance: 64, chunkSpeed: 2, shaders: true },
-  high: { renderDistance: 8, smoothLighting: true, particles: 2, clouds: true, fog: true, weather: true, renderScale: 1.5, entityDistance: 96, chunkSpeed: 2, shaders: true },
-  ultra: { renderDistance: 12, smoothLighting: true, particles: 2, clouds: true, fog: true, weather: true, renderScale: 2, entityDistance: 128, chunkSpeed: 3, shaders: true },
+  performance: { renderDistance: 5, smoothLightingMode: 'maximum', particles: 1, cloudsMode: 'fancy', fog: true, weather: true, renderScale: 1, entityDistancePercent: 70, chunkSpeed: 1, shaders: false },
+  low: { renderDistance: 4, smoothLightingMode: 'off', particles: 0, cloudsMode: 'off', fog: true, weather: false, renderScale: 0.75, entityDistancePercent: 75, chunkSpeed: 1, shaders: false },
+  medium: { renderDistance: 6, smoothLightingMode: 'maximum', particles: 1, cloudsMode: 'fancy', fog: true, weather: true, renderScale: 1, entityDistancePercent: 67, chunkSpeed: 2, shaders: true },
+  high: { renderDistance: 8, smoothLightingMode: 'maximum', particles: 2, cloudsMode: 'fancy', fog: true, weather: true, renderScale: 1.5, entityDistancePercent: 75, chunkSpeed: 2, shaders: true },
+  ultra: { renderDistance: 12, smoothLightingMode: 'maximum', particles: 2, cloudsMode: 'fancy', fog: true, weather: true, renderScale: 2, entityDistancePercent: 67, chunkSpeed: 3, shaders: true },
 };
 
 export const DEFAULT_KEYS: Record<string, string> = {
@@ -166,6 +244,20 @@ export const DEFAULT_SETTINGS: Settings = {
   shaderSunshafts: false, shaderContactAO: true, shaderVolumetrics: true, shaderGrade2: false,
   resourcePack: '', sprintFov: true, heldArm: true, timeSpeed: 1, crosshairOpacity: 1,
   skin: { skin: '#d8a878', hair: '#5a3a22', shirt: '#3f6f9f', pants: '#3b3b5a' }, skinUrl: '', skinSlim: false, skinPreset: 'steve', headwear: 'none',
+  // Extended options. Defaults reproduce the previous behaviour exactly: sim radius 8 chunks maps to
+  // the old 64-block Manhattan AI-tick radius, entity distance 50% matches the old 64-block draw
+  // radius at the default 8-chunk render distance, biome blend 2 is the old
+  // fixed 5x5 blend, AO/shadow/water at 100% is the old baked look, and every post effect the old
+  // build had hard-coded (bloom 0.18, volumetric density 0.30) lands on its tuned value at 100/30.
+  simulationDistance: 8, vsync: true, fullscreen: false, resolutionMode: 'auto', guiScaleMode: 'auto',
+  cloudsMode: 'fancy', smoothLightingMode: 'maximum', entityDistancePercent: 50, distortionEffects: 100, fovEffects: 100,
+  vignette: true, leavesMode: 'fancy', graphicsMode: 'fancy', shadowQuality: 'high', entityShadows: true,
+  waterTransparency: 100, ambientOcclusion: 100, antialias: 'off', textureResolution: 'high', dynamicLighting: true,
+  bloomStrength: 100, motionBlur: 0, depthOfField: 0, volumetricDensity: 30, screenSpaceReflections: false,
+  anisotropicFiltering: 4, biomeBlend: 2, mipmapLevels: 4, autosaveSeconds: 90, invertWheel: false,
+  chatEnabled: true, chatColors: true, chatOpacity: 100, chatScale: 1, chatWidth: 70, chatTimestamps: false,
+  multiplayerEnabled: true, lastServer: '',
+  touchEnabled: true, touchLookSensitivity: 1, touchMoveScale: 1, touchButtonScale: 1, touchHoldMs: 200, touchSprint: true,
 };
 
 // Settings key history: 'mwe-settings-v1' (previous builds) is migrated on first launch.
@@ -177,9 +269,53 @@ const LEGACY_KEYS = ['mwe-settings-v1'];
  * playtest can prove that an untouched old profile moves over while a deliberately tuned one does
  * not - this runs against real saved profiles, so it is worth being able to test it directly.
  */
+function clampNum(v: number, lo: number, hi: number): number { return Math.max(lo, Math.min(hi, Number.isFinite(v) ? v : lo)); }
+
+/** Entity draw distance in blocks, derived from the % setting (the engine field `entityDistance`). */
+export function effectiveEntityDistance(s: Settings): number {
+  const pct = clampNum(s.entityDistancePercent, 50, 500);
+  return clampNum(Math.round(s.renderDistance * 16 * pct / 100), 16, 1024);
+}
+
+/**
+ * GUI scale actually applied. Manual modes pin 1..4; Auto follows the window like the reference:
+ * one step per 1280x720 tier (1080p -> 1, 1440p -> 2, 4K -> 3), never below 1.
+ */
+export function effectiveUiScale(s: Settings, w?: number, h?: number): number {
+  if (s.guiScaleMode && s.guiScaleMode !== 'auto') return clampNum(parseInt(s.guiScaleMode, 10) || 1, 1, 4);
+  const W = w ?? (typeof window !== 'undefined' ? window.innerWidth : 1280);
+  const H = h ?? (typeof window !== 'undefined' ? window.innerHeight : 720);
+  return clampNum(Math.floor(Math.min(W / 1280, H / 720)), 1, 4);
+}
+
+/** Mesher smooth-lighting level: 0 off, 1 minimum (interpolated light, faint AO), 2 maximum (full AO). */
+export function smoothLevelOf(s: Settings): number {
+  return s.smoothLightingMode === 'maximum' ? 2 : s.smoothLightingMode === 'minimum' ? 1 : 0;
+}
+
+/** The mesher parameters implied by the video settings (see MeshParams in Mesher.ts). */
+export function mesherParamsOf(s: Settings): MeshParams {
+  return {
+    smoothLevel: smoothLevelOf(s),
+    biomeBlend: s.biomeBlend,
+    leavesFast: s.leavesMode === 'fast',
+    shadowMul: s.shadowQuality === 'off' ? 0 : s.shadowQuality === 'low' ? 0.5 : 1,
+    aoMul: s.ambientOcclusion / 100,
+  };
+}
+
+/** Keep the legacy derived fields (clouds/smoothLighting/sprintFov/entityDistance/uiScale) in step. */
+export function syncDerivedSettings(s: Settings): void {
+  s.smoothLighting = s.smoothLightingMode !== 'off';
+  s.clouds = s.cloudsMode !== 'off';
+  s.sprintFov = s.fovEffects > 0;
+  s.entityDistance = effectiveEntityDistance(s);
+  s.uiScale = effectiveUiScale(s);
+}
+
 export function migrateStoredSettings(base: Settings, parsed: Partial<Settings>): Settings {
   let value: Settings = { ...base, ...parsed, keys: { ...base.keys, ...(parsed.keys || {}) } };
-  value.renderDistance = Math.max(2, Math.min(16, value.renderDistance | 0));
+  value.renderDistance = clampNum(value.renderDistance | 0, 2, 32);
   // Minecraft control scheme (Sneak = Shift, Sprint = Ctrl): players who never rebound keep
   // the old defaults (Sprint = Shift / Sneak = Ctrl) and are switched over automatically.
   if (value.keys.sprint === 'ShiftLeft' && value.keys.sneak === 'ControlLeft') {
@@ -210,7 +346,56 @@ export function migrateStoredSettings(base: Settings, parsed: Partial<Settings>)
   if (!parsed.migratedFps120) {
     value = { ...value, migratedFps120: true, ...(parsed.maxFps === 60 ? { maxFps: 120 } : {}) };
   }
+  // Extended options: older profiles predate these fields, so derive the primaries from the legacy
+  // fields they do have (once — a profile that has the new fields keeps exactly what it saved).
+  if (!parsed.smoothLightingMode) value.smoothLightingMode = value.smoothLighting ? 'maximum' : 'off';
+  if (!parsed.cloudsMode) value.cloudsMode = value.clouds ? 'fancy' : 'off';
+  if (parsed.fovEffects === undefined && parsed.sprintFov === false) value.fovEffects = 0;
+  if (parsed.entityDistancePercent === undefined && parsed.entityDistance) {
+    value.entityDistancePercent = clampNum(Math.round(parsed.entityDistance / Math.max(1, value.renderDistance * 16) * 100), 50, 500);
+  }
+  if (!parsed.guiScaleMode && parsed.uiScale !== undefined && parsed.uiScale !== 1) {
+    value.guiScaleMode = String(clampNum(Math.round(parsed.uiScale), 1, 4)) as Settings['guiScaleMode'];
+  }
+  value.simulationDistance = clampNum(value.simulationDistance | 0, 4, 12);
+  value.entityDistancePercent = clampNum(value.entityDistancePercent, 50, 500);
+  value.distortionEffects = clampNum(value.distortionEffects, 0, 100);
+  value.fovEffects = clampNum(value.fovEffects, 0, 100);
+  value.waterTransparency = clampNum(value.waterTransparency, 0, 100);
+  value.ambientOcclusion = clampNum(value.ambientOcclusion, 0, 100);
+  value.bloomStrength = clampNum(value.bloomStrength, 0, 100);
+  value.motionBlur = clampNum(value.motionBlur, 0, 100);
+  value.depthOfField = clampNum(value.depthOfField, 0, 100);
+  value.volumetricDensity = clampNum(value.volumetricDensity, 0, 100);
+  value.biomeBlend = clampNum(value.biomeBlend | 0, 0, 7);
+  value.mipmapLevels = clampNum(value.mipmapLevels | 0, 0, 4);
+  value.anisotropicFiltering = clampNum(value.anisotropicFiltering | 0, 1, 16);
+  if (![0, 30, 60, 90, 180, 300].includes(value.autosaveSeconds)) value.autosaveSeconds = 90;
+  value.chatOpacity = clampNum(value.chatOpacity, 10, 100);
+  value.chatScale = clampNum(value.chatScale || 1, 0.6, 1.6);
+  value.chatWidth = clampNum(value.chatWidth || 70, 30, 90);
+  value.touchLookSensitivity = clampNum(value.touchLookSensitivity || 1, 0.5, 3);
+  value.touchMoveScale = clampNum(value.touchMoveScale || 1, 0.5, 2);
+  value.touchButtonScale = clampNum(value.touchButtonScale || 1, 0.8, 1.5);
+  value.touchHoldMs = clampNum(value.touchHoldMs || 200, 100, 400);
+  syncDerivedSettings(value);
   return value;
+}
+
+/** The fast/fancy/fabulous graphics bundles (applied like quality presets, over the current profile). */
+export const GRAPHICS_MODE_BUNDLES: Record<'fast' | 'fancy' | 'fabulous', Partial<Settings>> = {
+  fast: { leavesMode: 'fast', cloudsMode: 'fast', smoothLightingMode: 'minimum' },
+  fancy: { leavesMode: 'fancy', cloudsMode: 'fancy', smoothLightingMode: 'maximum' },
+  fabulous: { leavesMode: 'fancy', cloudsMode: 'fancy', smoothLightingMode: 'maximum', shaderWater: true, ambientOcclusion: 100, waterTransparency: 100 },
+};
+
+/** Which graphics bundle the current knobs match ('custom' once any of them is moved by hand). */
+export function graphicsModeOf(s: Settings = settings.value): 'fast' | 'fancy' | 'fabulous' | 'custom' {
+  const match = (b: Partial<Settings>) => (Object.keys(b) as (keyof Settings)[]).every((k) => s[k] === b[k]);
+  if (match(GRAPHICS_MODE_BUNDLES.fast)) return 'fast';
+  if (match(GRAPHICS_MODE_BUNDLES.fancy)) return s.graphicsMode === 'fabulous' && match(GRAPHICS_MODE_BUNDLES.fabulous) ? 'fabulous' : 'fancy';
+  if (match(GRAPHICS_MODE_BUNDLES.fabulous)) return 'fabulous';
+  return 'custom';
 }
 
 class SettingsStore {
@@ -228,6 +413,13 @@ class SettingsStore {
   applyPreset(preset: QualityPreset): void {
     if (preset === 'custom') { this.set('quality', 'custom'); return; }
     this.value = { ...this.value, ...QUALITY_PRESETS[preset], quality: preset };
+    syncDerivedSettings(this.value);
+    this.save();
+  }
+  /** Apply a Fast/Fancy/Fabulous graphics bundle over the current profile. */
+  applyGraphicsMode(mode: 'fast' | 'fancy' | 'fabulous'): void {
+    this.value = { ...this.value, ...GRAPHICS_MODE_BUNDLES[mode], graphicsMode: mode };
+    syncDerivedSettings(this.value);
     this.save();
   }
   /** Returns the preset that matches the current video values, or 'custom'. */
@@ -240,7 +432,15 @@ class SettingsStore {
     return 'custom';
   }
   set<K extends keyof Settings>(k: K, v: Settings[K]): void {
-    this.value = { ...this.value, [k]: v };
+    const value = { ...this.value, [k]: v };
+    // Legacy writers (older code paths/tests) set the derived field; fold them back into the primary.
+    if (k === 'smoothLighting') value.smoothLightingMode = v ? 'maximum' : 'off';
+    if (k === 'clouds') value.cloudsMode = v ? 'fancy' : 'off';
+    if (k === 'sprintFov') value.fovEffects = v ? 100 : 0;
+    if (k === 'entityDistance') value.entityDistancePercent = clampNum(Math.round((v as number) / Math.max(1, value.renderDistance * 16) * 100), 50, 500);
+    if (k === 'uiScale') value.guiScaleMode = String(clampNum(Math.round(v as number), 1, 4)) as Settings['guiScaleMode'];
+    this.value = value;
+    syncDerivedSettings(this.value);
     if (k !== 'quality' && k in QUALITY_PRESETS.medium) this.value.quality = this.detectPreset();
     this.save();
   }
@@ -282,7 +482,8 @@ export function postFxActive(s: Settings = settings.value): boolean {
   // Widen the gate as new composite stages arrive: bloom / vignette / temperature used to be the only
   // reason to pay for the chain, but sun glare, filmic grading and volume haze are now real work too.
   // Colour grading (shaderGrade) is a chunk-shader feature and must NOT enable this pass.
-  return s.shaders && (s.shaderBloom || s.shaderVignette || Math.abs(s.shaderColorTemp) > 0.01 || s.shaderSunshafts || s.shaderVolumetrics || s.shaderGrade2);
+  return (s.shaders && (s.shaderBloom || (s.vignette && s.shaderVignette) || Math.abs(s.shaderColorTemp) > 0.01 || s.shaderSunshafts || s.shaderVolumetrics || s.shaderGrade2))
+    || s.antialias !== 'off' || s.motionBlur > 0 || s.depthOfField > 0 || s.screenSpaceReflections;
 }
 
 /**

@@ -45,7 +45,7 @@ export interface HudState {
   hardcore: boolean;
 }
 
-export interface ChatLine { id: number; text: string; time: number }
+export interface ChatLine { id: number; text: string; time: number; wallTime: number }
 
 export interface StoreState {
   screen: Screen;
@@ -122,13 +122,13 @@ export const store = {
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run); else setTimeout(run, 16);
   },
   addChat(text: string): void {
-    const line = { id: nextLine++, text, time: performance.now() };
+    const line = { id: nextLine++, text, time: performance.now(), wallTime: Date.now() };
     state = { ...state, chat: [...state.chat, line].slice(-100) };
     notify();
   },
   /** Short status message shown above the hotbar (also logged to chat). */
   message(text: string): void {
-    const line = { id: nextLine++, text, time: performance.now() };
+    const line = { id: nextLine++, text, time: performance.now(), wallTime: Date.now() };
     state = { ...state, messages: [...state.messages, line].slice(-4), chat: [...state.chat, line].slice(-100) };
     notify();
   },

@@ -8,7 +8,7 @@ import { InventoryScreen } from './ui/InventoryScreen';
 import { MobileControls } from './ui/Mobile';
 import { MenuBackground } from './ui/MenuBackground';
 import { CANVAS_ID, currentGame, onGameChange, quitToTitle } from './ui/session';
-import { settings } from './game/core/Settings';
+import { settings, effectiveUiScale } from './game/core/Settings';
 import { audio } from './game/audio/Audio';
 import { installFullscreenHotkey } from './ui/fullscreen';
 import type { Game } from './game/core/Game';
@@ -73,11 +73,18 @@ export default function App() {
     };
   }, []);
   useEffect(() => {
-    document.documentElement.style.setProperty('--ui-scale', String(settings.value.uiScale));
+    document.documentElement.style.setProperty('--ui-scale', String(effectiveUiScale(settings.value)));
     document.documentElement.style.setProperty('--text-scale', String(settings.value.textScale));
     document.documentElement.classList.toggle('reduced-flashing', settings.value.reducedFlashing);
     document.documentElement.lang = settings.value.language;
   });
+
+  // Auto GUI scale follows the window size, so recompute it on resize too.
+  useEffect(() => {
+    const onResize = () => document.documentElement.style.setProperty('--ui-scale', String(effectiveUiScale(settings.value)));
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   // Block the browser context menu & pinch-zoom while a world is open.
   useEffect(() => {

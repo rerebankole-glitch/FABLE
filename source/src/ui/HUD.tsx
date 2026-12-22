@@ -4,7 +4,7 @@ import { itemIcon } from '../game/items/Icons';
 import { itemDef, maxDurability } from '../game/items/Items';
 import type { ItemStack } from '../game/core/types';
 import { Btn } from './components';
-import { settings, t } from '../game/core/Settings';
+import { settings, t, postFxActive } from '../game/core/Settings';
 import { Game } from '../game/core/Game';
 import { deleteWorldAndQuit } from './session';
 import { ENCHANTMENTS } from '../game/structures/Loot';
@@ -14,6 +14,39 @@ const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
 
 export function itemName(id: string): string {
   return itemDef(id)?.name ?? id.replace(/_/g, ' ');
+}
+
+// ---- chat § colour codes (multiplayer servers send them; Chat Settings can strip them) ----
+const CHAT_COLORS: Record<string, string> = {
+  '0': '#000000', '1': '#0000aa', '2': '#00aa00', '3': '#00aaaa', '4': '#aa0000', '5': '#aa00aa',
+  '6': '#ffaa00', '7': '#aaaaaa', '8': '#555555', '9': '#5555ff', 'a': '#55ff55', 'b': '#55ffff',
+  'c': '#ff5555', 'd': '#ff55ff', 'e': '#ffff55', 'f': '#ffffff',
+};
+/** Render a chat line, honouring § colour codes when the Chat Colors setting is on. */
+function renderChatLine(text: string, colors: boolean): React.ReactNode {
+  if (!colors) return text.replace(/§[0-9a-fk-or]/gi, '');
+  const parts: React.ReactNode[] = [];
+  let color: string | undefined;
+  let bold = false;
+  let plain = '';
+  let key = 0;
+  const flush = () => { if (plain) { parts.push(<span key={key++} style={{ color, fontWeight: bold ? 'bold' : undefined }}>{plain}</span>); plain = ''; } };
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] === '§' && i + 1 < text.length) {
+      const code = text[i + 1].toLowerCase();
+      if (CHAT_COLORS[code] || code === 'r' || code === 'l' || code === 'k' || code === 'm' || code === 'n' || code === 'o') {
+        flush();
+        if (code === 'r') { color = undefined; bold = false; }
+        else if (code === 'l') bold = true;
+        else if (CHAT_COLORS[code]) color = CHAT_COLORS[code];
+        i++;
+        continue;
+      }
+    }
+    plain += text[i];
+  }
+  flush();
+  return parts.length ? parts : text;
 }
 
 export function Slot({ stack, selected, onClick, onContext, size = 40, dim, highlight, className, onHover, ghost, drag }: {
@@ -395,10 +428,11 @@ export function HUD({ game }: { game: Game }) {
 
   return (
     <div className="hud">
-      {hud.underwater && <div className="overlay-water" />}
+      {hud.underwater && <div className="overlay-water" style={{ opacity: settings.value.motionEffects ? settings.value.distortionEffects / 100 : 0 }} />}
       {hud.effects.includes('burning') && <div className="overlay-fire" />}
       {hud.hurt > 0 && settings.value.damageTint && <div className={`overlay-hurt cause-${hud.hurtCause}`} style={{ opacity: Math.min(0.6, hud.hurt) }} />}
-      {hud.portal > 0 && <div className="overlay-portal" style={{ opacity: hud.portal * 0.85 }} />}
+      {hud.portal > 0 && <div className="overlay-portal" style={{ opacity: settings.value.motionEffects ? hud.portal * 0.85 * (settings.value.distortionEffects / 100) : 0, animation: settings.value.motionEffects && !settings.value.reducedFlashing ? undefined : 'none' }} />}
+      {settings.value.vignette && !postFxActive(settings.value) && <div className="overlay-vignette" />}
       {hud.sleeping > 0 && <div className="overlay-sleep" style={{ opacity: hud.sleeping }} />}
       {hud.bladePrompt && !overlay && !chatOpen && !paused && (
         <div className="blade-prompt">{mobile ? 'Tap Use' : 'Right click'} to pull the Ancient Blade free</div>
@@ -420,9 +454,16 @@ export function HUD({ game }: { game: Game }) {
           {hud.effects.map((e) => <div key={e} className={'effect effect-' + e}>{e}</div>)}
         </div>
       )}
-      <div className={'chat-box' + (chatOpen ? ' chat-open' : '')}>
-        {recentChat.map((m) => <div key={m.id} className="chat-line" style={{ opacity: chatOpen ? 1 : Math.min(1, (10000 - (now - m.time)) / 1500) }}>{m.text}</div>)}
-      </div>
+      {settings.value.chatEnabled && (
+        <div className={'chat-box' + (chatOpen ? ' chat-open' : '')} style={{ width: `min(640px, ${settings.value.chatWidth}vw)`, opacity: settings.value.chatOpacity / 100, fontSize: `calc(16px * var(--text-scale) * ${settings.value.chatScale})` }}>
+          {recentChat.map((m) => (
+            <div key={m.id} className="chat-line" style={{ opacity: chatOpen ? 1 : Math.min(1, (10000 - (now - m.time)) / 1500) }}>
+              {settings.value.chatTimestamps && <span className="chat-time">[{new Date(m.wallTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}] </span>}
+              {renderChatLine(m.text, settings.value.chatColors)}
+            </div>
+          ))}
+        </div>
+      )}
       {chatOpen && (
         <form className="chat-input-wrap" onSubmit={(e) => { e.preventDefault(); const text = chatText; setChatText(''); game.chat(text); }}>
           <input ref={chatRef} className="chat-input" value={chatText} onChange={(e) => setChatText(e.target.value)} autoComplete="off" spellCheck={false}
@@ -430,7 +471,7 @@ export function HUD({ game }: { game: Game }) {
         </form>
       )}
       <div className="hud-bottom" style={{ opacity: settings.value.hudOpacity, ['--hud-scale' as any]: settings.value.hudScale }}>
-        {showMsg && <div className="action-text">{msg!.text}</div>}
+        {showMsg && <div className="action-text">{renderChatLine(msg!.text, settings.value.chatColors)}</div>}
         {showHeld && <div className="held-name">{heldName.text}</div>}
         {survival && (
           <div className="status-bars">

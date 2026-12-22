@@ -109,6 +109,10 @@ export async function deleteWorldAndQuit(): Promise<void> {
 
 /** Connect to a FABLE server and join its world. */
 export async function joinServer(address: string): Promise<void> {
+  if (!settings.value.multiplayerEnabled) {
+    store.set({ screen: 'multiplayer', error: 'Multiplayer is turned off in Settings > Multiplayer Settings.' });
+    return;
+  }
   const transport = new WebSocketTransport();
   store.set({ error: null, screen: 'loading', loading: { stage: 'Connecting to ' + address + '...', progress: 0.05 }, worldName: address });
   let welcome: Extract<ServerMessage, { t: 'welcome' }>;

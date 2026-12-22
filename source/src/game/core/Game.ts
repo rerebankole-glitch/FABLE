@@ -17,7 +17,7 @@ import { SKIFF_DRAFT as SKIFF_FLOAT } from '../world/Boating';
 import { ParticleSystem } from '../particles/Particles';
 import { Environment } from '../renderer/Environment';
 import { audio, JUKEBOX_PLAYLISTS } from '../audio/Audio';
-import { settings, shaderFeatures, postFxActive, isWeakDevice } from './Settings';
+import { settings, shaderFeatures, postFxActive, isWeakDevice, effectiveEntityDistance, smoothLevelOf, mesherParamsOf, type Settings } from './Settings';
 import { activeSkinCanvas, activeSkinSlim, activeSkinKey, prepareSkinCanvas, buildSkinArmMesh, paletteArmCanvas } from './SkinTexture';
 import { SaveManager } from '../save/SaveManager';
 import { ArrayContainer, clickSlot, quickMove, type Container } from '../inventory/Inventory';
@@ -30,7 +30,7 @@ import { fuse, strip, canFuse, runesOn } from '../crafting/Reforging';
 import { generateLoot, makeTrades, type Trade } from '../structures/Loot';
 import { NullTransport, type Transport, type RemotePlayer } from '../network/Network';
 import { mulberry32, hash2 } from '../world/Noise';
-import { CHUNK_HEIGHT, SEA_LEVEL, clamp, seedFromText, type ItemStack, type WorldOptions, type WorldSave } from './types';
+import { CHUNK_HEIGHT, SEA_LEVEL, clamp, seedFromText, type Difficulty, type ItemStack, type WorldOptions, type WorldSave } from './types';
 import { store } from '../../ui/store';
 import { DIMENSIONS, dimName, type Dim } from '../world/Dimensions';
 import { propagate, computeField, powerAt, type SignalBlocks } from '../redstone/Signal';
@@ -194,11 +194,19 @@ export class Game {
    * clean instead of stair-stepping. Capped at 2x (4x the pixels of native) so the heaviest setting
    * stays affordable on integrated graphics.
    */
-  private targetPixelRatio(src?: { renderScale: number }): number {
+  private targetPixelRatio(src?: { renderScale: number; resolutionMode?: Settings['resolutionMode'] }): number {
     const s = src ?? settings.value;
     const dpr = Math.max(1, window.devicePixelRatio || 1);
+    const perf = this.perfScale || 1;
+    // Fixed resolutions cap the drawing-buffer height (in CSS px); 'native' ignores renderScale.
+    const mode = s.resolutionMode;
+    if (mode && mode !== 'auto') {
+      if (mode === 'native') return Math.min(2, Math.max(0.5, dpr * perf));
+      const targetH = mode === '720p' ? 720 : mode === '1080p' ? 1080 : mode === '1440p' ? 1440 : 2160;
+      return Math.min(2, Math.max(0.25, (targetH / Math.max(1, window.innerHeight)) * perf));
+    }
     const scale = s.renderScale || 1;
-    return Math.min(2, Math.max(0.5, dpr * scale * (this.perfScale || 1)));
+    return Math.min(2, Math.max(0.5, dpr * scale * perf));
   }
 
   constructor(canvas: HTMLCanvasElement, options: WorldOptions, saveId: string, created: number) {
@@ -361,7 +369,7 @@ export class Game {
 
   private createWorld(dim: Dim, visited: string[], blockEntities: Record<string, unknown>): void {
     if (this.world) { this.scene.remove(this.world.group); this.world.dispose(); }
-    this.world = new World({ seed: this.options.seed, structures: this.options.structures, worldType: this.options.worldType, dimension: dim }, settings.value.smoothLighting);
+    this.world = new World({ seed: this.options.seed, structures: this.options.structures, worldType: this.options.worldType, dimension: dim }, smoothLevelOf(settings.value), mesherParamsOf(settings.value));
     this.world.renderDistance = settings.value.renderDistance;
     this.world.chunkSpeed = settings.value.chunkSpeed;
     this.world.loadEdits(this.dimEdits[dim]);
@@ -499,8 +507,11 @@ export class Game {
     const avg = this.perfFrames / Math.max(this.perfTime, 1e-3);
     this.perfFrames = 0; this.perfTime = 0;
     if (this.perfCooldown > 0) return;
-    const cap = s.maxFps > 0 ? s.maxFps : 120;
-    const target = Math.min(120, this.displayHz, cap);
+    // Browsers pace requestAnimationFrame to the display either way, so VSync cannot change the
+    // compositor. It does control the adaptive-quality target: On follows the measured refresh
+    // (up to 120 Hz); Off deliberately targets 60 fps instead of chasing a high-refresh panel.
+    const cap = s.maxFps > 0 ? s.maxFps : 240;
+    const target = Math.min(s.vsync ? 120 : 60, this.displayHz, cap);
     if (avg < target * 0.92 && this.perfNotch < 7) {
       this.setPerfNotch(this.perfNotch + 1);
       this.perfGoodWindows = 0; this.perfCooldown = 3;
@@ -522,7 +533,12 @@ export class Game {
     this.world.chunkSpeed = this.perfChunkCap ? Math.min(s.chunkSpeed, this.perfChunkCap) : s.chunkSpeed;
     this.particles.quality = this.perfParticles >= 0 ? this.perfParticles : s.particles;
     this.player.autoJump = s.autoJump;
-    this.entities.renderDistance = this.perfEntityCap ? Math.min(s.entityDistance, this.perfEntityCap) : s.entityDistance;
+    const effEnt = effectiveEntityDistance(s);
+    this.entities.renderDistance = this.perfEntityCap ? Math.min(effEnt, this.perfEntityCap) : effEnt;
+    // Simulation Distance: AI ticks within simChunks*8 Manhattan blocks (8 chunks = the old 64),
+    // never beyond what is drawn.
+    this.entities.simDistance = Math.max(16, Math.min(s.simulationDistance * 8, effRd * 16));
+    this.entities.shadows = s.entityShadows;
     this.camera.far = effRd * 16 + 200;
     this.camera.updateProjectionMatrix();
     this.frameInterval = s.maxFps > 0 && s.maxFps < 240 ? 1000 / s.maxFps : 0;
@@ -538,18 +554,36 @@ export class Game {
     this.world.setShaderFeatures(feats);
     this.postFx.enabled = wantPostFx;
     this.env.setLinearOut(wantPostFx); // sky must match the terrain's colour space
-    this.postFx.bloom = s.shaderBloom;
-    this.postFx.vignette = s.shaderVignette;
-    this.postFx.colorTemp = s.shaderColorTemp;
-    // new post stages: each is an independent toggle, and postFxActive() was widened so enabling any
-    // of them actually turns the chain on (before, bloom/vignette/temp were the only gate)
-    this.postFx.sunshafts = s.shaderSunshafts;
-    this.postFx.volumetrics = s.shaderVolumetrics;
-    this.postFx.grade2 = s.shaderGrade2;
+    // Shader-pack stages stay gated on the pack itself: AA/DOF/motion-blur/SSR can now enable the
+    // chain on their own, and must not drag bloom/glare along when the pack is off.
+    this.postFx.bloom = s.shaders && s.shaderBloom;
+    this.postFx.vignette = s.vignette && (!s.shaders || s.shaderVignette);
+    this.postFx.colorTemp = s.shaders ? s.shaderColorTemp : 0;
+    this.postFx.sunshafts = s.shaders && s.shaderSunshafts;
+    this.postFx.volumetrics = s.shaders && s.shaderVolumetrics;
+    this.postFx.grade2 = s.shaders && s.shaderGrade2;
+    this.postFx.bloomStrength = 0.18 * (s.bloomStrength / 100);
+    this.postFx.fxaa = s.antialias === 'fxaa';
+    this.postFx.setSamples(s.antialias === 'msaa' ? 4 : 0);
+    this.postFx.motionBlur = s.motionBlur / 100;
+    this.postFx.depthOfField = s.depthOfField / 100;
+    this.postFx.screenSpaceReflections = s.screenSpaceReflections;
+    this.postFx.volumetricDensity = s.volumetricDensity / 100;
     this.env.skyGlow = s.shaders && !this.perfNoPostFx ? 1 : 0;
     // "Lumen Visor" client mod: soft fullbright lift on top of the saved brightness setting
     this.world.setBrightness(Math.min(1, s.brightness + (modOn('lumen_visor') ? 0.6 : 0)));
     this.env.cloudHeight = s.cloudHeight;
+    this.env.setCloudMode(s.cloudsMode);
+    // Mesher-visible video settings (all remesh-guarded inside World).
+    this.world.setMesherParams(mesherParamsOf(s));
+    this.world.setWaterParams(s.waterTransparency / 100, s.shaders && s.shaderWater ? 1 : 0);
+    this.world.setDynamicLighting(s.dynamicLighting);
+    // Atlas texture settings: rebuild only when they actually changed, then rebind.
+    const atlas = getAtlas();
+    const mipChanged = atlas.setMipmapLevels(s.mipmapLevels);
+    const resolutionChanged = atlas.setTextureResolution(s.textureResolution);
+    if (mipChanged || resolutionChanged) this.world.applyAtlasTexture();
+    atlas.setAnisotropy(Math.min(s.anisotropicFiltering, this.renderer.capabilities.getMaxAnisotropy()));
     this.hand.visible = s.showHand && !!this.handContent;
     this.handArm.visible = s.showHand && s.heldArm && !!this.handArmContent;
     // "Arm Holds Items" toggled on mid-game: the arm is built on the next hand rebuild
@@ -584,7 +618,21 @@ export class Game {
       sunColor: env.sunTint,
       time: this.playTime,
       hasSun: strength > 0.004 && forward.dot(env.sunDir) > -0.25,
+      focusDist: this.focusDistance(),
     });
+  }
+
+  /** Distance to the first solid block along the view centre ray (depth-of-field focus), 1..48. */
+  private focusDistance(): number {
+    if (settings.value.depthOfField <= 0) return 64;
+    const cam = this.camera;
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+    const o = cam.position;
+    for (let d = 1; d <= 48; d += 1) {
+      const x = Math.floor(o.x + fwd.x * d), y = Math.floor(o.y + fwd.y * d), z = Math.floor(o.z + fwd.z * d);
+      if (this.world.getBlock(x, y, z) !== 0) return d;
+    }
+    return 48;
   }
 
   private postFx!: PostFX;
@@ -653,20 +701,24 @@ export class Game {
       return;
     }
     if (e.code === k.inventory) { this.openOverlay({ kind: 'inventory' }); return; }
-    if (e.code === k.chat || (e.key === '/' && !st.chatOpen)) { e.preventDefault(); store.set({ chatOpen: true }); document.exitPointerLock(); return; }
+    if (settings.value.chatEnabled && (e.code === k.chat || (e.key === '/' && !st.chatOpen))) { e.preventDefault(); store.set({ chatOpen: true }); document.exitPointerLock(); return; }
     if (e.code === k.drop) { if (e.ctrlKey) e.preventDefault(); this.dropHeld(e.ctrlKey); return; }
     if (e.code === k.fly && this.player.mode === 'creative') { this.player.flying = !this.player.flying; return; }
     if (e.code === k.debug) { e.preventDefault(); this.debug = !this.debug; if (!this.debug) store.set({ debug: null }); return; }
     for (let i = 1; i <= 9; i++) if (e.code === k['slot' + i]) { this.selectSlot(i - 1); return; }
     if (e.code === k.sneak && settings.value.sneakToggle && !e.repeat) this.sneakLatched = !this.sneakLatched;
-    if (e.code === k.sneak && !e.repeat) this.sprintLatched = false; // sneaking cancels sprinting (like Minecraft)
+    if (e.code === k.sprint && settings.value.toggleSprint && !e.repeat) {
+      this.sprintToggleLatched = !this.sprintToggleLatched;
+      this.sprintLatched = false;
+    }
+    if (e.code === k.sneak && !e.repeat) { this.sprintLatched = false; this.sprintToggleLatched = false; } // sneaking cancels sprinting (like Minecraft)
     // double-tap forward (W) starts sprinting, like Minecraft; it lasts while forward is held
     if (e.code === k.forward && !e.repeat) {
       const now = performance.now();
       if (!this.keys.has(k.forward) && now - this.lastForwardTap < 280) this.sprintLatched = true;
       this.lastForwardTap = now;
     }
-    if (e.code === k.back && !e.repeat) this.sprintLatched = false; // walking backwards cancels sprint
+    if (e.code === k.back && !e.repeat) { this.sprintLatched = false; this.sprintToggleLatched = false; } // walking backwards cancels sprint
     this.keys.add(e.code);
     // sprint is Ctrl now (Java scheme): stop Ctrl+W/A/S/D/Space from firing browser shortcuts
     if (e.code === 'Space' || e.code === 'Tab' || (e.ctrlKey && (e.code === k.forward || e.code === k.back || e.code === k.left || e.code === k.right || e.code === k.jump))) e.preventDefault();
@@ -675,6 +727,8 @@ export class Game {
   private sneakLatched = false;
   /** double-tap-forward sprint latch: active until forward is released (or sneak is pressed) */
   private sprintLatched = false;
+  /** Sprint key latch used only when Controls > Sprint is set to Toggle. */
+  private sprintToggleLatched = false;
   private lastForwardTap = 0;
   private onKeyUp = (e: KeyboardEvent): void => {
     if (e.code === settings.value.keys.forward) this.sprintLatched = false; // releasing forward ends a double-tap sprint
@@ -701,7 +755,7 @@ export class Game {
   };
   private onWheel = (e: WheelEvent): void => {
     if (!this.running || store.state.overlay || store.state.paused) return;
-    const d = e.deltaY > 0 ? 1 : -1;
+    const d = (e.deltaY > 0 ? 1 : -1) * (settings.value.invertWheel ? -1 : 1);
     this.selectSlot((this.player.inventory.selected + d + 9) % 9);
   };
   private onLockChange = (): void => {
@@ -710,7 +764,7 @@ export class Game {
   };
   private lockGrace = false;
   private onContext = (e: Event) => e.preventDefault();
-  private onBlur = () => { this.keys.clear(); this.mouse = [false, false, false]; this.zoomHeld = false; };
+  private onBlur = () => { this.keys.clear(); this.mouse = [false, false, false]; this.sprintLatched = false; this.zoomHeld = false; };
 
   look(dx: number, dy: number): void {
     const s = settings.value.sensitivity * 0.004 + 0.0005;
@@ -879,7 +933,9 @@ export class Game {
       p.input.right = !blocked && this.keys.has(k.right);
       p.input.jump = !blocked && this.keys.has(k.jump);
       p.input.sneak = !blocked && (settings.value.sneakToggle ? this.sneakLatched : this.keys.has(k.sneak));
-      p.input.sprint = !blocked && (this.keys.has(k.sprint) || (settings.value.toggleSprint && p.sprinting && p.input.forward) || (this.sprintLatched && p.input.forward));
+      p.input.sprint = !blocked && (settings.value.toggleSprint
+        ? ((this.sprintToggleLatched || this.sprintLatched) && p.input.forward)
+        : (this.keys.has(k.sprint) || (this.sprintLatched && p.input.forward)));
     } else if (blocked) { p.input.jump = false; }
     if (this.dimension === 'void') p.velocityScale = 1;
     // While riding, the vehicle owns the player's position: running the player's own movement and
@@ -905,7 +961,7 @@ export class Game {
     const eyeId = this.world.getBlock(Math.floor(p.body.x), Math.floor(p.eyeY), Math.floor(p.body.z));
     this.env.underwater = eyeId === B.WATER;
     this.weatherTick(dt);
-    this.env.update(dt, dimDef.fixedTime ?? this.dayTime, this.camera.position, (x, z) => this.world.getTop(x, z), settings.value.clouds && dimDef.sky);
+    this.env.update(dt, dimDef.fixedTime ?? this.dayTime, this.camera.position, (x, z) => this.world.getTop(x, z), settings.value.cloudsMode !== 'off' && dimDef.sky);
     const [near, far] = this.env.fogRange(this.effRenderDistance());
     // sun strength: only while the sun is up and not hidden by weather (drives the shader-pack sun highlight / glitter / fog glow)
     const sunUp = !dimDef.sky ? 0 : Math.max(0, Math.min(1, (this.env.sunDir.y + 0.05) / 0.25)) * (1 - this.env.weatherIntensity * 0.85);
@@ -948,7 +1004,8 @@ export class Game {
     if (this.hudTimer > 0.1) { this.hudTimer = 0; this.updateHud(); }
     if (this.damagePopups.length || store.state.popups.length) store.set({ popups: this.projectPopups(dt) });
     this.autosaveTimer += dt;
-    if (this.autosaveTimer > 90) { this.autosaveTimer = 0; this.saveWorld(); }
+    const autosaveSec = settings.value.autosaveSeconds;
+    if (autosaveSec > 0 && this.autosaveTimer > autosaveSec) { this.autosaveTimer = 0; this.saveWorld(); }
     if (this.hurtFlash > 0) this.hurtFlash -= dt * 2;
     if (this.camShake > 0) this.camShake -= dt;
     // network
@@ -1024,10 +1081,12 @@ export class Game {
       if (sign < 0) this.camera.rotation.set(p.pitch, p.yaw, 0);
       else this.camera.lookAt(p.body.x, p.eyeY, p.body.z);
     }
-    // "Motion Effects" (accessibility) disables the sprint FOV zoom, bow zoom and portal/water distortions
-    const motion = settings.value.motionEffects;
+    // Motion Effects is an accessibility master for moving-camera zooms; Reduced Flashing also
+    // suppresses them. The dedicated FOV Effects slider scales both sprint and bow zoom.
+    const motion = settings.value.motionEffects && !settings.value.reducedFlashing;
     // "Optics Zoom" client mod: hold C to zoom in (smoothed by the fovCurrent lerp below)
-    const targetFov = settings.value.fov * (settings.value.sprintFov && !motion && p.sprinting ? 1.12 : 1) * (motion && this.bowCharge > 0.3 ? 0.85 : 1) * (this.zoomHeld && modOn('optics_zoom') ? 0.6 : 1);
+    const fovEff = settings.value.fovEffects / 100;
+    const targetFov = settings.value.fov * (motion && fovEff > 0 && p.sprinting ? 1 + 0.12 * fovEff : 1) * (motion && this.bowCharge > 0.3 ? 1 - 0.15 * fovEff : 1) * (this.zoomHeld && modOn('optics_zoom') ? 0.6 : 1);
     this.fovCurrent += (targetFov - this.fovCurrent) * Math.min(1, dt * 10);
     if (Math.abs(this.camera.fov - this.fovCurrent) > 0.01) { this.camera.fov = this.fovCurrent; this.camera.updateProjectionMatrix(); }
     this.updateHand(dt);
@@ -3352,6 +3411,16 @@ export class Game {
     store.set({ dead: false });
     this.lockGrace = true; setTimeout(() => (this.lockGrace = false), 300);
     this.requestLock();
+  }
+
+  /** Change the local world's difficulty from Options (not a cheat command); Hardcore and servers lock it. */
+  setDifficulty(difficulty: Difficulty): void {
+    if (this.options.mode === 'hardcore' || this.transport.connected) return;
+    this.options.difficulty = difficulty;
+    this.player.difficulty = difficulty;
+    this.entityCtx.difficulty = difficulty;
+    this.message(`Difficulty set to ${difficulty}`);
+    void this.saveWorld();
   }
 
   // ------------------------------------------------------------------ chat / commands
