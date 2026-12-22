@@ -48,6 +48,7 @@ Companion plan: `docs/improvement-prompt.md` (P1–P6); this doc maps the big
 ## Stage 5 — Polish (§10–15) — foundations in, QoL next
 
 - ✅ Inventory: vanilla-layout survival + creative catalogue/search, recipe book, tooltips, durability bars, container UIs. Smelting/furnaces/chests/crafting tables, 232 recipes.
+- ✅ HUD in the vanilla style: flat two-tone hearts/drumsticks/armour/bubbles (no candy gloss), recessed hotbar slot wells + hugging selector, banded XP bar with offset-shadow level, gapped crosshair; creative spawn eggs for every mob (spotted eggs, hatch on use).
 - ✅ Settings actually wired: quality presets + dynamic resolution, render distance, FOV, clouds, bobbing/shake toggles, keybinds.
 - ✅ Saving: IndexedDB — per-dimension edits, player, inventory, chests/block entities, time/weather, settings.
 - ✅ Multiplayer foundation: names, movement/block sync, chat, join/leave; connection errors surfaced honestly.
