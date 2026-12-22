@@ -227,9 +227,10 @@ const FIRE = [
   '..XffyyyyffX..',
   '...XXXXXXXX...',
 ];
-// 16x16 dirt tile for menu backgrounds (4 shades, deterministic noise)
+// 16x16 dirt tile for menu backgrounds (vanilla dirt tones, deterministic noise): #79553a base
+// with the lighter/darker flecks vanilla's dirt.png carries, instead of the old muddy browns.
 function dirtTile(): string {
-  const shades = ['#5b3f27', '#6a4a2e', '#4c3420', '#755433', '#3e2a19'];
+  const shades = ['#79553a', '#866043', '#5d4129', '#95755b', '#6e4c34'];
   const rows: string[] = [];
   let s = 1337;
   const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
@@ -254,7 +255,7 @@ function worldIconTile(): string {
     }
     rows.push(r);
   }
-  return bitmap(rows, { g: '#7cbd4a', G: '#5f9a35', a: '#5b3f27', b: '#6a4a2e', c: '#4c3420', d: '#755433' }, 4);
+  return bitmap(rows, { g: '#91bd59', G: '#7fae4c', a: '#79553a', b: '#866043', c: '#5d4129', d: '#95755b' }, 4);
 }
 
 // 16x16 empty-slot silhouettes (armour pieces, shield, off-hand) drawn as a slightly darker grey on the slot

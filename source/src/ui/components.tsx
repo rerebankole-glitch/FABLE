@@ -47,21 +47,29 @@ export function Cycle<T extends string>({ label, value, options, labels, onChang
   return <Btn onClick={() => onChange(next)}>{label}: {labels ? labels[value] ?? value : value}</Btn>;
 }
 
-export function TextInput({ value, onChange, placeholder, label, maxLength, autoFocus, onEnter }: { value: string; onChange: (v: string) => void; placeholder?: string; label?: string; maxLength?: number; autoFocus?: boolean; onEnter?: () => void }) {
+export function TextInput({ value, onChange, placeholder, label, maxLength, autoFocus, onEnter, clearable }: { value: string; onChange: (v: string) => void; placeholder?: string; label?: string; maxLength?: number; autoFocus?: boolean; onEnter?: () => void; clearable?: boolean }) {
   return (
     <label className="mc-input-wrap">
       {label && <span className="mc-input-label">{label}</span>}
-      <input
-        className="mc-input"
-        value={value}
-        placeholder={placeholder}
-        maxLength={maxLength}
-        autoFocus={autoFocus}
-        onChange={(e) => onChange(e.target.value)}
-        onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') onEnter?.(); }}
-        onKeyUp={(e) => e.stopPropagation()}
-        spellCheck={false}
-      />
+      <span className="mc-input-box">
+        <input
+          className="mc-input"
+          value={value}
+          placeholder={placeholder}
+          maxLength={maxLength}
+          autoFocus={autoFocus}
+          onChange={(e) => onChange(e.target.value)}
+          onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') onEnter?.(); }}
+          onKeyUp={(e) => e.stopPropagation()}
+          spellCheck={false}
+        />
+        {/* Vanilla's search fields carry a small clear (x) button at the right edge once text is
+            entered; clicking it empties the field without leaving the keyboard. */}
+        {clearable && value && (
+          <button type="button" className="mc-input-clear" aria-label="Clear search"
+            onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); onChange(''); }}>x</button>
+        )}
+      </span>
     </label>
   );
 }

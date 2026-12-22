@@ -79,7 +79,8 @@ export function Slot({ stack, selected, onClick, onContext, size = 40, dim, high
       {url && <img src={url} draggable={false} alt="" className={'slot-icon' + (ghost ? ' slot-ghost' : '')} style={{ width: size * 0.89, height: size * 0.89 }} />}
       {stack && stack.count > 1 && <span className="slot-count">{stack.count}</span>}
       {dur !== null && (
-        <div className="slot-dur"><div className="slot-dur-fill" style={{ width: `${Math.max(0, dur) * 100}%`, background: dur > 0.5 ? '#4c4' : dur > 0.25 ? '#cc4' : '#c44' }} /></div>
+        // Vanilla's durability bar lerps red -> green with the remaining fraction (at 1%: (252,3,0)).
+        <div className="slot-dur"><div className="slot-dur-fill" style={{ width: `${Math.max(0, dur) * 100}%`, background: `rgb(${Math.round((1 - dur) * 255)},${Math.round(dur * 255)},0)` }} /></div>
       )}
     </div>
   );
@@ -155,7 +156,7 @@ export function tooltipLines(stack: ItemStack): { title: string; lines: TooltipL
 export function Tooltip({ stack, x, y }: { stack: ItemStack | null; x: number; y: number }) {
   if (!stack) return null;
   const { title, lines } = tooltipLines(stack);
-  const left = Math.min(x + 14, window.innerWidth - 230);
+  const left = Math.max(4, Math.min(x + 14, window.innerWidth - 292));
   return (
     <div className="tooltip" style={{ left, top: Math.min(y + 14, window.innerHeight - 60 - lines.length * 16) }}>
       <div className={'tooltip-title' + (stack.ench ? ' tooltip-ench' : '')}>{title}</div>

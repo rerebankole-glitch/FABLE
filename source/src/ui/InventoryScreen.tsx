@@ -64,8 +64,11 @@ function ingredientSample(ing: string): string {
 }
 
 type RecipeCat = 'all' | 'building' | 'tools' | 'combat' | 'food' | 'misc';
-const RECIPE_TABS: { id: RecipeCat; label: string }[] = [
-  { id: 'all', label: 'All' }, { id: 'building', label: 'Blocks' }, { id: 'tools', label: 'Tools' }, { id: 'combat', label: 'Combat' }, { id: 'food', label: 'Food' }, { id: 'misc', label: 'Misc' },
+/** Recipe-book category tabs are item-icon buttons, like vanilla's: each tab shows a representative
+    item and the label lives in the tooltip. */
+const RECIPE_TABS: { id: RecipeCat; label: string; icon: string }[] = [
+  { id: 'all', label: 'All', icon: 'book' }, { id: 'building', label: 'Blocks', icon: 'stone_bricks' }, { id: 'tools', label: 'Tools', icon: 'iron_pickaxe' },
+  { id: 'combat', label: 'Combat', icon: 'crystal_sword' }, { id: 'food', label: 'Food', icon: 'apple' }, { id: 'misc', label: 'Misc', icon: 'string' },
 ];
 function recipeCategory(d: ItemDef): RecipeCat {
   const c = category(d);
@@ -179,12 +182,17 @@ function RecipeBook({ game, onHover, size }: { game: Game; onHover: (s: ItemStac
           ))}
         </div>
       )}
-      <div className="recipe-tabs">
-        {RECIPE_TABS.map((t) => <button key={t.id} className={'recipe-tab' + (cat === t.id ? ' active' : '')} onClick={() => setCat(t.id)}>{t.label}</button>)}
-      </div>
+      {/* Vanilla order: search field first, category icon-tabs underneath it. */}
       <div className="recipe-head">
-        <TextInput value={search} onChange={setSearch} placeholder="Search recipes" />
+        <TextInput value={search} onChange={setSearch} placeholder="Search..." clearable />
         <Btn small onClick={() => setOnlyCraftable(!onlyCraftable)}>{onlyCraftable ? 'Craftable' : 'All'}</Btn>
+      </div>
+      <div className="recipe-tabs">
+        {RECIPE_TABS.map((t) => (
+          <button key={t.id} className={'recipe-tab recipe-tab-icon' + (cat === t.id ? ' active' : '')} title={t.label} aria-label={t.label} onClick={() => setCat(t.id)}>
+            <img src={itemIcon(t.icon)} alt="" draggable={false} />
+          </button>
+        ))}
       </div>
       <div className="recipe-list">
         {unique.map((r) => (
@@ -477,7 +485,6 @@ export function InventoryScreen({ game }: { game: Game }) {
     }
     return list;
   }, [tab, search]);
-  const tabLabel = CREATIVE_TABS.find((t) => t.id === tab)?.label ?? 'Items';
 
   const title = kind === 'chest' ? (game.openEntity?.type === 'barrel' ? 'Barrel' : 'Chest') : kind === 'furnace' ? 'Furnace' : kind === 'crafting' ? 'Crafting' : kind === 'mending' ? 'Mending Stone' : kind === 'hearth' ? 'Brewing Hearth' : kind === 'altar' ? 'Rune Altar' : kind === 'trade' ? 'Trading' : creative ? 'Creative' : 'Inventory';
   const close = (e: React.MouseEvent) => { e.preventDefault(); game.closeOverlay(); };
@@ -502,6 +509,8 @@ export function InventoryScreen({ game }: { game: Game }) {
           crafting grid. It sat in craft-under until the inventory mock showed the difference. */}
       <div className="offhand-side">{offhandSlot()}</div>
       <div className="craft-area">
+        {/* Vanilla labels the little grid "Crafting" above its left edge. */}
+        <div className="craft-label">Crafting</div>
         <div className="craft-row">
           <div className="slot-grid" style={{ gridTemplateColumns: 'repeat(2, 40px)' }}>
             {[0, 1, 3, 4].map((i) => <Slot key={i} stack={game.craftGrid.get(i)} onHover={onHover} drag={{ game, c: game.craftGrid, i }} onClick={(e) => game.slotClick(game.craftGrid, i, 0, e.shiftKey)} onContext={(e) => game.slotClick(game.craftGrid, i, 2, e.shiftKey)} />)}
@@ -545,12 +554,13 @@ export function InventoryScreen({ game }: { game: Game }) {
               <button className="creative-tab creative-tab-text" title="Close" aria-label="Close" onMouseDown={close}>x</button>
             </div>
           </div>
-          <div className="inv-panel inv-creative">
+          {/* One panel, like vanilla: the hotbar lives at the bottom of the same window in both
+              views instead of in a second strip underneath. */}
+          <div className={'inv-panel inv-creative' + (creativeView === 'items' ? ' inv-creative-narrow' : '')}>
             {creativeView === 'items' ? (
               <>
                 <div className="creative-head">
-                  <TextInput value={search} onChange={setSearch} placeholder="Search items" />
-                  <span className="creative-cat">{search.trim() ? 'Search' : tabLabel}</span>
+                  <TextInput value={search} onChange={setSearch} placeholder="Search items..." clearable />
                 </div>
                 <div className="creative-list">
                   {creativeItems.map((d) => (
@@ -567,9 +577,9 @@ export function InventoryScreen({ game }: { game: Game }) {
                 <Grid game={game} container={inv.main} cols={9} from={9} count={27} onHover={onHover} />
               </div>
             )}
-          </div>
-          <div className="inv-panel inv-hotbar-panel">
-            <Grid game={game} container={inv.main} cols={9} from={0} count={9} onHover={onHover} />
+            <div className="inv-hotbar creative-hotbar">
+              <Grid game={game} container={inv.main} cols={9} from={0} count={9} onHover={onHover} />
+            </div>
           </div>
           {helpPanel}
         </div>
@@ -588,8 +598,8 @@ export function InventoryScreen({ game }: { game: Game }) {
   return (
     <div className="inv-screen menu-dim" onMouseMove={(e) => setMouse({ x: e.clientX, y: e.clientY })} onMouseDown={(e) => { if (e.target === e.currentTarget && e.button === 0) game.dropCursor(); }} onContextMenu={(e) => e.preventDefault()}>
       <div className={'inv-panel inv-' + kind}>
-        {kind !== 'inventory' && kind !== 'crafting' && <div className="inv-title"><span className="inv-title-name">{title}</span><button className="inv-close" onMouseDown={close}>x</button></div>}
-        {(kind === 'inventory' || kind === 'crafting') && <button className="inv-close inv-close-corner" onMouseDown={close} aria-label="Close">x</button>}
+        {kind !== 'inventory' && <div className="inv-title"><span className="inv-title-name">{title}</span><button className="inv-close" onMouseDown={close}>x</button></div>}
+        {kind === 'inventory' && <button className="inv-close inv-close-corner" onMouseDown={close} aria-label="Close">x</button>}
 
         {kind === 'inventory' && survivalTop()}
 
@@ -619,6 +629,8 @@ export function InventoryScreen({ game }: { game: Game }) {
         {kind === 'trade' && <div className="inv-top center"><TradeUI game={game} onHover={onHover} /></div>}
 
         <div className="inv-main">
+          {/* Vanilla container screens label the player's storage "Inventory" above its left edge. */}
+          {kind !== 'inventory' && <div className="inv-main-label">Inventory</div>}
           <Grid game={game} container={inv.main} cols={9} from={9} count={27} onHover={onHover} />
         </div>
         <div className="inv-hotbar">

@@ -123,6 +123,14 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
 }
 .mc-input:focus { border-color: #fff; }
 .mc-input::placeholder { color: #707070; }
+/* the input box itself is the positioning context for the clear (x) button */
+.mc-input-box { position: relative; display: block; }
+.mc-input-clear {
+  position: absolute; right: 2px; top: 50%; transform: translateY(-50%);
+  width: 20px; height: 20px; line-height: 1; padding: 0; border: 0; background: transparent;
+  color: #a0a0a0; font-size: 14px; cursor: pointer;
+}
+.mc-input-clear:hover { color: #fff; }
 
 /* panels */
 .mc-panel { padding: 10px; color: #3f3f3f; }
@@ -429,7 +437,9 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
 
 .tooltip { font-size: calc(16px * var(--text-scale));
   position: fixed; z-index: 100; pointer-events: none; min-width: 60px; max-width: 280px; padding: 4px 6px;
-  background: rgba(16, 0, 16, 0.94); border: var(--px) solid; border-image: linear-gradient(135deg, #5000ff, #28009a) 1; box-shadow: 0 0 0 var(--px) #100010; color: #fff; font-size: 16px; text-shadow: var(--text-shadow);
+  /* Vanilla's tooltip border IS the outermost edge: a 1px blue-violet gradient frame around the
+     near-black purple field, with no extra outline ring outside it. */
+  background: rgba(16, 0, 16, 0.94); border: var(--px) solid; border-image: linear-gradient(135deg, #5000ff, #28009a) 1; color: #fff; font-size: 16px; text-shadow: var(--text-shadow);
 }
 .tooltip-title { color: #fff; }
 .tooltip-ench { color: #55ffff; }
@@ -457,7 +467,10 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
   position: relative; padding: 10px 12px 12px; color: #3f3f3f; transform: scale(var(--ui-scale)); transform-origin: center;
   display: flex; flex-direction: column; gap: 6px; max-height: calc(100vh / var(--ui-scale) - 20px); max-width: calc(100vw / var(--ui-scale) - 16px); overflow: auto; text-shadow: none;
 }
-.inv-title { display: flex; justify-content: space-between; align-items: center; font-size: 16px; color: #3f3f3f; }
+.inv-title { display: flex; justify-content: space-between; align-items: center; font-size: 16px; color: #404040; }
+/* Panel labels (container title, "Crafting", "Inventory") are engraved into the grey: dark text
+   with a pale shadow offset down-right, exactly how vanilla's GUI font draws them. */
+.inv-title-name, .craft-label, .inv-main-label { color: #404040; text-shadow: 1px 1px 0 rgba(255, 255, 255, 0.45); }
 .inv-title-name { display: flex; align-items: center; gap: 6px; }
 .inv-close { border: none; background: transparent; color: #3f3f3f; width: 24px; height: 24px; line-height: 1; font-size: 16px; padding: 0; }
 .inv-close:hover { color: #ff5555; }
@@ -467,7 +480,9 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
 .inv-top-survival { justify-content: space-between; }
 .inv-top.center { justify-content: center; flex-wrap: wrap; }
 .inv-main, .inv-hotbar { display: flex; justify-content: center; }
-.inv-hotbar { margin-top: 6px; }
+.inv-main { flex-direction: column; align-items: center; }
+.inv-main-label { width: 360px; align-self: center; font-size: 16px; margin-bottom: 2px; }
+.inv-hotbar { margin-top: 2px; }
 .armor-col { display: flex; flex-direction: column; }
 /* empty armour / off-hand slots show a grey silhouette of what belongs there */
 .armor-slot, .offhand-slot { background-repeat: no-repeat; background-position: center; background-size: 32px 32px; image-rendering: pixelated; }
@@ -477,10 +492,12 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
 .armor-2 { background-image: var(--sil-legs); }
 .armor-3 { background-image: var(--sil-boots); }
 .offhand-slot { background-image: var(--sil-shield); }
-.inv-top-survival { position: relative; }
+.inv-top-survival { position: relative; padding-top: 42px; }
 .inv-close-corner { position: absolute; right: 6px; top: 4px; z-index: 5; }
 .craft-under { display: flex; align-items: flex-end; gap: 10px; margin-top: 14px; }
-.book-btn { width: 40px; height: 40px; border: 0; background-image: var(--tex-slot), var(--spr-book); background-size: 100% 100%, 28px 28px; background-position: center; background-repeat: no-repeat; image-rendering: pixelated; cursor: pointer; padding: 0; }
+/* The recipe-book button sits in the panel's top-left corner (above the armour column), pinned
+   there absolutely so the armour/player/crafting row keeps vanilla's left-edge alignment. */
+.book-btn { position: absolute; left: 6px; top: 4px; z-index: 6; width: 40px; height: 40px; border: 0; background-image: var(--tex-slot), var(--spr-book); background-size: 100% 100%, 28px 28px; background-position: center; background-repeat: no-repeat; image-rendering: pixelated; cursor: pointer; padding: 0; }
 .book-btn:hover { filter: brightness(1.2); }
 .book-btn.active { filter: brightness(0.75); }
 .offhand-wrap { display: flex; flex-direction: column; align-items: center; gap: 2px; }
@@ -494,30 +511,34 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
 /* creative: tab strip above a rounded panel, hotbar in its own panel underneath */
 .creative-wrap { position: relative; display: flex; flex-direction: column; align-items: center; transform: scale(var(--ui-scale)); transform-origin: center; }
 .creative-wrap .inv-panel { transform: none; }
-.creative-tabbar { display: flex; justify-content: space-between; align-items: flex-end; width: 100%; padding: 0 6px; gap: 12px; }
+.creative-tabbar { display: flex; justify-content: space-between; align-items: flex-end; width: 100%; padding: 0 6px; gap: 12px; margin-bottom: -2px; }
 .creative-tabs { display: flex; gap: 2px; align-items: flex-end; }
-.creative-tab { width: 48px; height: 40px; display: flex; align-items: center; justify-content: center; padding: 0; background: var(--panel-bg); border: var(--px) solid #000; border-color: #fff #555 #555 #fff; border-bottom: 0; cursor: pointer; color: #3f3f3f; font: inherit; font-size: 18px; position: relative; top: var(--px); }
+.creative-tab { width: 48px; height: 42px; display: flex; align-items: center; justify-content: center; padding: 0; background: var(--panel-bg); border: var(--px) solid #000; border-color: #fff #555 #555 #fff; border-bottom: 0; cursor: pointer; color: #3f3f3f; font: inherit; font-size: 18px; position: relative; top: var(--px); }
 .creative-tab img { width: 32px; height: 32px; image-rendering: pixelated; pointer-events: none; }
 .creative-tab:hover { filter: brightness(1.1); }
-.creative-tab.active { height: 46px; background: var(--panel-bg); border-color: #fff #555 var(--panel-bg) #fff; top: 3px; z-index: 2; }
+.creative-tab.active { height: 50px; background: var(--panel-bg); border-color: #fff #555 var(--panel-bg) #fff; top: 3px; z-index: 2; }
 .creative-tab-text { width: 30px; font-size: 20px; line-height: 1; }
 .creative-tabs-right .creative-tab-text:hover { color: #ff5555; }
 .creative-tab.active.creative-tab-text { color: #3f3f3f; }
-.inv-creative { z-index: 1; width: 100%; }
+/* The creative window is one panel sized to its view: the item catalogue is 9 slots wide, the
+   survival-inventory view needs the full armour/player/crafting row. The tab strip above is wider
+   than either, exactly as vanilla's tabs overhang the panel. */
+.inv-creative { z-index: 1; width: 448px; }
+/* 360px of slots + the 12px scrollbar the list reserves + panel padding */
+.inv-creative-narrow { width: 396px; }
 .creative-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.creative-head .mc-input-wrap { min-width: 0; width: 200px; }
-.creative-head .mc-input { height: 30px; }
-.creative-cat { color: #3f3f3f; font-size: 16px; padding-right: 4px; }
+.creative-head .mc-input-wrap { min-width: 0; width: 240px; }
+.creative-head .mc-input { height: 36px; }
 .creative-empty { color: #3f3f3f; text-shadow: none; padding: 10px; }
 .creative-main { margin-top: 2px; }
-.inv-hotbar-panel { margin-top: 8px; padding: 8px 12px; }
+.creative-hotbar { margin-top: 2px; }
 /* the player stands directly on the panel's grey like Minecraft's own inventory: no frame or
    backdrop behind the figure, so the world-style look comes from the skin figure alone */
 .player-preview { width: 106px; min-height: 176px; align-self: stretch; display: flex; align-items: center; justify-content: center; position: relative; }
 .player-figure-host { position: absolute; inset: 0; }
 .player-figure { display: block; width: 100% !important; height: 100% !important; }
 .craft-area { display: flex; flex-direction: column; gap: 4px; }
-.craft-label { font-size: 16px; color: #3f3f3f; }
+.craft-label { font-size: 16px; margin-bottom: 2px; }
 .craft-row { display: flex; align-items: center; gap: 10px; }
 .craft-arrow { width: 44px; height: 30px; background: var(--spr-arrow) no-repeat; background-size: 100% 100%; image-rendering: pixelated; }
 .recipe-book { display: flex; flex-direction: column; gap: 6px; padding: 8px; min-width: 312px; max-width: 340px; }
@@ -530,6 +551,9 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
 .recipe-tab { font: inherit; font-size: 13px; padding: 3px 6px; background: #6b6b6b; color: #e8e8e8; border: 2px solid; border-color: #9a9a9a #3a3a3a #3a3a3a #9a9a9a; cursor: pointer; text-shadow: 1px 1px 0 #2a2a2a; }
 .recipe-tab.active { background: #8b8b8b; color: #fff; border-color: #3a3a3a #b8b8b8 #b8b8b8 #3a3a3a; }
 .recipe-tab:hover { color: #ffffa0; }
+/* vanilla recipe-book tabs carry an item icon instead of a text label */
+.recipe-tab-icon { width: 40px; height: 40px; padding: 2px; display: inline-flex; align-items: center; justify-content: center; }
+.recipe-tab-icon img { width: 28px; height: 28px; image-rendering: pixelated; pointer-events: none; }
 .recipe-detail { display: grid; grid-template-columns: auto 18px auto 1fr; gap: 8px; align-items: center; padding: 6px; background: #8b8b8b; box-shadow: inset 2px 2px 0 #373737, inset -2px -2px 0 #fff; }
 .recipe-grid { display: grid; gap: 0; }
 .recipe-arrow { width: 40px; height: 28px; background: var(--spr-arrow) no-repeat center / 100% 100%; image-rendering: pixelated; }
@@ -539,10 +563,18 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
 .recipe-req.missing { color: #8a1a1a; }
 .recipe-reqs .mc-btn { margin-top: 4px; }
 .recipe-book .menu-text { color: #3f3f3f; text-shadow: none; }
-.creative-list { display: grid; grid-template-columns: repeat(9, 40px); width: 360px; height: 280px; overflow-y: auto; align-content: flex-start; scrollbar-width: thin; scrollbar-color: #5f5f5f #8b8b8b; }
-.creative-list::-webkit-scrollbar { width: 10px; }
-.creative-list::-webkit-scrollbar-track { background: #8b8b8b; border: var(--px) solid #000; }
-.creative-list::-webkit-scrollbar-thumb { background: #c6c6c6; border: var(--px) solid #000; }
+.creative-list { display: grid; grid-template-columns: repeat(9, 40px); width: 372px; height: 280px; overflow-y: auto; align-content: flex-start; }
+/* One chunky stone scrollbar everywhere a list scrolls (creative catalogue, recipe book, trades,
+   world list): grey well, light thumb, black keyline - the vanilla widget look. */
+.creative-list, .recipe-list, .trade-list, .world-list, .settings-scroll, .lang-list, .credits-scroll {
+  scrollbar-width: thin; scrollbar-color: #c6c6c6 #8b8b8b;
+}
+.creative-list::-webkit-scrollbar, .recipe-list::-webkit-scrollbar, .trade-list::-webkit-scrollbar,
+.world-list::-webkit-scrollbar, .settings-scroll::-webkit-scrollbar, .lang-list::-webkit-scrollbar, .credits-scroll::-webkit-scrollbar { width: 12px; }
+.creative-list::-webkit-scrollbar-track, .recipe-list::-webkit-scrollbar-track, .trade-list::-webkit-scrollbar-track,
+.world-list::-webkit-scrollbar-track, .settings-scroll::-webkit-scrollbar-track, .lang-list::-webkit-scrollbar-track, .credits-scroll::-webkit-scrollbar-track { background: #8b8b8b; border: var(--px) solid #000; }
+.creative-list::-webkit-scrollbar-thumb, .recipe-list::-webkit-scrollbar-thumb, .trade-list::-webkit-scrollbar-thumb,
+.world-list::-webkit-scrollbar-thumb, .settings-scroll::-webkit-scrollbar-thumb, .lang-list::-webkit-scrollbar-thumb, .credits-scroll::-webkit-scrollbar-thumb { background: #c6c6c6; border: var(--px) solid #000; }
 
 .furnace-ui { display: flex; align-items: center; gap: 12px; padding: 6px 0; }
 .furnace-left { display: flex; flex-direction: column; align-items: center; gap: 2px; }
@@ -596,7 +628,8 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
   .menu-list { width: 94vw; }
   .menu-footer span:last-child { display: none; }
   .inv-panel { transform: scale(calc(var(--ui-scale) * 0.85)); }
-  .creative-list { width: 300px; }
+  .creative-wrap { transform: scale(calc(var(--ui-scale) * 0.8)); }
+  .creative-tabbar { flex-wrap: wrap; }
   .logo, .logo-live { width: 92vw; }
   .logo-live .logo { width: 100%; }
 }
