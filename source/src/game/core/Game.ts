@@ -2556,6 +2556,29 @@ export class Game {
     else if (this.portalTimer < 0) { this.portalTimer = Math.min(0, this.portalTimer + dt); if (!inPortal) this.portalTimer = 0; }
   }
 
+  /**
+   * The portal interior nearest (x, z) among loaded chunks: the base (lowest) portal block of
+   * the closest frame column, or null when no portal stands within reach. Portal columns are
+   * what's searched — a frame's interior is only a few blocks wide, so the lowest portal block
+   * in the winning column is a safe place to stand the player.
+   */
+  private findPortalNear(x: number, z: number): { x: number; y: number; z: number } | null {
+    let best: { x: number; y: number; z: number; d: number } | null = null;
+    const R = 24;
+    for (let bx = x - R; bx <= x + R; bx++) for (let bz = z - R; bz <= z + R; bz++) {
+      if (!this.world.isLoaded(bx, bz)) continue;
+      let lowY = -1;
+      for (let by = 2; by < 128; by++) {
+        const id = this.world.getBlock(bx, by, bz);
+        if (id === B.PORTAL || id === B.PORTAL_X) { lowY = by; break; }
+      }
+      if (lowY < 0) continue;
+      const d = (bx - x) * (bx - x) + (bz - z) * (bz - z);
+      if (!best || d < best.d) best = { x: bx, y: lowY, z: bz, d };
+    }
+    return best ? { x: best.x, y: best.y, z: best.z } : null;
+  }
+
   async switchDimension(dim: Dim): Promise<void> {
     if (dim === this.dimension) return;
     this.running = false;
@@ -2620,6 +2643,21 @@ export class Game {
     const b = this.world.getBiome(bx, bz);
     if (b && this.discovery.biome(b, BIOMES[b]?.name ?? 'the wilds')) {
       this.particles.magic(p.body.x, p.body.y + 1.2, p.body.z, 10, [0.55, 1, 0.5]);
+    }
+  }
+
+  private emberTimer = 0;
+  /** The Emberdeep breathes embers: slow orange motes rising all around the player (the
+      flame particle already drifts upward), so the dimension feels alive even standing still. */
+  private voidAmbienceTick(dt: number): void {
+    if (this.dimension !== 'void' || this.player.dead) return;
+    this.emberTimer -= dt;
+    if (this.emberTimer > 0) return;
+    this.emberTimer = 0.1;
+    const p = this.player;
+    for (let i = 0; i < 2; i++) {
+      const a = Math.random() * Math.PI * 2, r = 4 + Math.random() * 12;
+      this.particles.flame(p.body.x + Math.cos(a) * r, p.body.y - 1 + Math.random() * 3, p.body.z + Math.sin(a) * r, 1);
     }
   }
 

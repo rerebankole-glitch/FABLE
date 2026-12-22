@@ -30,10 +30,26 @@ const S = CHUNK_SIZE;
 const MARGIN = 5;
 const PAD = S + MARGIN * 2;
 
+/** The Emberdeep's three regions, picked per column by one continent-scale noise field — the
+    same data-driven shape as the overworld's biome table: terrain numbers live here and the
+    generator just reads the row. Ashen Wastes is the original single-biome look; Basalt Spires
+    lift ridged columns out of the lava; Lumen Caverns raise the floor and grow crystal light. */
+export const VOID_REGIONS = [
+  { name: 'Ashen Wastes', floorBase: 30, floorAmp: 14, detailAmp: 4, spire: 0, caveBias: 0, lumenCeil: 0.02, lumenFloor: 0.005, flyer: 0.2, archer: 0, cube: 0 },
+  { name: 'Basalt Spires', floorBase: 22, floorAmp: 10, detailAmp: 3, spire: 64, caveBias: 0, lumenCeil: 0.012, lumenFloor: 0.004, flyer: 0.3, archer: 0.1, cube: 0 },
+  { name: 'Lumen Caverns', floorBase: 40, floorAmp: 12, detailAmp: 5, spire: 0, caveBias: -0.1, lumenCeil: 0.07, lumenFloor: 0.035, flyer: 0.1, archer: 0, cube: 0.22 },
+] as const;
+
+/** Which Emberdeep region a region-noise value belongs to (0 ashen, 1 basalt, 2 caverns). */
+export function voidRegionIndex(noise: number): number {
+  return noise < -0.24 ? 1 : noise > 0.26 ? 2 : 0;
+}
+
 export class Generator {
   private cont: Simplex; private ero: Simplex; private peaks: Simplex; private temp: Simplex; private humid: Simplex;
   private river: Simplex; private detail: Simplex; private hills: Simplex; private cave1: Simplex; private cave2: Simplex;
   private cave3: Simplex; private mush: Simplex; private chamber: Simplex; private ravine: Simplex; private shaft: Simplex;
+  private voidRegion: Simplex; private voidSpire: Simplex;
   seed: number;
   /** Per-seed terrain personality: every world rolls its own continent scale, sea level bias,
    * mountain power, ridge-cliff size and mountain start height, so two seeds never sculpt the
@@ -48,6 +64,7 @@ export class Generator {
     this.detail = new Simplex(s + 7); this.hills = new Simplex(s + 8); this.cave1 = new Simplex(s + 9);
     this.cave2 = new Simplex(s + 10); this.cave3 = new Simplex(s + 11); this.mush = new Simplex(s + 12);
     this.chamber = new Simplex(s + 13); this.ravine = new Simplex(s + 14); this.shaft = new Simplex(s + 15);
+    this.voidRegion = new Simplex(s + 16); this.voidSpire = new Simplex(s + 17);
     const rng = mulberry32((hash2(s, 0x51e4, 0x81a7) >>> 0) || 1);
     this.contScale = 950 + rng() * 2300;      // continent wavelength: small archipelagos .. vast supercontinents
     // Land/sea balance. This used to be (rng()-0.5)*0.55, i.e. a MEAN OF ZERO -- which centres the
@@ -682,19 +699,30 @@ export class Generator {
     for (let lx = 0; lx < S; lx++) for (let lz = 0; lz < S; lz++) {
       const wx = ox + lx, wz = oz + lz;
       const base = blockIndex(lx, 0, lz);
+      // Region pick: one continent-scale field decides which of the Emberdeep's three faces
+      // this column belongs to; VOID_REGIONS carries the shape numbers.
+      const region = VOID_REGIONS[voidRegionIndex(this.voidRegion.fbm2(wx / 230, wz / 230, 2))];
       const floorN = this.hills.fbm2(wx / 90, wz / 90, 3);
-      const floorH = 30 + floorN * 14 + this.detail.fbm2(wx / 30, wz / 30, 2) * 4;
+      const floorH = region.floorBase + floorN * region.floorAmp + this.detail.fbm2(wx / 30, wz / 30, 2) * region.detailAmp;
+      // Basalt Spires: ridged noise lifts whole columns out of the lava sea.
+      let spireTop = floorH;
+      if (region.spire > 0) {
+        const r = this.voidSpire.ridged2(wx / 18, wz / 18, 1);
+        const t = Math.max(0, (r - 0.45) / 0.55);
+        spireTop = Math.min(92, floorH + Math.pow(t, 1.5) * region.spire);
+      }
       for (let y = 0; y < H; y++) {
         let id: number = B.AIR;
         if (y < 2 || y > H - 3) id = B.BEDROCK;
         else if (y < floorH) id = B.HELLSTONE;
+        else if (y < spireTop) id = B.BASALT;
         else if (y <= LAVA) id = B.LAVA;
         else if (y > 100) {
           const n = this.cave1.noise3D(wx / 40, y / 25, wz / 40);
-          if (n + (y - 100) / 25 > 0.55) id = B.HELLSTONE;
+          if (n + (y - 100) / 25 > 0.55 + region.caveBias) id = B.HELLSTONE;
         } else {
           const n = this.cave2.noise3D(wx / 38, y / 32, wz / 38) + this.cave3.noise3D(wx / 15, y / 15, wz / 15) * 0.3;
-          if (n > 0.52) id = B.HELLSTONE;
+          if (n > 0.52 + region.caveBias) id = B.HELLSTONE;
         }
         data[base + y] = id;
       }
@@ -703,16 +731,17 @@ export class Generator {
       // light in this dimension comes from above and below rather than from a sky.
       const vein = this.detail.fbm2(wx / 26, wz / 26, 3);
       for (let y = 3; y < H - 3; y++) {
-        if (data[base + y] !== B.HELLSTONE) continue;
+        const host = data[base + y];
+        if (host !== B.HELLSTONE && host !== B.BASALT) continue;
         const r = hash2(this.seed ^ 0x3333, wx + y * 131, wz);
         const banded = vein + this.detail.fbm2((wx + y * 7) / 34, (wz - y * 5) / 34, 2) * 0.7;
         const ceiling = data[base + y + 1] === B.AIR;
         const floorFace = data[base + y - 1] === B.AIR;
-        if (banded > 0.62) data[base + y] = B.VOIDSTONE;
-        if (r < 0.02 && ceiling && y > LAVA + 6) data[base + y] = B.LUMEN;
-        else if (r < 0.005 && floorFace) data[base + y] = B.LUMEN;
+        if (host === B.HELLSTONE && banded > 0.62) data[base + y] = B.VOIDSTONE;
+        if (r < region.lumenCeil && ceiling && y > LAVA + 6) data[base + y] = B.LUMEN;
+        else if (r < region.lumenFloor && floorFace) data[base + y] = B.LUMEN;
         else if (r > 0.995) data[base + y] = B.EMBER_ORE;
-        else if (r > 0.9925 && y < 40) data[base + y] = B.GOLD_ORE;
+        else if (r > 0.9925 && y < 40 && host === B.HELLSTONE) data[base + y] = B.GOLD_ORE;
       }
       let top = H - 3; while (top > 0 && data[base + top] === B.AIR) top--;
       heights[lx * S + lz] = top;
@@ -720,7 +749,8 @@ export class Generator {
     }
     if (hash2(this.seed ^ 0xf0f, cx, cz) < 0.05) {
       const lx = 8, lz = 8, y = heights[lx * S + lz];
-      if (data[blockIndex(lx, y, lz)] === B.HELLSTONE) {
+      const topId = data[blockIndex(lx, y, lz)];
+      if (topId === B.HELLSTONE || topId === B.BASALT) {
         for (let dx = -2; dx <= 2; dx++) for (let dz = -2; dz <= 2; dz++) {
           const idx = blockIndex(lx + dx, y + 1, lz + dz);
           data[idx] = B.VOIDSTONE;
@@ -730,7 +760,14 @@ export class Generator {
         spawns.push({ type: 'stone_guardian', x: ox + lx + 2.5, y: y + 2, z: oz + lz + 0.5 });
       }
     }
-    if (hash2(this.seed ^ 0xf1f, cx, cz) < 0.2) spawns.push({ type: 'shadow_flyer', x: ox + 8, y: 70, z: oz + 8 });
+    // Region residents: the chunk-centre region decides who calls this neighbourhood home.
+    // Ground mobs only spawn where the centre column actually has solid footing.
+    const home = VOID_REGIONS[voidRegionIndex(this.voidRegion.fbm2((ox + 8) / 230, (oz + 8) / 230, 2))];
+    const homeTop = heights[8 * S + 8];
+    const homeSolid = BLOCKS[data[blockIndex(8, homeTop, 8)]]?.solid ?? false;
+    if (hash2(this.seed ^ 0xf1f, cx, cz) < home.flyer) spawns.push({ type: 'shadow_flyer', x: ox + 8, y: 70, z: oz + 8 });
+    if (homeSolid && home.archer > 0 && hash2(this.seed ^ 0xf2f, cx, cz) < home.archer) spawns.push({ type: 'void_archer', x: ox + 8, y: homeTop + 1, z: oz + 8 });
+    if (homeSolid && home.cube > 0 && hash2(this.seed ^ 0xf3f, cx, cz) < home.cube) spawns.push({ type: 'sulfur_cube', x: ox + 8, y: homeTop + 1, z: oz + 8 });
     return { data, biomes, heights, spawns, loot };
   }
 }

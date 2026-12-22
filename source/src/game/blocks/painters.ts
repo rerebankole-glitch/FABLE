@@ -791,6 +791,24 @@ export const PAINTERS: Record<string, Def> = {
   // stone recipe, slightly stronger grain, so it keeps stone's quiet-rock character at a lower value.
   voidstone: mk((c) => rockField(c, RAMPS.deepStone, { seed: 19, spread: 0.5 })),
   hellstone: mk((c) => rockField(c, RAMPS.bricks, { seed: 23, spread: 0.6 })),
+  // Basalt: dark blue-grey stone split into vertical columns. Each column carries its own tone
+  // (sampled per texel column so the bands stay hard-edged), a dark groove sits where two columns
+  // meet, and the texel just before the groove is worn lighter — the columnar-jointing read.
+  basalt: mk((c) => {
+    rockField(c, buildRamp(base(0x4c4c58), 6, 0.62, 0.30, 2), { seed: 31, spread: 0.35 });
+    const toneAt = (tx: number) => valueNoise(tx / 2.8, 3.3, 7, 41);
+    for (let ty = 0; ty < 16; ty++) for (let tx = 0; tx < 16; tx++) {
+      const v = toneAt(tx);
+      let f = 0.9 + v * 0.2;
+      const id = Math.floor(v * 6), idL = Math.floor(toneAt(tx - 1) * 6), idR = Math.floor(toneAt(tx + 1) * 6);
+      if (id !== idL) f *= 0.8; else if (id !== idR) f *= 1.05;
+      if (c.rnd(tx, ty, 9) < 0.015) f *= 0.8; // sparse horizontal cracks
+      for (let y = ty * K; y < (ty + 1) * K; y++) for (let x = tx * K; x < (tx + 1) * K; x++) {
+        const col = c.get(x, y); if (!col) continue;
+        c.set(x, y, [Math.min(255, col[0] * f), Math.min(255, col[1] * f), Math.min(255, col[2] * f)]);
+      }
+    }
+  }),
   terracotta: mk((c) => {
     // Vanilla terracotta is a flat fired-clay face with faint streaking (measured std 0.006 --
     // nearly uniform). The old painter ran brick courses under it, which vanilla does not have on

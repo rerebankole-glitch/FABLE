@@ -81,6 +81,8 @@ CARPET_WHITE: 171, CARPET_ORANGE: 172, CARPET_MAGENTA: 173, CARPET_LIGHT_BLUE: 1
   POPLAR_PLANKS: 191, POPLAR_LEAVES: 192, POPLAR_SAPLING: 193,
   SULFUR_ORE: 194, SULFUR_BLOCK: 195, CINNABAR_ORE: 196, CINNABAR_BLOCK: 197,
   STRAW_BED: 198, CUSHION: 199, BRITTLE_ICE: 200, JUKEBOX: 201,
+  // Emberdeep expansion. Existing ids are stable for saved worlds.
+  BASALT: 202,
 } as const;
 
 export const BLOCKS: BlockDef[] = [];
@@ -252,6 +254,7 @@ for (const suffix of [
 def(B.VOIDSTONE, 'voidstone', 'Voidstone', { tiles: all(T.voidstone), hardness: 30, tool: 'pickaxe', tier: 4 });
 def(B.LUMEN, 'lumen_block', 'Lumen Block', { tiles: all(T.lumen), hardness: 0.3, light: 15, sound: 'glass', drops: [drop('lumen_shard', 2, 4)] });
 def(B.HELLSTONE, 'hellstone', 'Hellstone', { tiles: all(T.hellstone), hardness: 0.4, tool: 'pickaxe', tier: 1 });
+def(B.BASALT, 'basalt', 'Basalt', { tiles: all(T.basalt), hardness: 2.5, tool: 'pickaxe', tier: 2 });
 
 def(B.CRAFTING_TABLE, 'crafting_table', 'Crafting Table', { tiles: tbs(T.crafting_table_top, T.oak_planks, T.crafting_table_side), hardness: 2.5, tool: 'axe', sound: 'wood', flammable: true });
 def(B.FURNACE, 'furnace', 'Furnace', { tiles: front(T.furnace_side, T.furnace_side, T.furnace_side, T.furnace_front), hardness: 3.5, tool: 'pickaxe', tier: 1 });
