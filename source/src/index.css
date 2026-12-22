@@ -212,11 +212,14 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
 .main-menu .menu-row { gap: 8px; }
 .main-menu .menu-row .mc-btn { min-width: 0; }
 .main-menu .menu-row .mc-btn-icon { flex: 0 0 40px; }
-.main-menu-actions { position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); z-index: 2; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: min(740px, 92vw); }
-.main-menu-actions .mc-btn { width: 100%; min-width: 0; white-space: normal; line-height: 1.15; }
-@media (max-width: 560px) {
-  .main-menu-actions { grid-template-columns: 1fr; gap: 4px; width: min(400px, 92vw); bottom: 32px; }
-  .main-menu-actions .mc-btn { height: 32px; min-height: 32px; padding: 2px 8px; }
+/* Keep title links at the native 200px control width: the button skin is a pixel texture, so
+   stretching it across fractional grid columns smears its sides/corners and makes these controls
+   look different from every other menu button. */
+.main-menu-actions { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 2; display: grid; grid-template-columns: repeat(3, 200px); gap: 8px; width: min(616px, calc(100vw - 32px)); justify-content: center; }
+.main-menu-actions .mc-btn { width: 200px; min-width: 200px; height: 40px; min-height: 40px; padding: 0 12px; white-space: nowrap; line-height: normal; }
+@media (max-width: 670px) {
+  .main-menu-actions { grid-template-columns: minmax(0, 1fr); gap: 4px; width: min(200px, calc(100vw - 32px)); bottom: 28px; }
+  .main-menu-actions .mc-btn { width: 100%; min-width: 0; height: 40px; min-height: 40px; padding: 0 12px; }
 }
 
 /* world list */
