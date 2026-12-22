@@ -87,7 +87,6 @@ export async function quitToTitle(): Promise<void> {
   try { g.stop(); g.renderer.forceContextLoss(); } catch { /* ignore */ }
   setCurrent(null);
   store.resetSession();
-  store.newSplash();
   store.set({ screen: 'menu' });
 }
 
@@ -100,7 +99,6 @@ export async function deleteWorldAndQuit(): Promise<void> {
   try { g.stop(); g.renderer.forceContextLoss(); } catch { /* ignore */ }
   setCurrent(null);
   store.resetSession();
-  store.newSplash();
   store.set({ screen: 'menu' });
   try { if (!online) await SaveManager.delete(id); } catch (e) { console.warn('world delete failed', e); }
 }

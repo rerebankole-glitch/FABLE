@@ -28,6 +28,21 @@ export async function run(doc: Document): Promise<void> {
   };
   const resetMenu = () => { act(() => store.goto('menu')); };
 
+  ok('title logo stays clear of oversized random splash text', !host.querySelector('.title-logo-wrap .splash'));
+  const oldFullscreenRequest = Object.getOwnPropertyDescriptor(doc.documentElement, 'requestFullscreen');
+  let fullscreenRequests = 0;
+  Object.defineProperty(doc.documentElement, 'requestFullscreen', {
+    configurable: true,
+    value: () => { fullscreenRequests++; return Promise.resolve(); },
+  });
+  act(() => { root.render(<MainMenu />); });
+  const fullscreenButton = host.querySelector<HTMLButtonElement>('button[aria-label="Fullscreen"]');
+  ok('title menu offers a fullscreen shortcut when the browser supports it', !!fullscreenButton);
+  if (fullscreenButton) act(() => { fullscreenButton.dispatchEvent(new (doc.defaultView!.MouseEvent)('click', { bubbles: true })); });
+  ok('title fullscreen shortcut calls the browser fullscreen API', fullscreenRequests === 1);
+  if (oldFullscreenRequest) Object.defineProperty(doc.documentElement, 'requestFullscreen', oldFullscreenRequest);
+  else Reflect.deleteProperty(doc.documentElement, 'requestFullscreen');
+
   ok('title menu exposes Singleplayer', !!findButton('Single Player'));
   ok('title menu exposes Multiplayer', !!findButton('Multiplayer'));
   ok('title menu exposes Minecraft Realms', !!findButton('Minecraft Realms'));

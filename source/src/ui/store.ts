@@ -82,17 +82,9 @@ export interface StoreState {
   /** inventory version – bumped whenever any container changes */
   inv: number;
   error: string | null;
-  splash: string;
   /** floating damage numbers in screen space */
   popups: { x: number; y: number; text: string; a: number }[];
 }
-
-const SPLASHES = [
-  'Every block tells a story.', 'Now in your browser!', '100% pure JavaScript!', 'Blocks, blocks, blocks!', 'Beware the Wyrm!',
-  'Single-file build!', 'Made with three.js!', 'Punch a tree!', 'Keep digging!', 'Watch out for lava!', 'Runs at night too!',
-  'Now with more cubes!', 'Web workers ahoy!', 'Don\'t look down!', 'Textures drawn in code!', 'Free as in freedom!',
-  'Worlds saved in IndexedDB!', 'Multiplayer over WebSockets!', 'Twenty biomes deep!', 'Mind the cave crawlers!', 'The keepers remember.',
-];
 
 const initialHud: HudState = {
   health: 20, maxHealth: 20, hunger: 20, air: 300, armor: 0, xp: 0, level: 0, selected: 0, mode: 'survival', effects: [],
@@ -106,7 +98,6 @@ let state: StoreState = {
   soundCaption: null, hitMarkerAt: 0, dead: false, deathMessage: '', won: false, overlay: null,
   chatOpen: false, chatDraft: '', chat: [], messages: [], debug: null, loading: { stage: '', progress: 0 }, worldName: '',
   mobile: isMobile, tooltipItem: null, hud: initialHud, inv: 0, error: null, popups: [],
-  splash: SPLASHES[Math.floor(Math.random() * SPLASHES.length)],
 };
 
 const listeners = new Set<() => void>();
@@ -176,10 +167,6 @@ export const store = {
       dead: false, deathMessage: '', won: false, overlay: null, chatOpen: false, chatDraft: '', chat: [], messages: [],
       debug: null, tooltipItem: null, hud: initialHud, worldName: '',
     };
-    notify();
-  },
-  newSplash(): void {
-    state = { ...state, splash: SPLASHES[Math.floor(Math.random() * SPLASHES.length)] };
     notify();
   },
   subscribe(l: () => void): () => void {

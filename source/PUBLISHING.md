@@ -9,7 +9,7 @@ requirements each platform checks, and what is still on you (accounts, signing k
 npm install
 npm run typecheck && npm run test        # must pass
 npm run build:site                       # dist/index.html + assets, dist/fable.html, site-dist/ + zips
-npm run publish:pages                    # build and assemble the branch-root GitHub Pages site
+npm run publish:pages                    # sync generated site files to the legacy Pages branch root
 node tools/build-desktop.mjs             # desktop/app + icons (for Steam / Microsoft Store / itch desktop)
 ```
 
@@ -31,9 +31,12 @@ node tools/build-desktop.mjs             # desktop/app + icons (for Steam / Micr
 ## 2. Where to publish (cheapest and fastest first)
 
 1. **Your own website** — deploy `site-dist/` to Netlify (drag-and-drop the folder or `fable-site.zip`), Cloudflare
-   Pages, Vercel or any static host. This repository's GitHub Pages is configured to serve the `main` branch root;
-   run `npm run publish:pages`, push the generated root files in a PR, then merge to deploy. `_headers` / `vercel.json`
-   are included for hosts that support them. Serve over HTTPS for PWA installation, service workers and Pointer Lock.
+   Pages, Vercel or any static host. This repository currently publishes GitHub Pages from the `main` branch root;
+   run `npm run publish:pages` and include those generated files in the publishing PR to update the live site. The
+   workflow `.github/workflows/deploy-pages.yml` builds and verifies the artifact after each push to `main`, and will
+   deploy it directly once **Settings → Pages → Build and deployment → Source** is set to **GitHub Actions**. The
+   workflow skips the artifact deploy while the legacy branch source is active. `_headers` / `vercel.json` are
+   included for hosts that support them. Serve over HTTPS for PWA installation, service workers and Pointer Lock.
 2. **itch.io** — create an *HTML* project, upload `dist/fable-web-portal.zip`, tick *This file will be played in the
    browser*, set the viewport to 1280×720 with *Fullscreen button* and *Mobile friendly* enabled. Also attach the
    desktop installers as downloadable files. Pricing: free, pay-what-you-want or paid; itch takes 10 % by default.
@@ -109,8 +112,8 @@ x64, macOS 11+, Ubuntu 20.04+. Storage varies by browser cache, optional soundtr
 
 - [ ] Pick a legal publisher name and put it in: `desktop/package.json` (`copyright`, `appx.publisherDisplayName`),
       `site/privacy.html` (contact), store accounts. Add a LICENSE file to the repo (MIT/GPL for code is your call).
-- [ ] Register a domain, deploy `site-dist/` (or run `npm run publish:pages` for this repo), confirm `play.html`
-      installs as a PWA, its game assets are available offline after caching, and F11 / fullscreen work.
+- [ ] Register a domain, deploy `site-dist/` (this repo deploys it automatically through GitHub Actions), confirm
+      `play.html` installs as a PWA, its game assets are available offline after caching, and F11 / fullscreen work.
 - [ ] Re-capture screenshots on a real GPU at 1920×1080 with High preset and shaders on (the ones in `site/assets`
       were rendered in a software-GL container at 960×540 and look softer than the game does on hardware).
       For clean shots set Options → Interface → *HUD Opacity* to its minimum and use F5 for third-person views.
