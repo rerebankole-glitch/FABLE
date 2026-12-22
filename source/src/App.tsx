@@ -58,6 +58,7 @@ function GameLayer({ game }: { game: Game }) {
 
 export default function App() {
   const screen = useStore((s) => s.screen);
+  const settingsEntryPage = useStore((s) => s.settingsEntryPage);
   const session = useStore((s) => s.session);
   const game = useGame();
   useSettingsVersion();
@@ -129,7 +130,7 @@ export default function App() {
       {screen === 'multiplayer' && <Multiplayer />}
       {screen === 'language' && <LanguageScreen />}
       {screen === 'credits' && <CreditsScreen />}
-      {screen === 'settings' && <SettingsScreen />}
+      {screen === 'settings' && <SettingsScreen initialPage={settingsEntryPage} />}
       {screen === 'marketplace' && <SkinMarketplace />}
       {screen === 'loading' && <LoadingScreen />}
       {game && <GameLayer game={game} />}

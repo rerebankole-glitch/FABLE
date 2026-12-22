@@ -173,6 +173,10 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
 
 /* main menu */
 .main-menu { position: relative; justify-content: flex-start; padding-top: min(6vh, 40px); }
+.title-main-menu { padding: 0; overflow: hidden; background: rgba(0, 0, 0, 0.34); }
+.title-logo-wrap { position: absolute; top: clamp(24px, 7vh, 60px); left: 50%; transform: translateX(-50%); margin: 0; width: min(500px, 82vw, 46vh); }
+.title-logo-wrap .logo-live { width: 100%; }
+.title-logo-wrap .logo-sub { margin-top: 0; }
 .logo-wrap { position: relative; margin: min(2vh, 14px) 0 min(3vh, 24px); text-align: center; display: flex; flex-direction: column; align-items: center; }
 .logo { display: block; width: min(440px, 80vw, 60vh); height: auto; image-rendering: pixelated; }
 /* living logo: layered shadow / bloom / light sweep / motes around the static mark */
@@ -207,19 +211,31 @@ img { image-rendering: pixelated; image-rendering: crisp-edges; }
 @media (max-width: 700px) {
   .splash { right: 0; font-size: clamp(12px, 3vw, 16px); max-width: 82vw; overflow: hidden; }
 }
-.main-menu .menu-list { width: min(400px, 90vw); gap: 8px; }
-.main-menu .menu-gap { height: 16px; }
-.main-menu .menu-row { gap: 8px; }
-.main-menu .menu-row .mc-btn { min-width: 0; }
-.main-menu .menu-row .mc-btn-icon { flex: 0 0 40px; }
-/* Keep title links at the native 200px control width: the button skin is a pixel texture, so
-   stretching it across fractional grid columns smears its sides/corners and makes these controls
-   look different from every other menu button. */
-.main-menu-actions { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); z-index: 2; display: grid; grid-template-columns: repeat(3, 200px); gap: 8px; width: min(616px, calc(100vw - 32px)); justify-content: center; }
-.main-menu-actions .mc-btn { width: 200px; min-width: 200px; height: 40px; min-height: 40px; padding: 0 12px; white-space: nowrap; line-height: normal; }
-@media (max-width: 670px) {
-  .main-menu-actions { grid-template-columns: minmax(0, 1fr); gap: 4px; width: min(200px, calc(100vw - 32px)); bottom: 28px; }
-  .main-menu-actions .mc-btn { width: 100%; min-width: 0; height: 40px; min-height: 40px; padding: 0 12px; }
+.main-menu-actions { position: absolute; top: 45%; left: 50%; transform: translateX(-50%); z-index: 2; display: flex; flex-direction: column; gap: 8px; width: min(400px, 92vw); }
+.main-menu-actions .mc-btn { width: 100%; min-width: 0; height: 40px; min-height: 40px; padding: 0 12px; white-space: nowrap; line-height: 1.15; }
+.main-menu-shortcuts { position: absolute; top: calc(45% + 144px); left: 50%; transform: translateX(-50%); z-index: 2; display: flex; gap: 8px; }
+.main-menu-shortcuts .mc-btn-icon { flex: 0 0 40px; width: 40px; min-width: 40px; height: 40px; padding: 0; }
+.main-menu-shortcuts svg { display: block; width: 20px; height: 20px; image-rendering: pixelated; }
+.main-menu-bottom { position: absolute; left: 50%; bottom: 32px; transform: translateX(-50%); z-index: 2; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; width: min(400px, 92vw); }
+.main-menu-bottom .mc-btn { width: 100%; min-width: 0; height: 40px; min-height: 40px; padding: 0 12px; white-space: nowrap; }
+@media (max-height: 520px) {
+  .title-logo-wrap { top: clamp(32px, 10vh, 48px); width: min(380px, 82vw); }
+}
+@media (max-width: 720px) {
+  .title-logo-wrap { top: clamp(24px, 7vh, 44px); width: min(360px, 80vw); }
+  .main-menu-actions { top: 39%; gap: 4px; }
+  .main-menu-shortcuts { top: calc(39% + 132px); }
+  .main-menu-bottom { bottom: 36px; }
+  .title-logo-wrap .splash { right: 0; max-width: 82vw; }
+}
+@media (max-height: 420px) {
+  .title-logo-wrap { top: 8px; width: min(280px, 76vw); }
+  .title-logo-wrap .logo-sub { font-size: 14px; }
+  .main-menu-actions { top: clamp(128px, 40vh, 160px); gap: 4px; }
+  .main-menu-actions .mc-btn { height: 32px; min-height: 32px; }
+  .main-menu-shortcuts { display: none; }
+  .main-menu-bottom { bottom: 28px; }
+  .main-menu-bottom .mc-btn { height: 32px; min-height: 32px; }
 }
 
 /* world list */

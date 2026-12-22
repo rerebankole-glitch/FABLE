@@ -9,7 +9,6 @@ import type { Difficulty, GameMode, WorldType } from '../game/core/types';
 import { createWorld, joinServer, loadWorld } from './session';
 import { Logo } from './Logo';
 import { GAME_TITLE, GAME_VERSION } from '../game/core/brand';
-import { fullscreenSupported, isFullscreen, onFullscreenChange, toggleFullscreen } from './fullscreen';
 
 export const GAME_NAME = GAME_TITLE;
 export const VERSION = `${GAME_TITLE} ${GAME_VERSION}`;
@@ -33,36 +32,36 @@ function writeLastServer(value: string): void {
 export function MainMenu() {
   const splash = useStore((s) => s.splash);
   const error = useStore((s) => s.error);
-  const [fs, setFs] = useState(isFullscreen());
-  useEffect(() => onFullscreenChange(setFs), []);
   return (
-    <div className="menu-screen">
-      <div className="menu-center main-menu">
-        <div className="logo-wrap">
+    <div className="menu-screen title-menu-screen">
+      <div className="menu-center main-menu title-main-menu">
+        <div className="logo-wrap title-logo-wrap">
           <Logo text="FABLE" className="logo" animated />
           <span className="splash">{splash}</span>
+          <span className="logo-sub">BROWSER EDITION</span>
         </div>
         {error && <div className="menu-error" onClick={() => store.set({ error: null })}>{error}</div>}
-        <div className="menu-list">
-          <div className="menu-row">
-            <Btn className="mc-btn-icon" onClick={() => store.goto('language')} aria-label={t('language')} title={t('language')}>
-              <GlobeIcon />
-            </Btn>
-            <Btn onClick={() => store.goto('settings')}>{t('options')}</Btn>
-            <Btn onClick={quitGame}>{t('quit')}</Btn>
-            {fullscreenSupported() && (
-              <Btn className="mc-btn-icon" onClick={() => { void toggleFullscreen(); }} aria-label={fs ? 'Exit fullscreen' : 'Fullscreen'} title={fs ? 'Exit fullscreen (F11)' : 'Fullscreen (F11)'}>
-                <FullscreenIcon exit={fs} />
-              </Btn>
-            )}
-          </div>
-        </div>
         <nav className="main-menu-actions" aria-label="Primary menu">
           <Btn onClick={() => store.goto('singleplayer')}>{t('singleplayer')}</Btn>
           <Btn onClick={() => store.goto('multiplayer')}>{t('multiplayer')}</Btn>
           <Btn onClick={() => store.goto('marketplace')}>{mt('marketplace')}</Btn>
         </nav>
-        <div className="menu-footer"><span>{VERSION}</span></div>
+        <nav className="main-menu-shortcuts" aria-label="Quick settings">
+          <Btn className="mc-btn-icon" onClick={() => store.gotoSettings('character')} aria-label="Character" title="Character">
+            <CharacterIcon />
+          </Btn>
+          <Btn className="mc-btn-icon" onClick={() => store.goto('language')} aria-label={t('language')} title={t('language')}>
+            <GlobeIcon />
+          </Btn>
+          <Btn className="mc-btn-icon" onClick={() => store.gotoSettings('accessibility')} aria-label={t('accessibility_btn')} title={t('accessibility_btn')}>
+            <AccessibilityIcon />
+          </Btn>
+        </nav>
+        <div className="main-menu-bottom">
+          <Btn onClick={() => store.gotoSettings('main')}>{t('options')}</Btn>
+          <Btn onClick={quitGame}>{t('quit')}</Btn>
+        </div>
+        <div className="menu-footer"><span>{VERSION}</span><span>FABLE · A voxel adventure for the browser</span></div>
       </div>
     </div>
   );
@@ -74,6 +73,35 @@ function quitGame(): void {
   setTimeout(() => { if (!window.closed) store.set({ error: 'Close this browser tab to quit the game.' }); }, 150);
 }
 
+function CharacterIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 16 16" shapeRendering="crispEdges" aria-hidden="true">
+      <rect x="6" y="1" width="4" height="5" fill="#e8e8e8" />
+      <rect x="5" y="2" width="1" height="3" fill="#a0a0a0" />
+      <rect x="10" y="2" width="1" height="3" fill="#a0a0a0" />
+      <rect x="4" y="7" width="8" height="6" fill="#e8e8e8" />
+      <rect x="3" y="8" width="1" height="4" fill="#a0a0a0" />
+      <rect x="12" y="8" width="1" height="4" fill="#a0a0a0" />
+      <rect x="5" y="13" width="2" height="2" fill="#e8e8e8" />
+      <rect x="9" y="13" width="2" height="2" fill="#e8e8e8" />
+    </svg>
+  );
+}
+
+function AccessibilityIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 16 16" shapeRendering="crispEdges" aria-hidden="true">
+      <rect x="6" y="1" width="4" height="4" fill="#e8e8e8" />
+      <rect x="3" y="6" width="10" height="2" fill="#e8e8e8" />
+      <rect x="7" y="7" width="2" height="4" fill="#e8e8e8" />
+      <rect x="4" y="9" width="2" height="5" fill="#e8e8e8" />
+      <rect x="10" y="9" width="2" height="5" fill="#e8e8e8" />
+      <rect x="2" y="5" width="2" height="2" fill="#a0a0a0" />
+      <rect x="12" y="5" width="2" height="2" fill="#a0a0a0" />
+    </svg>
+  );
+}
+
 /** 16x16 pixel globe, like the language button on the title screen. */
 function GlobeIcon() {
   const rows = [
@@ -83,17 +111,6 @@ function GlobeIcon() {
   const col: Record<string, string> = { X: '#1b1b1b', g: '#3fa34d', b: '#3c7bd8' };
   const rects: string[] = [];
   rows.forEach((r, y) => { for (let x = 0; x < 16; x++) if (col[r[x]]) rects.push(`<rect x="${x}" y="${y}" width="1" height="1" fill="${col[r[x]]}"/>`); });
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">${rects.join('')}</svg>`;
-  return <img alt="" draggable={false} width={20} height={20} src={`data:image/svg+xml;utf8,${encodeURIComponent(svg)}`} />;
-}
-
-function FullscreenIcon({ exit }: { exit: boolean }) {
-  // four corner brackets pointing out (enter) or in (exit); drawn on the same 16-px grid as the globe
-  const rows = exit
-    ? ['................', '.XXXXX....XXXXX.', '.X..X......X..X.', '.X.XX......XX.X.', '.XXX........XXX.', '................', '................', '................', '................', '................', '................', '.XXX........XXX.', '.X.XX......XX.X.', '.X..X......X..X.', '.XXXXX....XXXXX.', '................']
-    : ['................', '.XXXXX....XXXXX.', '.XXX........XXX.', '.X.XX......XX.X.', '.X..X......X..X.', '.X............X.', '................', '................', '................', '................', '.X............X.', '.X..X......X..X.', '.X.XX......XX.X.', '.XXX........XXX.', '.XXXXX....XXXXX.', '................'];
-  const rects: string[] = [];
-  rows.forEach((r, y) => { for (let x = 0; x < 16; x++) if (r[x] === 'X') rects.push(`<rect x="${x}" y="${y}" width="1" height="1" fill="#e8e8e8"/><rect x="${x + 0.5}" y="${y + 0.5}" width="1" height="1" fill="#1b1b1b" opacity="0.6"/>`); });
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" shape-rendering="crispEdges">${rects.join('')}</svg>`;
   return <img alt="" draggable={false} width={20} height={20} src={`data:image/svg+xml;utf8,${encodeURIComponent(svg)}`} />;
 }
