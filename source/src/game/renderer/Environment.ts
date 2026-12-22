@@ -36,13 +36,17 @@ export class Environment {
   // ---- inputs set by the game every frame
   weather: WeatherKind = 'clear';
   cold = false;
+  /** Local ice-cave atmosphere; independent of the surface biome climate. */
+  coldCave = false;
   underwater = false;
   biomeFog: [number, number, number] | null = null;
 
   // ---- outputs
   daylight = 1;
   fogColor = new THREE.Color(0xc0d8ff);
-  skyTint = new THREE.Color(0xc0d8ff);
+  /** Sky-gradient endpoints, shared with the terrain fog shader when Improved Fog is enabled. */
+  skyTopColor = new THREE.Color(0x4874c8);
+  skyTint = new THREE.Color(0x96bee8);
   /** Colour of sunlight reaching sky-lit block faces: white at noon, orange at sunrise/sunset, blue-grey at night. */
   sunTint = new THREE.Color(1, 1, 1);
   private cNoonLight = new THREE.Color(1, 1, 1);
@@ -51,6 +55,8 @@ export class Environment {
   private cRainLight = new THREE.Color(0.8, 0.82, 0.88);
   weatherIntensity = 0;
   private cWaterDeep = new THREE.Color(0x1d4f8a);
+  private cIceFog = new THREE.Color(0x9ccce4);
+  private cSnowFog = new THREE.Color(0xc9dceb);
   /** Video setting: draw rain / snow particles (the sky still darkens during storms). */
   renderPrecipitation = true;
   lightningFlash = 0;
@@ -271,7 +277,9 @@ export class Environment {
     // legible for almost the whole draw distance and only the last few blocks blend out.
     let near = far * 0.84, f = far * 1.0;
     if (this.weatherIntensity > 0) { near *= 1 - this.weatherIntensity * 0.40; f *= 1 - this.weatherIntensity * 0.22; }
+    if (this.cold && this.weatherIntensity > 0) { near *= 1 - this.weatherIntensity * 0.06; f *= 1 - this.weatherIntensity * 0.08; }
     if (this.isVoid) { near = far * 0.55; f = far * 0.94; }
+    if (this.coldCave) { near = Math.min(near, far * 0.34); f = Math.min(f, far * 0.62); }
     if (this.underwater) { near = 3; f = 22 + this.daylight * 10; }
     return [Math.max(2, near), Math.max(6, f)];
   }
@@ -339,6 +347,11 @@ export class Environment {
     this.tmpB.lerp(this.cRainHorizon, rainT * (0.3 + day * 0.6));
     if (this.isVoid) { this.tmpA.copy(this.cVoidSky); this.tmpB.copy(this.cVoidHorizon); day = 0.35; }
     if (this.biomeFog) { this.tmpC.setRGB(this.biomeFog[0], this.biomeFog[1], this.biomeFog[2]); this.tmpB.lerp(this.tmpC, this.isVoid ? 0.6 : 0.5 * day); }
+    if (this.coldCave) {
+      // Ice-cave haze is a subtle cool-blue distance veil, separate from the overworld's surface fog.
+      this.tmpA.lerp(this.cIceFog, 0.08);
+      this.tmpB.lerp(this.cIceFog, 0.38);
+    } else if (this.cold && rainT > 0.05) this.tmpB.lerp(this.cSnowFog, rainT * 0.2);
 
     this.lightningFlash = Math.max(0, this.lightningFlash - dt * 4);
     if (this.lightningFlash > 0) { this.tmpA.lerp(WHITE, this.lightningFlash * 0.7); this.tmpB.lerp(WHITE, this.lightningFlash * 0.6); }
@@ -373,6 +386,7 @@ export class Environment {
     // night floor 0.3: a moonlit surface stays readable (caves still go near-black because their sky light is 0)
     this.daylight = this.isVoid ? 0.35 : Math.max(0.3, day * (1 - rainT * 0.4));
     if (this.lightningFlash > 0) this.daylight = Math.min(1, this.daylight + this.lightningFlash);
+    this.skyTopColor.copy(this.tmpA);
     this.skyTint.copy(this.tmpB);
     // sunlight colour on block faces
     this.sunTint.copy(this.cNightLight).lerp(this.cNoonLight, day);

@@ -98,6 +98,37 @@ console.log('=== footstep cadence follows distance and resets after stopping');
   ok(stoppedSteps === 1, `restarting movement does not inherit a stale step distance, got ${stoppedSteps} steps`);
 }
 
+console.log('=== Freezing and cold exposure');
+{
+  const cold = mk('normal');
+  for (let i = 0; i < 200; i++) cold.tickColdExposure(0.05, 0.75);
+  ok(cold.hasEffect('freezing') && cold.coldExposure >= 4, `sustained cold applies Freezing, exposure=${cold.coldExposure.toFixed(1)}`);
+
+  const sheltered = mk('normal');
+  for (let i = 0; i < 200; i++) sheltered.tickColdExposure(0.05, 1);
+  for (let i = 0; i < 200; i++) sheltered.tickColdExposure(0.05, 0);
+  ok(sheltered.coldExposure === 0, 'warm shelter clears accumulated cold exposure');
+
+  const wearingIce = mk('normal');
+  wearingIce.mode = 'creative';
+  for (let i = 0; i < 400; i++) wearingIce.tickColdExposure(0.05, 1.5);
+  ok(wearingIce.health === 20 && !wearingIce.hasEffect('freezing'), 'creative mode is immune to environmental freezing');
+
+  const freezingDamage = mk('normal');
+  let coldHits = 0;
+  freezingDamage.events.on('hurt', (_amount, source) => { if (source === 'freezing') coldHits++; });
+  for (let i = 0; i < 240; i++) freezingDamage.tickColdExposure(0.05, 1.5);
+  ok(coldHits === 1 && freezingDamage.health === 19, 'severe exposure deals periodic freezing damage rather than per-frame damage');
+
+  const warmMover = mk('normal'), chilledMover = mk('normal');
+  for (const mover of [warmMover, chilledMover]) {
+    mover.setPosition(0, 64, 0); mover.body.onGround = true; mover.input.forward = true;
+  }
+  chilledMover.effects.freezing = 3;
+  warmMover.update(0.05, world, 1); chilledMover.update(0.05, world, 1);
+  ok(Math.abs(chilledMover.body.vz) < Math.abs(warmMover.body.vz) * 0.8, 'Freezing slows player movement');
+}
+
 // ---- getting-started checklist -------------------------------------------------------------
 import { CHECKLIST, evaluateChecklist, checklistProgress } from '../src/game/crafting/Checklist';
 import { ITEMS } from '../src/game/items/Items';

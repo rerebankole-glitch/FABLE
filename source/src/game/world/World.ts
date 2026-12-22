@@ -117,6 +117,13 @@ export class World {
     this.waterMat.uniforms.uReflect.value = reflect;
   }
 
+  /** Keep per-block tone variation subtle on composed vistas without changing gameplay materials. */
+  setBlockToneStrength(value: number): void {
+    const strength = Math.max(0, Math.min(0.2, value));
+    this.opaqueMat.uniforms.uBlockToneStrength.value = strength;
+    this.waterMat.uniforms.uBlockToneStrength.value = strength;
+  }
+
   /** Dynamic lighting: block light on/off in the chunk shader (both materials share the uniform). */
   setDynamicLighting(on: boolean): void {
     this.opaqueMat.uniforms.uDynLight.value = on ? 1 : 0;
@@ -426,10 +433,17 @@ export class World {
     this.waterMat.uniforms.uTime.value = t;
   }
 
-  setLighting(daylight: number, fog: THREE.Color, near: number, far: number, tint: THREE.Color, sunDir?: THREE.Vector3, sunStrength = 1, wind = 0): void {
+  setLighting(
+    daylight: number, fog: THREE.Color, near: number, far: number, tint: THREE.Color,
+    sunDir?: THREE.Vector3, sunStrength = 1, wind = 0,
+    improvedFog = false, skyTop: THREE.Color = fog, skyHorizon: THREE.Color = fog,
+  ): void {
     for (const m of [this.opaqueMat, this.waterMat]) {
       m.uniforms.uDaylight.value = daylight;
       (m.uniforms.uFogColor.value as THREE.Color).copy(fog);
+      (m.uniforms.uFogSkyTop.value as THREE.Color).copy(skyTop);
+      (m.uniforms.uFogSkyHorizon.value as THREE.Color).copy(skyHorizon);
+      m.uniforms.uImprovedFog.value = improvedFog ? 1 : 0;
       m.uniforms.uFogNear.value = near;
       m.uniforms.uFogFar.value = far;
       (m.uniforms.uSkyTint.value as THREE.Color).copy(tint);

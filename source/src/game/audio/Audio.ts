@@ -11,6 +11,8 @@ export const JUKEBOX_PLAYLISTS = [
   { name: 'Full Cycle', tracks: [...JUKEBOX_TRACKS] },
   { name: 'FABLE Themes', tracks: ['FABLE', 'FABLE (1)', 'FABLE (2)'] },
   { name: 'Driftwood', tracks: ['Driftwood Valleys', 'Driftwood Valleys (1)'] },
+  // Cold-biome ambience playlist: curated only from FABLE's shipped original soundtrack.
+  { name: 'Flurry', tracks: ['FABLE (2)', 'Driftwood Valleys', 'Driftwood Valleys (1)'] },
 ] as const;
 
 export function jukeboxAttenuation(distance: number): number {

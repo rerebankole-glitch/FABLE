@@ -63,12 +63,16 @@ precision highp float;
 uniform sampler2D uAtlas;
 uniform float uDaylight;
 uniform vec3 uFogColor;
+uniform vec3 uFogSkyTop;
+uniform vec3 uFogSkyHorizon;
+uniform float uImprovedFog;
 uniform float uFogNear;
 uniform float uFogFar;
 uniform vec3 uSkyTint;
 uniform vec3 uSunDir;
 uniform float uSunStrength;
 uniform float uBrightness; // settings brightness 0..1: lifts the darkest light levels (like a gamma slider)
+uniform float uBlockToneStrength; // restrained per-block tone variation; kept small to avoid visible grid seams
 uniform float uWaterOpacity; // settings water transparency 0..1 (water material only)
 uniform float uReflect;      // settings water-reflection strength 0..1 (water material only)
 uniform float uDynLight;     // settings dynamic lighting 0/1: block-light (torch/lava) contribution
@@ -135,10 +139,12 @@ void main() {
   // Colour pipeline: the atlas is decoded to linear by the GPU and the output is sRGB-encoded below, so the
   // authored pixel-art colours display exactly as painted. Shade / AO / light / biome-tint multipliers were
   // designed as perceptual (display-space) factors, so they are applied with gamma 2.2 to keep that contrast.
-  // +/-5% block-to-block brightness, signed around 1 so the average stays exactly as authored
-  float tone = 1.0 + (blockTone() - 0.5) * 0.10;
+  // A very small deterministic variation avoids a flat, tiled wash without drawing a bright grid at block edges.
+  float tone = 1.0 + (blockTone() - 0.5) * uBlockToneStrength;
   vec3 col = tex.rgb * pow(max(vColor * light * shade * tone, 0.0), vec3(2.2));
-  float alpha = tex.a;
+  // Opaque chunk faces stay fully opaque even when a texture uses alpha as a tint marker. True
+  // cutouts were discarded above; only the dedicated water pass blends.
+  float alpha = 1.0;
   if (uWater == 1) {
     float fres = 0.55 + 0.35 * sin(vWorldPos.x * 0.5 + vWorldPos.z * 0.35 + uTime * 0.7) * 0.2;
     alpha = 0.62 * fres + 0.2;
@@ -161,6 +167,15 @@ void main() {
   }
   float fog = smoothstep(uFogNear, uFogFar, vFogDepth);
   vec3 fogCol = uFogColor;
+  if (uImprovedFog > 0.5) {
+    // Sample the same vertical sky gradient behind this terrain fragment, rather than filling the
+    // whole far plane with one flat horizon colour. That hides the sky/terrain seam on ridgelines.
+    float rayHeight = clamp(normalize(-vViewDir).y, -1.0, 1.0);
+    float skyT = pow(clamp(rayHeight, 0.0, 1.0), 0.55);
+    vec3 skyAtRay = mix(uFogSkyHorizon, uFogSkyTop, skyT);
+    if (rayHeight < 0.0) skyAtRay = mix(uFogSkyHorizon, uFogSkyTop * 0.4, clamp(-rayHeight * 3.0, 0.0, 1.0));
+    fogCol = mix(fogCol, skyAtRay, 0.82);
+  }
 #ifdef GODRAY
   {
     // the fog near the sun picks up the sun colour so distant terrain glows towards it
@@ -290,12 +305,16 @@ export function createChunkMaterial(atlas: THREE.Texture, water: boolean, featur
       uTexelInset: { value: new THREE.Vector2(0.5 / TILE_PX, 0.5 / TILE_PX) },
       uDaylight: { value: 1 },
       uFogColor: { value: new THREE.Color(0xc0d8ff) },
+      uFogSkyTop: { value: new THREE.Color(0x4874c8) },
+      uFogSkyHorizon: { value: new THREE.Color(0x96bee8) },
+      uImprovedFog: { value: 0 },
       uFogNear: { value: 60 },
       uFogFar: { value: 100 },
       uSkyTint: { value: new THREE.Color(0xc0d8ff) },
       uSunDir: { value: new THREE.Vector3(0.4, 1, 0.25) },
       uSunStrength: { value: 1 },
       uBrightness: { value: 0 },
+      uBlockToneStrength: { value: 0.02 },
       uWaterOpacity: { value: 1 },
       uReflect: { value: 1 },
       uDynLight: { value: 1 },

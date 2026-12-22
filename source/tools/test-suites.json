@@ -17,6 +17,7 @@
   "test:blade",
   "test:vehicles",
   "test:dom",
+  "test:menu",
   "test:building",
   "test:heldpose",
   "test:gamma",

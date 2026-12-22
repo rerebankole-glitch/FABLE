@@ -382,24 +382,52 @@ export class Generator {
     vein(B.DIRT, 3, 20, 70, 8, 14);
     vein(B.GRAVEL, 2, 10, 60, 8, 14);
 
-    // Cold caverns grow thin brittle-ice shelves; sulfur chambers pick up warm yellow deposits.
-    // Both are seeded from world coordinates, so chunk order cannot change their layout.
+    // Cold caverns grow proper ice-cave pockets: denser brittle-ice/packed-ice walls and short
+    // stalactite/stalagmite clusters, while the original thin shelves remain in ordinary cold
+    // tunnels. Sulfur chambers keep their warm yellow deposits. Every choice is keyed to world
+    // coordinates, so generation order and chunk borders cannot change the layout.
     for (let lx = 1; lx < S - 1; lx++) for (let lz = 1; lz < S - 1; lz++) {
       const col = colAt(lx, lz);
       const wx = ox + lx, wz = oz + lz;
       for (let y = 8; y < 46; y++) {
-        if (data[blockIndex(lx, y, lz)] !== B.AIR) continue;
+        const center = blockIndex(lx, y, lz);
+        if (data[center] !== B.AIR) continue;
         const cold = col.temp < 0.24;
+        const iceCave = cold && this.chamber.noise3D(wx / 88, y / 30, wz / 88) > 0.22;
         const sulfur = this.cave3.noise3D(wx / 24, y / 16, wz / 24) > 0.48;
         if (!cold && !sulfur) continue;
+        const site = hash2(seed ^ 0x1ce2, wx + y * 37, wz);
+        let attached = false;
         for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
           const tx = lx + dx, ty = y + dy, tz = lz + dz;
           if (ty < 2 || ty >= H - 1) continue;
           const i = blockIndex(tx, ty, tz);
           const wall = data[i];
-          if ((wall !== B.STONE && wall !== B.DEEP_STONE) || hash2(seed ^ (cold ? 0x1ce : 0x5a1f), wx + dx, (y + dy) * 31 + wz + dz) > 0.12) continue;
-          data[i] = cold ? B.BRITTLE_ICE : B.SULFUR_BLOCK;
+          if (wall !== B.STONE && wall !== B.DEEP_STONE) continue;
+          const threshold = iceCave ? 0.3 : 0.12;
+          if (hash2(seed ^ (cold ? 0x1ce : 0x5a1f), wx + dx, (y + dy) * 31 + wz + dz) > threshold) continue;
+          if (cold) {
+            const packed = iceCave && hash2(seed ^ 0x1ce3, wx + dx * 7, (y + dy) * 31 + wz + dz) < 0.28;
+            data[i] = packed ? B.PACKED_ICE : B.BRITTLE_ICE;
+          } else data[i] = B.SULFUR_BLOCK;
+          attached = true;
           break;
+        }
+        if (!iceCave || !attached || site > 0.055) continue;
+        // Form small, tapered crystals where the chamber floor or roof meets open air. These are
+        // solid voxel formations, not decorative overlays, so they collide and can be mined.
+        const below = data[blockIndex(lx, y - 1, lz)];
+        const above = data[blockIndex(lx, y + 1, lz)];
+        const upward = below === B.STONE || below === B.DEEP_STONE || below === B.PACKED_ICE || below === B.BRITTLE_ICE;
+        const downward = above === B.STONE || above === B.DEEP_STONE || above === B.PACKED_ICE || above === B.BRITTLE_ICE;
+        if (!upward && !downward) continue;
+        const length = 2 + Math.floor(hash2(seed ^ 0x1ce4, wx, y * 19 + wz) * 3);
+        for (let n = 0; n < length; n++) {
+          const cy = y + (upward ? n : -n);
+          if (cy < 3 || cy >= H - 2) break;
+          const ci = blockIndex(lx, cy, lz);
+          if (data[ci] !== B.AIR) break;
+          data[ci] = n === 0 && hash2(seed ^ 0x1ce5, wx, cy * 23 + wz) < 0.4 ? B.PACKED_ICE : B.BRITTLE_ICE;
         }
       }
     }

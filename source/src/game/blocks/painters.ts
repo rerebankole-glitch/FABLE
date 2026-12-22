@@ -747,6 +747,8 @@ const RAMPS = {
   snow: buildRamp(base(0xf6fafc), 4, 0.92, 0.03, 2),
   ice: buildRamp(base(0x8fb4e8), 5, LOW, HIGH, 2),
   packedIce: buildRamp(base(0x8ab2e8), 5, LOW, HIGH, 2),
+  blueIce: buildRamp(base(0x4f8fc5), 5, LOW, HIGH, 2),
+  frostedIce: buildRamp(base(0xb7d8e8), 5, 0.42, 0.30, 2),
   terracotta: buildRamp(base(0xb86d4f), 6, LOW, HIGH, 10),
   bedrock: buildRamp(base(0x4c4c4a), 5, 0.72, 0.62, 3),
   sandstone: buildRamp(base(0xd4c894), 5, LOW, HIGH, 6),
@@ -991,6 +993,32 @@ export const PAINTERS: Record<string, Def> = {
     }
   }),
   packed_ice: mk((c) => grained(c, RAMPS.packedIce, { cell: 2, seed: 56, contrast: 0.18 })),
+  blue_ice: mk((c) => {
+    grained(c, RAMPS.blueIce, { cell: 2, seed: 57, contrast: 0.2 });
+    // Long glassy striations give Blue Ice a colder, denser face than ordinary packed ice.
+    for (let i = 0; i < 5; i++) {
+      let x = Math.floor(c.rnd(i, 4, 58) * 16), y = Math.floor(c.rnd(4, i, 59) * 16);
+      const len = 6 + Math.floor(c.rnd(i, i, 60) * 7);
+      for (let n = 0; n < len; n++) {
+        if (x >= 0 && x < 16 && y >= 0 && y < 16) {
+          const current = c.get(x * K, y * K) ?? base(0x4f8fc5);
+          rectZ(c, x, y, x, y, shade(current, n % 3 === 0 ? 1.16 : 0.93));
+        }
+        x = (x + 1) % 16; y = (y + (i % 2 ? -1 : 1) + 16) % 16;
+      }
+    }
+  }),
+  frosted_ice: mk((c) => {
+    mottle(c, RAMPS.frostedIce, { seed: 58, scale: 4.2, lumps: 4, grain: 0.08 });
+    for (let i = 0; i < 7; i++) {
+      let x = Math.floor(c.rnd(i, 6, 59) * 16), y = Math.floor(c.rnd(6, i, 60) * 16);
+      const len = 2 + Math.floor(c.rnd(i, i, 61) * 5);
+      for (let n = 0; n < len; n++) {
+        rectZ(c, x, y, x, y, shade(c.get(x * K, y * K) ?? base(0xb7d8e8), n % 2 ? 0.82 : 1.14));
+        x = Math.min(15, x + 1); y = Math.min(15, y + (n % 2 ? 0 : 1));
+      }
+    }
+  }),
 
   // ---------------------------------------------------------------- wood
   oak_planks: mk((c) => planky(c, RAMPS.oak)),

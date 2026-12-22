@@ -83,6 +83,8 @@ CARPET_WHITE: 171, CARPET_ORANGE: 172, CARPET_MAGENTA: 173, CARPET_LIGHT_BLUE: 1
   STRAW_BED: 198, CUSHION: 199, BRITTLE_ICE: 200, JUKEBOX: 201,
   // Emberdeep expansion. Existing ids are stable for saved worlds.
   BASALT: 202,
+  // Deep Freeze ice states. IDs are appended so existing worlds keep their block mapping.
+  BLUE_ICE: 203, FROSTED_ICE: 204,
 } as const;
 
 export const BLOCKS: BlockDef[] = [];
@@ -272,6 +274,9 @@ def(B.BED, 'bed', 'Bed', { tiles: tbs(T.bed_top, T.oak_planks, T.bed_side), shap
 def(B.STRAW_BED, 'straw_bed', 'Straw Bed', { tiles: tbs(T.wheat_3, T.oak_planks, T.wheat_3), shape: 'box', box: [0, 0, 0, 1, 0.5625, 1], opaque: false, hardness: 0.3, sound: 'cloth', flammable: true });
 def(B.CUSHION, 'cushion', 'Cushion', { tiles: all(T.wool), shape: 'box', box: [0.0625, 0, 0.0625, 0.9375, 0.25, 0.9375], opaque: false, hardness: 0.2, sound: 'cloth', flammable: true });
 def(B.BRITTLE_ICE, 'brittle_ice', 'Brittle Ice', { tiles: all(T.ice), hardness: 0.15, tool: 'pickaxe', sound: 'glass', opaque: false, attenuate: 1, cullSame: true, drops: [drop('ice')] });
+def(B.BLUE_ICE, 'blue_ice', 'Blue Ice', { tiles: all(T.blue_ice), hardness: 2.8, tool: 'pickaxe', tier: 1, sound: 'glass' });
+// Temporary surface left by a Cold Sulfur Cube; it is non-inventory and melts back into water.
+def(B.FROSTED_ICE, 'frosted_ice', 'Frosted Ice', { tiles: all(T.frosted_ice), hardness: 0.5, tool: 'pickaxe', sound: 'glass', opaque: false, attenuate: 1, cullSame: true, hasItem: false, drops: [] });
 def(B.JUKEBOX, 'jukebox', 'Jukebox', { tiles: tbs(T.barrel_top, T.oak_planks, T.barrel_side), hardness: 2, tool: 'axe', sound: 'wood', flammable: true });
 def(B.RUNE_ALTAR, 'rune_altar', 'Rune Altar', { tiles: tbs(T.altar_top, T.voidstone, T.altar_side), shape: 'box', box: [0, 0, 0, 1, 0.75, 1], opaque: false, hardness: 5, tool: 'pickaxe', tier: 1, light: 7 });
 

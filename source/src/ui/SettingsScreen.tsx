@@ -17,14 +17,14 @@ import type { Difficulty } from '../game/core/types';
 
 const pct = (v: number) => Math.round(v * 100) + '%';
 const wholePct = (v: number) => Math.round(v) + '%';
-type Page = 'main' | 'video' | 'shaders' | 'audio' | 'controls' | 'mouse' | 'language' | 'chat' | 'multiplayer' | 'gameplay' | 'storage' | 'credits' | 'accessibility' | 'interface' | 'character' | 'packs' | 'touch' | 'advanced';
+type Page = 'main' | 'more' | 'video' | 'shaders' | 'audio' | 'controls' | 'mouse' | 'language' | 'chat' | 'multiplayer' | 'gameplay' | 'storage' | 'credits' | 'accessibility' | 'interface' | 'character' | 'packs' | 'touch' | 'advanced';
 const DIFFS: Difficulty[] = ['peaceful', 'easy', 'normal', 'hard'];
 
 /**
- * Options screen laid out like the classic one: a hub page with FOV / Difficulty on top and a
- * two-column grid of 15 category buttons. Mouse settings have their own page; keyboard bindings
- * and touch controls share Controls. Every control writes a real setting that Game.ts applies live —
- * there are no decorative buttons.
+ * Options screen follows the compact classic hub: FOV / Online at the top, eight common settings
+ * categories in the two-column grid, and a More Options page for the rest. In-game, Online is
+ * replaced by the world Difficulty control. Every category opens a real settings page; there are
+ * no decorative buttons.
  */
 export function SettingsScreen({ initialPage = 'main' }: { initialPage?: SettingsEntryPage }) {
   const [, force] = useState(0);
@@ -135,11 +135,11 @@ export function SettingsScreen({ initialPage = 'main' }: { initialPage?: Setting
   const canChangeDifficulty = !!game && !game.transport.connected && game.options.mode !== 'hardcore';
   const cycleDifficulty = () => { if (!game || !canChangeDifficulty) return; const next = DIFFS[(DIFFS.indexOf(difficulty) + 1) % DIFFS.length]; game.setDifficulty(next); force((n) => n + 1); };
   const TITLES: Record<Page, string> = {
-    main: t('options').replace('...', ''), video: 'Video Settings', audio: t('music_sounds').replace('...', ''),
+    main: t('options').replace('...', ''), more: 'More Options', video: 'Video Settings', audio: t('music_sounds').replace('...', ''),
     controls: 'Controls', mouse: 'Mouse',
-    language: t('language'), chat: 'Chat', multiplayer: 'Multiplayer', gameplay: 'Gameplay',
+    language: t('language'), chat: 'Chat Settings', multiplayer: 'Online / Multiplayer', gameplay: 'Gameplay',
     storage: 'Storage', credits: t('credits'), shaders: 'Shader Pack', interface: 'Interface & Hand',
-    character: 'Character', packs: 'Resource Packs', accessibility: t('accessibility_btn').replace('...', ''),
+    character: 'Skin Customization', packs: 'Resource Packs', accessibility: t('accessibility_btn').replace('...', ''),
     touch: 'Touch Controls', advanced: 'Advanced Settings',
   };
   const title = TITLES[page];
@@ -157,29 +157,36 @@ export function SettingsScreen({ initialPage = 'main' }: { initialPage?: Setting
           <>
             <div className="settings-top">
               <Slider label={t('fov')} value={s.fov} min={30} max={110} onChange={(v) => set('fov', v)} format={(v) => v === 70 ? 'Normal' : v === 110 ? 'Quake Pro' : String(v)} />
-              <Btn disabled={!canChangeDifficulty} onClick={cycleDifficulty}>
-                {t('difficulty_label')}: {t(difficulty)}
-              </Btn>
+              {inGame && game
+                ? <Btn disabled={!canChangeDifficulty} onClick={cycleDifficulty}>{t('difficulty_label')}: {t(difficulty)}</Btn>
+                : <Btn onClick={() => setPage('multiplayer')}>Online...</Btn>}
             </div>
-            <div className="settings-divider" />
+            <div className="settings-divider settings-main-divider" />
             <div className="settings-grid settings-category-grid">
-              <Btn onClick={() => setPage('video')}>Video Settings</Btn>
-              <Btn onClick={() => setPage('audio')}>Audio</Btn>
-              <Btn onClick={() => setPage('controls')}>Controls</Btn>
-              <Btn onClick={() => setPage('mouse')}>Mouse</Btn>
-              <Btn onClick={() => setPage('accessibility')}>Accessibility</Btn>
-              <Btn onClick={() => setPage('touch')}>Touch Controls</Btn>
-              <Btn onClick={() => setPage('language')}>Language</Btn>
-              <Btn onClick={() => setPage('chat')}>Chat</Btn>
-              <Btn onClick={() => setPage('character')}>Character{s.skinUrl ? ' · Custom skin' : ''}</Btn>
-              <Btn onClick={() => setPage('packs')}>Resource Packs{s.resourcePack ? ' · Loaded' : ''}</Btn>
-              <Btn onClick={() => setPage('gameplay')}>Gameplay</Btn>
-              <Btn onClick={() => setPage('multiplayer')}>Multiplayer</Btn>
-              <Btn onClick={() => setPage('interface')}>Interface &amp; HUD</Btn>
-              <Btn onClick={() => setPage('storage')}>Storage</Btn>
-              <Btn onClick={() => setPage('advanced')}>Advanced</Btn>
-              <Btn onClick={() => setPage('credits')}>{t('credits')}</Btn>
+              <Btn onClick={() => setPage('character')}>Skin Customization...{s.skinUrl ? ' · Custom' : ''}</Btn>
+              <Btn onClick={() => setPage('audio')}>{t('music_sounds')}</Btn>
+              <Btn onClick={() => setPage('video')}>{t('video')}</Btn>
+              <Btn onClick={() => setPage('controls')}>{t('controls_btn')}</Btn>
+              <Btn onClick={() => setPage('language')}>{t('language')}...</Btn>
+              <Btn onClick={() => setPage('chat')}>Chat Settings...</Btn>
+              <Btn onClick={() => setPage('packs')}>Resource Packs...{s.resourcePack ? ' · Loaded' : ''}</Btn>
+              <Btn onClick={() => setPage('accessibility')}>{t('accessibility_btn')}</Btn>
             </div>
+            <Btn className="settings-more-button" onClick={() => setPage('more')}>More Options...</Btn>
+          </>
+        )}
+        {page === 'more' && (
+          <>
+            <div className="settings-grid settings-category-grid settings-secondary-grid">
+              <Btn onClick={() => setPage('gameplay')}>Gameplay...</Btn>
+              <Btn onClick={() => setPage('mouse')}>Mouse...</Btn>
+              <Btn onClick={() => setPage('touch')}>Touch Controls...</Btn>
+              <Btn onClick={() => setPage('interface')}>Interface &amp; HUD...</Btn>
+              <Btn onClick={() => setPage('storage')}>Storage...</Btn>
+              <Btn onClick={() => setPage('advanced')}>Advanced...</Btn>
+              <Btn onClick={() => setPage('credits')}>{t('credits')}...</Btn>
+            </div>
+            <div className="menu-text small settings-note">The classic options are above. Additional FABLE settings remain available here.</div>
           </>
         )}
         {page === 'video' && (
@@ -217,6 +224,7 @@ export function SettingsScreen({ initialPage = 'main' }: { initialPage?: Setting
             <Toggle label="Weather" value={s.weather} onChange={(v) => set('weather', v)} on={t('on')} off={t('off')} />
             <Cycle label="Leaves" value={s.leavesMode} options={['fast', 'fancy'] as const} labels={{ fast: 'Fast', fancy: 'Fancy' }} onChange={(v) => set('leavesMode', v)} />
             <Toggle label="Fog" value={s.fog} onChange={(v) => set('fog', v)} on={t('on')} off={t('off')} />
+            <Toggle label="Improved Fog" value={s.improvedFog} onChange={(v) => set('improvedFog', v)} on={t('on')} off={t('off')} />
             <Slider label="Distortion Effects" value={s.distortionEffects} min={0} max={100} step={5} onChange={(v) => set('distortionEffects', v)} format={wholePct} />
             <Slider label="FOV Effects" value={s.fovEffects} min={0} max={100} step={5} onChange={(v) => set('fovEffects', v)} format={wholePct} />
             <Toggle label="Vignette" value={s.vignette} onChange={(v) => set('vignette', v)} on={t('on')} off={t('off')} />

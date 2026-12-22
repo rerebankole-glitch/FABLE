@@ -15,6 +15,9 @@ const ok = (n: string, c: boolean, x = '') => { console.log((c ? 'PASS ' : 'FAIL
 ok('chunk shader guards its sRGB encode with LINEAR_OUT', /#ifndef\s+LINEAR_OUT[\s\S]*?1\.0 \/ 2\.2[\s\S]*?#endif/.test(CHUNK_FRAG));
 ok('sky shader guards its sRGB encode with LINEAR_OUT', /#ifdef\s+LINEAR_OUT/.test(SKY_FRAG) && /1\.0 \/ 2\.2/.test(SKY_FRAG));
 ok('chunk shader encodes exactly once in its source', (CHUNK_FRAG.match(/1\.0 \/ 2\.2/g) ?? []).length === 1);
+ok('chunk shader clamps repeated UVs to the selected atlas tile',
+  /clamp\(fract\(vUv\),\s*uTexelInset,\s*1\.0\s*-\s*uTexelInset\)/.test(CHUNK_FRAG) &&
+  /texture2D\(uAtlas,\s*vTile\.xy\s*\+\s*cell\s*\*\s*vTile\.zw\)/.test(CHUNK_FRAG));
 
 // ---- the flag must track the PostFX predicate exactly, across the whole settings space
 const mk = (o: Partial<Settings>): Settings => ({ ...DEFAULT_SETTINGS, ...o } as Settings);

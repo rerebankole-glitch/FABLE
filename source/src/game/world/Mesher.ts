@@ -71,10 +71,11 @@ class Builder {
   index: number[] = [];
   vcount = 0;
 
-  quad(px: number[], uvs: number[], lights: number[][], col: number[], flip: boolean, flag = 0, cell?: number[]): void {
-    // A non-greedy quad's uv already points at the atlas cell, so its tile rect is the whole atlas
-    // (0,0,1,1) and the shader's wrap becomes a no-op.
-    const t0 = cell ? cell[0] : 0, t1 = cell ? cell[1] : 0, t2 = cell ? cell[2] : 1, t3 = cell ? cell[3] : 1;
+  quad(px: number[], uvs: number[], lights: number[][], col: number[], flip: boolean, flag: number, cell: number[]): void {
+    // Every quad carries its own atlas cell and stores UVs in that cell's local 0..N space.
+    // Without this, non-greedy faces sampled absolute atlas UVs and could hit the neighbouring tile
+    // at a face edge (especially when magnified or viewed with mipmaps enabled).
+    const [t0, t1, t2, t3] = cell;
     for (let i = 0; i < 4; i++) {
       this.pos.push(px[i * 3], px[i * 3 + 1], px[i * 3 + 2]);
       this.uv.push(uvs[i * 2], uvs[i * 2 + 1]);
@@ -299,15 +300,15 @@ export function meshChunk(region: Region, cx: number, cz: number, smooth: boolea
 
         if (def.shape === 'cross') {
           const l = [SKY_CURVE[sky[ri]], BLK_CURVE[blk[ri]], 1];
-          const [u0, v0, uw, vh] = tileUV(def.tiles[0]);
-          const uvs = [u0, v0, u0 + uw, v0, u0 + uw, v0 + vh, u0, v0 + vh];
+          const cell = tileUV(def.tiles[0]);
+          const uvs = [0, 0, 1, 0, 1, 1, 0, 1];
           const L = [l, l, l, l];
           const a = 0.15, b2 = 0.85;
           const wave = def.needsSupport ? 2 : 0; // plants sway from their base; static crosses (ladders etc.) do not
-          opaque.quad([wx + a, wy, wz + a, wx + b2, wy, wz + b2, wx + b2, wy + 1, wz + b2, wx + a, wy + 1, wz + a], uvs, L, tint, false, wave);
-          opaque.quad([wx + b2, wy, wz + b2, wx + a, wy, wz + a, wx + a, wy + 1, wz + a, wx + b2, wy + 1, wz + b2], uvs, L, tint, false, wave);
-          opaque.quad([wx + a, wy, wz + b2, wx + b2, wy, wz + a, wx + b2, wy + 1, wz + a, wx + a, wy + 1, wz + b2], uvs, L, tint, false, wave);
-          opaque.quad([wx + b2, wy, wz + a, wx + a, wy, wz + b2, wx + a, wy + 1, wz + b2, wx + b2, wy + 1, wz + a], uvs, L, tint, false, wave);
+          opaque.quad([wx + a, wy, wz + a, wx + b2, wy, wz + b2, wx + b2, wy + 1, wz + b2, wx + a, wy + 1, wz + a], uvs, L, tint, false, wave, cell);
+          opaque.quad([wx + b2, wy, wz + b2, wx + a, wy, wz + a, wx + a, wy + 1, wz + a, wx + b2, wy + 1, wz + b2], uvs, L, tint, false, wave, cell);
+          opaque.quad([wx + a, wy, wz + b2, wx + b2, wy, wz + a, wx + b2, wy + 1, wz + a, wx + a, wy + 1, wz + b2], uvs, L, tint, false, wave, cell);
+          opaque.quad([wx + b2, wy, wz + a, wx + a, wy, wz + b2, wx + a, wy + 1, wz + b2, wx + b2, wy + 1, wz + a], uvs, L, tint, false, wave, cell);
           continue;
         }
 
@@ -340,7 +341,7 @@ export function meshChunk(region: Region, cx: number, cz: number, smooth: boolea
             if (isLiquid && nid === id) continue;
           }
           const tile = def.tiles[f];
-          const [u0, v0, uw, vh] = tileUV(tile);
+          const cell = tileUV(tile);
           // One test per face, not per vertex: all four corners share a normal and a block, so the
           // shadow either covers the face or it does not. The normal is passed so the sample starts
           // in the empty cell beside the block rather than inside it.
@@ -359,8 +360,10 @@ export function meshChunk(region: Region, cx: number, cz: number, smooth: boolea
             let uu = local[face.ta], vv = local[face.tb];
             if (f === 3 || f === 5) uu = 1 - uu; // keep textures un-mirrored on back faces
             if (f === 1) vv = 1 - vv;
-            uvTmp[k * 2] = u0 + uu * uw;
-            uvTmp[k * 2 + 1] = v0 + vv * vh;
+            // Keep the UV local to this block texture. The cell rect travels separately in aTile,
+            // letting the fragment shader clamp every face edge to the chosen tile's own texels.
+            uvTmp[k * 2] = uu;
+            uvTmp[k * 2 + 1] = vv;
             // lighting
             const sampleIdx = (flush && nri >= 0) ? nri : ri;
             let skyV = sky[sampleIdx], blkV = blk[sampleIdx], ao = 3;
@@ -417,7 +420,7 @@ export function meshChunk(region: Region, cx: number, cz: number, smooth: boolea
             greedyMask[f].push(lx, y, lz, tile, lightsTmp[0][0], lightsTmp[0][1], lightsTmp[0][2], leafy);
             continue;
           }
-          target.quad(pxTmp, uvTmp, lightsTmp, useTint, flip, leafy);
+          target.quad(pxTmp, uvTmp, lightsTmp, useTint, flip, leafy, cell);
         }
       }
     }
