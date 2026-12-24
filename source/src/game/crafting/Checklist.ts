@@ -55,3 +55,8 @@ export function evaluateChecklist(have: ReadonlyMap<string, number>, seen: Reado
 export function checklistProgress(states: ChecklistState[]): number {
   return states.filter((s) => s.done).length;
 }
+
+/** Steps that changed from incomplete to complete since the previous journal snapshot. */
+export function newlyCompletedChecklist(previous: ReadonlySet<string>, current: readonly ChecklistState[]): ChecklistStep[] {
+  return current.filter((state) => state.done && !previous.has(state.step.id)).map((state) => state.step);
+}

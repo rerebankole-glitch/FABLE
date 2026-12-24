@@ -269,12 +269,11 @@ function mkGame(): FakeGame & Game {
   // per-preset signature features (hair, headwear, outfit) are actually present
   const steve = sheets.get('steve')!, digger = sheets.get('digger')!, knight = sheets.get('knight')!;
   const rose = sheets.get('rose')!, frost = sheets.get('frost')!;
-  // The finished sheet adds deterministic per-pixel texture variation, so adjacent hair pixels
-  // should not be required to match byte-for-byte. Check both pixels against the hair palette
-  // instead; this still catches a skin-coloured brow while allowing the intended texture grain.
+  // The base hair cap stays true to the selected palette while highlights elsewhere add depth.
+  const steveHair = presetById('steve').hair.slice(1).match(/[0-9a-f]{2}/gi)!.map((channel) => parseInt(channel, 16));
   const nearSteveHair = (x: number, y: number): boolean => {
     const [r, g, b] = rgb(steve, x, y).split(',').map(Number);
-    return Math.abs(r - 0x5a) + Math.abs(g - 0x3a) + Math.abs(b - 0x22) <= 18;
+    return Math.abs(r - steveHair[0]) + Math.abs(g - steveHair[1]) + Math.abs(b - steveHair[2]) <= 18;
   };
   ok('builtin skins: steve has hair above the brow', alpha(steve, 12, 8) === 255 && nearSteveHair(12, 8) && nearSteveHair(12, 9));
   ok('builtin skins: digger wears a cap overlay above the head', alpha(digger, 44, 9) === 255 || alpha(digger, 44, 10) === 255);

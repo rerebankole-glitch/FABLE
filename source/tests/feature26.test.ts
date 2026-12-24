@@ -5,7 +5,7 @@ import { BIOME, BIOMES } from '../src/game/world/Biomes';
 import { Generator, placeTree } from '../src/game/world/Generator';
 import { MOBS, coldCubeWaterTrail, findBlueIceForSulfurCube, isColdCubeSlidingSurface, selectCaveHostile, sulfurCubeArchetypeForAbsorption } from '../src/game/entities/Entities';
 import { JUKEBOX_PLAYLISTS, JUKEBOX_TRACKS, jukeboxAttenuation } from '../src/game/audio/Audio';
-import { Environment } from '../src/game/renderer/Environment';
+import { Environment, buildVoxelCloudTile } from '../src/game/renderer/Environment';
 import { CHUNK_FRAG } from '../src/game/renderer/Shaders';
 import { DEFAULT_SETTINGS } from '../src/game/core/Settings';
 
@@ -36,6 +36,15 @@ ok(BIOMES[BIOME.DAPPLED_FOREST].trees.includes('poplar'), 'dappled forest grows 
 const tree = new Map<string, number>();
 placeTree('poplar', 0, 64, 0, () => 0.2, (x, y, z, id) => tree.set(`${x},${y},${z}`, id));
 ok([...tree.values()].includes(B.POPLAR_LOG) && [...tree.values()].includes(B.POPLAR_LEAVES), 'poplar tree places its own trunk and canopy');
+
+console.log('=== superflat generation');
+const flatChunk = new Generator({ seed: 781, structures: false, worldType: 'flat', dimension: 'overworld' }).generateChunk(0, 0);
+let flatGaps = 0;
+for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) {
+  const base = (x * 16 + z) * 128;
+  for (let y = 1; y <= 64; y++) if (flatChunk.data[base + y] === B.AIR) { flatGaps++; break; }
+}
+ok(flatGaps === 0, 'Superflat keeps continuous build layers instead of noise-carved caves and ravines');
 
 console.log('=== underground update features');
 const generated = new Generator({ seed: 264, structures: false, worldType: 'default', dimension: 'overworld' }).generateChunk(0, 0);
@@ -88,5 +97,18 @@ ok(underwaterRange[1] < iceCaveRange[1], 'underwater fog retains priority over t
 console.log('=== Improved Fog video setting');
 ok(DEFAULT_SETTINGS.improvedFog, 'Improved Fog defaults on for new settings profiles');
 ok(CHUNK_FRAG.includes('if (uImprovedFog > 0.5)') && CHUNK_FRAG.includes('mix(uFogSkyHorizon, uFogSkyTop, skyT)'), 'terrain fog can blend toward the vertical sky gradient');
+
+console.log('=== shader-reference clouds');
+const cloudTileA = buildVoxelCloudTile(731, 0.54);
+const cloudTileB = buildVoxelCloudTile(731, 0.54);
+const cloudPositionsA = cloudTileA.getAttribute('position').array;
+const cloudPositionsB = cloudTileB.getAttribute('position').array;
+ok(cloudTileA.getAttribute('position').count > 0, 'fancy clouds create an extruded cloud surface');
+ok(cloudTileA.getAttribute('color').count === cloudTileA.getAttribute('position').count, 'voxel cloud faces carry per-face sky shading');
+ok(cloudPositionsA.length === cloudPositionsB.length && cloudPositionsA.every((v, i) => v === cloudPositionsB[i]), 'voxel cloud tiles are deterministic for the same seed');
+const cloudTileOther = buildVoxelCloudTile(732, 0.54);
+ok(cloudTileOther.getAttribute('position').array.some((v, i) => v !== cloudPositionsA[i]), 'different cloud seeds produce distinct silhouettes');
+ok(!!cloudTileA.boundingSphere && Number.isFinite(cloudTileA.boundingSphere.radius), 'voxel cloud tile has a finite bound for rendering');
+cloudTileA.dispose(); cloudTileB.dispose(); cloudTileOther.dispose();
 
 console.log(`\n${passed} passed, 0 failed`);

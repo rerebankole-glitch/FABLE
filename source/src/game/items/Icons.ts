@@ -12,7 +12,7 @@ import { BIOMES, leafTint } from '../world/Biomes';
  * Sprites that include 'o' are painted exactly as authored (a 1px dark rim, Minecraft-style).
  * Sprites without an authored rim get one added so they still read at inventory size.
  */
-const ART: Record<string, string[]> = {
+export const ART: Record<string, string[]> = {
   // ---- tools: head at the top right, handle running to the bottom left
   // 1px authored rims. Handle sits bottom-left so the fist closes on it; head points up-right.
   axe_copper: [
@@ -2543,7 +2543,7 @@ function tone(hexCol: string, f: number): string {
  * Bitmap sprite renderer. Palette letters map to colours; 'o' resolves to the outline colour which
  * defaults to a strongly darkened main colour so it never looks like a flat black stroke.
  */
-function drawArt(ctx: CanvasRenderingContext2D, art: string[], colors: Record<string, string>): void {
+export function drawArt(ctx: CanvasRenderingContext2D, art: string[], colors: Record<string, string>): void {
   const main = colors.A || colors.M || '#c0c0c0';
   const pal: Record<string, string> = {
     A: colors.A || '#c0c0c0', B: colors.B || tone(main, 0.7), C: colors.C || tone(main, 1.3), D: colors.D || colors.C || tone(main, 1.3), E: colors.E || tone(main, 0.85),
@@ -2720,15 +2720,24 @@ function drawProcedural(ctx: CanvasRenderingContext2D, art: string, colors: Reco
 }
 
 const cache = new Map<string, string>();
+/** The palette each hand-drawn art was last painted with (its 'A', 'H' ... colours), for paintArtPixels. */
+const artColors = new Map<string, Record<string, string>>();
 const pixelCache = new Map<string, ImageData>();
 const glintCache = new Map<string, string>();
 export const ICON_PX = 64;
 
 // Resource-pack hook: when a pack supplies an item texture it replaces the generated icon.
 let packIconLookup: ((id: string) => HTMLCanvasElement | undefined) | null = null;
+/**
+ * Extra art lookup for block-shaped items. Their icons are painted from a block tile rather than
+ * from ART, so `ART[art]` alone cannot tell a real art name from a procedural shape (nugget, gem,
+ * ...) -- the held viewmodel asks here before building a sprite for one of them.
+ */
+let iconArtLookup: ((art: string) => boolean) | null = null;
+export function setIconArtLookup(fn: ((art: string) => boolean) | null): void { iconArtLookup = fn; }
 export function setPackIconLookup(fn: (id: string) => HTMLCanvasElement | undefined): void { packIconLookup = fn; }
 /** Drop every cached icon (call after loading/clearing a resource pack). */
-export function invalidateIcons(): void { cache.clear(); pixelCache.clear(); glintCache.clear(); }
+export function invalidateIcons(): void { cache.clear(); pixelCache.clear(); glintCache.clear(); artColors.clear(); }
 
 /** Vanilla's enchantment glint: diagonal violet bands swept across the sprite, clipped to its
  * own pixels (source-atop) so the sheen never draws on the slot background behind it. */
@@ -2762,11 +2771,12 @@ function renderIcon(id: string, artKey?: string): HTMLCanvasElement {
   } else if ('block' in def.icon) {
     drawBlockIcon(ctx, def.icon.block, ICON_PX);
   } else {
-    const art = ART[artKey ?? def.icon.art];
+    const artName = ART[artKey ?? def.icon.art] ? (artKey ?? def.icon.art) : iconArtLookup?.(def.icon.art) ? def.icon.art : '';
+    const art = artName ? ART[artName] : undefined;
     const colors = def.icon.colors || {};
     ctx.save();
     ctx.scale(ICON_PX / 16, ICON_PX / 16);
-    if (art) drawArt(ctx, art, colors);
+    if (art) { artColors.set(artName, colors); drawArt(ctx, art, colors); }
     else drawProcedural(ctx, def.icon.art, colors);
     ctx.restore();
   }
@@ -2796,6 +2806,25 @@ export function itemIconGlint(id: string): string {
   const url = canvas.toDataURL();
   glintCache.set(id, url);
   return url;
+}
+
+/**
+ * Raw RGBA pixels of a hand-drawn sprite by its art name alone (null when there is no such art), at
+ * ICON_PX square. The first-person viewmodel reads where a tool's handle is from these (see
+ * FirstPerson's gripLineFor) without knowing which item wears the art.
+ */
+export function paintArtPixels(art: string): ImageData | null {
+  const rows = ART[art];
+  if (!rows) return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = ICON_PX; canvas.height = ICON_PX;
+  const ctx = canvas.getContext('2d')!;
+  ctx.imageSmoothingEnabled = false;
+  ctx.save();
+  ctx.scale(ICON_PX / 16, ICON_PX / 16);
+  drawArt(ctx, rows, artColors.get(art) ?? {});
+  ctx.restore();
+  return ctx.getImageData(0, 0, ICON_PX, ICON_PX);
 }
 
 /** Raw 32x32 RGBA pixels of the icon (cached) — used to extrude the held item in first person. */

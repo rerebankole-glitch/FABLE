@@ -14,6 +14,70 @@ const pinToFarPlane = (shader: { vertexShader: string }) => {
   shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>\n\tgl_Position.z = gl_Position.w * 0.99998;');
 };
 
+const CLOUD_CELLS = 32;
+const CLOUD_CELL_SIZE = 24;
+const CLOUD_TILE_SIZE = CLOUD_CELLS * CLOUD_CELL_SIZE;
+
+/** Build a deterministic, tileable extruded cloud deck for the Fancy preset. */
+export function buildVoxelCloudTile(seed = 731, coverageThreshold = 0.55): THREE.BufferGeometry {
+  const field = (period: number, salt: number): Float32Array => {
+    const random = mulberry32(seed + salt);
+    const values = new Float32Array(period * period);
+    for (let i = 0; i < values.length; i++) values[i] = random();
+    return values;
+  };
+  const broad = field(5, 11), middle = field(11, 29), detail = field(23, 47);
+  const sample = (values: Float32Array, period: number, x: number, z: number): number => {
+    const fx = (x / CLOUD_CELLS) * period, fz = (z / CLOUD_CELLS) * period;
+    const x0 = Math.floor(fx), z0 = Math.floor(fz), tx = fx - x0, tz = fz - z0;
+    const at = (ix: number, iz: number) => values[((iz % period + period) % period) * period + ((ix % period + period) % period)];
+    const smooth = (v: number) => v * v * (3 - 2 * v);
+    const sx = smooth(tx), sz = smooth(tz);
+    const a = at(x0, z0) + (at(x0 + 1, z0) - at(x0, z0)) * sx;
+    const b = at(x0, z0 + 1) + (at(x0 + 1, z0 + 1) - at(x0, z0 + 1)) * sx;
+    return a + (b - a) * sz;
+  };
+  const heights = new Uint8Array(CLOUD_CELLS * CLOUD_CELLS);
+  const heightAt = (x: number, z: number): number => heights[((z % CLOUD_CELLS + CLOUD_CELLS) % CLOUD_CELLS) * CLOUD_CELLS + ((x % CLOUD_CELLS + CLOUD_CELLS) % CLOUD_CELLS)];
+  for (let z = 0; z < CLOUD_CELLS; z++) for (let x = 0; x < CLOUD_CELLS; x++) {
+    const coverage = sample(broad, 5, x, z) * 0.55 + sample(middle, 11, x, z) * 0.30 + sample(detail, 23, x, z) * 0.15;
+    if (coverage >= coverageThreshold) heights[z * CLOUD_CELLS + x] = 3 + Math.floor(sample(detail, 23, x, z) * 3);
+  }
+
+  const positions: number[] = [], colors: number[] = [], indices: number[] = [];
+  const quad = (v: number[][], shade: [number, number, number]): void => {
+    const start = positions.length / 3;
+    for (const p of v) { positions.push(p[0], p[1], p[2]); colors.push(...shade); }
+    indices.push(start, start + 1, start + 2, start, start + 2, start + 3);
+  };
+  const size = CLOUD_CELL_SIZE;
+  const topShade: [number, number, number] = [1, 1, 1];
+  const bottomShade: [number, number, number] = [0.58, 0.66, 0.82];
+  const sideXShade: [number, number, number] = [0.78, 0.84, 0.94];
+  const sideZShade: [number, number, number] = [0.84, 0.89, 0.98];
+  for (let z = 0; z < CLOUD_CELLS; z++) for (let x = 0; x < CLOUD_CELLS; x++) {
+    const h = heightAt(x, z);
+    if (!h) continue;
+    const x0 = x * size, x1 = x0 + size, z0 = z * size, z1 = z0 + size;
+    const y0 = 0, y1 = h;
+    quad([[x0,y1,z0],[x1,y1,z0],[x1,y1,z1],[x0,y1,z1]], topShade);
+    quad([[x0,y0,z1],[x1,y0,z1],[x1,y0,z0],[x0,y0,z0]], bottomShade);
+    const west = heightAt(x - 1, z), east = heightAt(x + 1, z);
+    const north = heightAt(x, z - 1), south = heightAt(x, z + 1);
+    if (h > west) quad([[x0,west,z0],[x0,y1,z0],[x0,y1,z1],[x0,west,z1]], sideXShade);
+    if (h > east) quad([[x1,east,z1],[x1,y1,z1],[x1,y1,z0],[x1,east,z0]], sideXShade);
+    if (h > north) quad([[x1,north,z0],[x1,y1,z0],[x0,y1,z0],[x0,north,z0]], sideZShade);
+    if (h > south) quad([[x0,south,z1],[x0,y1,z1],[x1,y1,z1],[x1,south,z1]], sideZShade);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
 /**
  * Sky dome, sun / moon / stars, clouds, precipitation and fog colour.
  * All objects live in `group`; the game adds it to the scene once.
@@ -43,10 +107,10 @@ export class Environment {
 
   // ---- outputs
   daylight = 1;
-  fogColor = new THREE.Color(0xc0d8ff);
+  fogColor = new THREE.Color(0xc9d9ee);
   /** Sky-gradient endpoints, shared with the terrain fog shader when Improved Fog is enabled. */
-  skyTopColor = new THREE.Color(0x4874c8);
-  skyTint = new THREE.Color(0x96bee8);
+  skyTopColor = new THREE.Color(0x7195ce);
+  skyTint = new THREE.Color(0xc9d9ee);
   /** Colour of sunlight reaching sky-lit block faces: white at noon, orange at sunrise/sunset, blue-grey at night. */
   sunTint = new THREE.Color(1, 1, 1);
   private cNoonLight = new THREE.Color(1, 1, 1);
@@ -73,11 +137,14 @@ export class Environment {
   setLinearOut(v: boolean): void { this.linearOut = v; }
   /** cloud layer height in blocks (settings) */
   cloudHeight = 150;
-  /** clouds mode (settings): fancy = blocky cells + a second offset layer; fast = one smooth layer */
+  /** clouds mode: fast uses a soft procedural deck, fancy uses two shallow 3D cloud layers. */
   cloudMode: 'off' | 'fast' | 'fancy' = 'fancy';
   private cloudsFancy: THREE.Mesh | null = null;
+  private cloudsVoxel: THREE.InstancedMesh | null = null;
+  private cloudsVoxelSecond: THREE.InstancedMesh | null = null;
   private cloudTex: THREE.DataTexture | null = null;
-  /** Apply the clouds mode: texture filtering plus the fancy second layer. No-op when unchanged. */
+  private overworldClouds = false;
+  /** Apply the clouds mode: texture filtering plus the appropriate fast/fancy cloud layers. */
   setCloudMode(mode: 'off' | 'fast' | 'fancy'): void {
     if (mode === this.cloudMode && this.cloudTex) return;
     this.cloudMode = mode;
@@ -88,18 +155,16 @@ export class Environment {
       tex.generateMipmaps = false;
       tex.needsUpdate = true;
     }
-    if (this.cloudsFancy) this.cloudsFancy.visible = mode === 'fancy' && this.clouds.visible;
+    if (this.clouds) this.clouds.visible = mode === 'fast' && this.overworldClouds;
+    if (this.cloudsFancy) this.cloudsFancy.visible = mode === 'fast' && this.overworldClouds;
+    if (this.cloudsVoxel) this.cloudsVoxel.visible = mode === 'fancy' && this.overworldClouds;
+    if (this.cloudsVoxelSecond) this.cloudsVoxelSecond.visible = mode === 'fancy' && this.overworldClouds;
   }
 
-  // Day sky measured off Minecraft screenshots (the player sent a stack of them):
-  //   zenith  rgb( 72, 116, 200)   #4874c8
-  //   horizon rgb(150, 190, 232)   #96bee8
-  // The previous values (#78a7ff over #c0d8ff) were too saturated and too pale - the pair sat at
-  // roughly the same value as the old horizon across the whole dome, so the sky read as one flat
-  // sheet of blue. Minecraft's dome has a real vertical gradient: a deeper blue overhead easing
-  // into a pale, almost white-blue at the horizon.
-  private cDaySky = new THREE.Color(0x4874c8);
-  private cDayHorizon = new THREE.Color(0x96bee8);
+  // Day palette tuned to the supplied shader reference: a clear mid-blue zenith easing into a
+  // bright, softly desaturated horizon so the sky stays airy behind the forest silhouette.
+  private cDaySky = new THREE.Color(0x7195ce);
+  private cDayHorizon = new THREE.Color(0xc9d9ee);
   private cNightSky = new THREE.Color(0x02030a);
   private cNightHorizon = new THREE.Color(0x0a1020);
   private cSunset = new THREE.Color(0xff8c4a);
@@ -112,6 +177,7 @@ export class Environment {
   private tmpB = new THREE.Color();
   private tmpC = new THREE.Color();
   private cloudDrift = 0;
+  private cloudMatrix = new THREE.Matrix4();
   private isVoid = false;
   private farPlane = 296;
   /** Constant scene lights: entities scale their own material colour by block/sky light, so these stay fixed. */
@@ -170,20 +236,10 @@ export class Environment {
     this.celestial.frustumCulled = false;
     this.group.add(this.celestial);
 
-    // Clouds.
-    //
-    // Minecraft clouds are unions of flat rectangles on a fixed 12-block grid: a smooth noise
-    // field is sampled once per grid cell and each cell is wholly on or off, so every edge is a
-    // straight axis-aligned segment and the layer reads as stacked white slabs. The old layer
-    // thresholded a per-pixel fractal, which gave organic blob silhouettes and, seen at grazing
-    // angles, huge stretched triangles.
-    //
-    // So: evaluate a tileable fractal field at CELL centres only, then fill whole cells. With a
-    // 512-block texture tile (see update(): repeat cancels the plane scale) and 32 cells across,
-    // one cell is 16 blocks on the ground -- the same chunky rectangle scale as vanilla.
+    // Fast clouds use a tileable, soft-edged fractal alpha field. Fancy clouds use the same
+    // atmosphere plus a pair of shallow extruded decks below; the 32-cell deck tile is duplicated
+    // around the camera, so it stays continuous without a large, expensive cloud mesh.
     const cw = 256;
-    const cellPx = 8;
-    const cells = cw / cellPx;
     const cdata = new Uint8Array(cw * cw * 4);
     const mkLat = (seed: number) => {
       const r = mulberry32(seed);
@@ -191,9 +247,9 @@ export class Environment {
       for (let i = 0; i < a.length; i++) a[i] = r();
       return a;
     };
-    const latA = mkLat(99), latB = mkLat(7), latC = mkLat(31);
+    const latA = mkLat(99), latB = mkLat(7), latC = mkLat(31), latD = mkLat(57);
     const latVal = (lat: Float32Array, period: number, cx: number, cy: number): number => {
-      const fx = (cx / cells) * period, fy = (cy / cells) * period;
+      const fx = (cx / cw) * period, fy = (cy / cw) * period;
       const x0 = Math.floor(fx), y0 = Math.floor(fy);
       const tx = fx - x0, ty = fy - y0;
       const w = (a: number, b: number) => lat[(((b % period) + period) % period) * period + (((a % period) + period) % period)];
@@ -202,28 +258,30 @@ export class Environment {
       const b = w(x0, y0 + 1) + (w(x0 + 1, y0 + 1) - w(x0, y0 + 1)) * sx;
       return a + (b - a) * sy;
     };
-    for (let cy = 0; cy < cells; cy++) {
-      for (let cx = 0; cx < cells; cx++) {
-        const f = latVal(latA, 6, cx, cy) * 0.55 + latVal(latB, 13, cx, cy) * 0.30 + latVal(latC, 27, cx, cy) * 0.15;
-        if (f <= 0.53) continue;
-        for (let y = cy * cellPx; y < (cy + 1) * cellPx; y++) {
-          for (let x = cx * cellPx; x < (cx + 1) * cellPx; x++) {
-            const i = (y * cw + x) * 4;
-            cdata[i] = 255; cdata[i + 1] = 255; cdata[i + 2] = 255; cdata[i + 3] = 255;
-          }
-        }
-      }
+    const smooth = (a: number, b: number, x: number): number => {
+      const t = THREE.MathUtils.clamp((x - a) / (b - a), 0, 1);
+      return t * t * (3 - 2 * t);
+    };
+    for (let y = 0; y < cw; y++) for (let x = 0; x < cw; x++) {
+      const broad = latVal(latA, 3, x, y), middle = latVal(latB, 7, x, y);
+      const billow = latVal(latC, 15, x, y), detail = latVal(latD, 31, x, y);
+      const density = broad * 0.48 + middle * 0.28 + billow * 0.16 + detail * 0.08;
+      const alpha = smooth(0.48, 0.62, density) * (0.78 + detail * 0.22);
+      if (alpha < 0.004) continue;
+      const i = (y * cw + x) * 4;
+      cdata[i] = cdata[i + 1] = cdata[i + 2] = 255;
+      cdata[i + 3] = Math.round(alpha * 255);
     }
     const ctex = new THREE.DataTexture(cdata, cw, cw, THREE.RGBAFormat);
-    ctex.magFilter = THREE.NearestFilter; ctex.minFilter = THREE.NearestFilter;
+    ctex.magFilter = THREE.LinearFilter; ctex.minFilter = THREE.LinearFilter;
     ctex.wrapS = ctex.wrapT = THREE.RepeatWrapping;
     ctex.repeat.set(2, 2);
     ctex.needsUpdate = true;
     this.cloudTex = ctex;
     const cg = new THREE.PlaneGeometry(2048, 2048);
     cg.rotateX(-Math.PI / 2);
-    const mkCloudMat = (opacity: number) => {
-      const m = new THREE.MeshBasicMaterial({ map: ctex, transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide, fog: false });
+    const mkCloudMat = (opacity: number, vertexColors = false) => {
+      const m = new THREE.MeshBasicMaterial({ map: vertexColors ? null : ctex, vertexColors, transparent: true, opacity, depthWrite: vertexColors, side: THREE.DoubleSide, fog: false });
       // fade the clouds out towards the far plane instead of clipping them hard
       m.onBeforeCompile = (shader) => {
         shader.uniforms.uCloudFade = this.cloudFade;
@@ -232,19 +290,32 @@ export class Environment {
       };
       return m;
     };
-    this.clouds = new THREE.Mesh(cg, mkCloudMat(0.92));
+    this.clouds = new THREE.Mesh(cg, mkCloudMat(0.94));
     this.clouds.position.y = 150;
     this.clouds.renderOrder = -8;
     this.clouds.frustumCulled = false;
+    this.clouds.visible = false;
     this.group.add(this.clouds);
-    // Fancy graphics: a second slab offset below/ahead of the main layer, so the cloud deck gets
-    // parallax depth instead of reading as one flat sheet (the reference's 3D-ish fancy clouds).
-    this.cloudsFancy = new THREE.Mesh(cg, mkCloudMat(0.5));
+    // A shifted translucent layer adds depth to the soft clouds when using the fast profile.
+    this.cloudsFancy = new THREE.Mesh(cg, mkCloudMat(0.32));
     this.cloudsFancy.position.y = 142;
     this.cloudsFancy.renderOrder = -8;
     this.cloudsFancy.frustumCulled = false;
     this.cloudsFancy.visible = false;
     this.group.add(this.cloudsFancy);
+
+    const makeVoxelLayer = (seed: number, threshold: number, opacity: number): THREE.InstancedMesh => {
+      const mesh = new THREE.InstancedMesh(buildVoxelCloudTile(seed, threshold), mkCloudMat(opacity, true), 9);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.renderOrder = -8;
+      mesh.frustumCulled = false;
+      return mesh;
+    };
+    this.cloudsVoxel = makeVoxelLayer(731, 0.54, 0.9);
+    this.cloudsVoxelSecond = makeVoxelLayer(1949, 0.60, 0.38);
+    this.cloudsVoxel.visible = false;
+    this.cloudsVoxelSecond.visible = false;
+    this.group.add(this.cloudsVoxel, this.cloudsVoxelSecond);
 
     // rain: drawn as short vertical streaks (line segments); snow reuses the same buffer with short segments
     const rn = 1400;
@@ -284,6 +355,19 @@ export class Environment {
     return [Math.max(2, near), Math.max(6, f)];
   }
 
+  private placeCloudTiles(mesh: THREE.InstancedMesh, camPos: THREE.Vector3, y: number, driftX: number, driftZ: number): void {
+    const tile = CLOUD_TILE_SIZE;
+    const originX = Math.floor((camPos.x - driftX) / tile) * tile - tile + driftX;
+    const originZ = Math.floor((camPos.z - driftZ) / tile) * tile - tile + driftZ;
+    mesh.position.set(originX, y, originZ);
+    let i = 0;
+    for (let z = 0; z < 3; z++) for (let x = 0; x < 3; x++) {
+      this.cloudMatrix.makeTranslation(x * tile, 0, z * tile);
+      mesh.setMatrixAt(i++, this.cloudMatrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+
   /**
    * @param dt seconds
    * @param dayTime ticks 0..24000
@@ -310,9 +394,13 @@ export class Environment {
     this.moon.position.copy(this.sunDir).multiplyScalar(-400);
     this.moon.lookAt(camPos);
     this.stars.rotation.set(0, 0, (dayTime / 24000) * Math.PI * 2);
-    this.clouds.visible = clouds;
-    if (this.cloudsFancy) this.cloudsFancy.visible = clouds && this.cloudMode === 'fancy';
-    // keep the cloud plane inside the camera frustum (camera.far = renderDistance*16+200) without changing cloud size
+    this.overworldClouds = clouds;
+    this.clouds.visible = clouds && this.cloudMode === 'fast';
+    if (this.cloudsFancy) this.cloudsFancy.visible = clouds && this.cloudMode === 'fast';
+    if (this.cloudsVoxel) this.cloudsVoxel.visible = clouds && this.cloudMode === 'fancy';
+    if (this.cloudsVoxelSecond) this.cloudsVoxelSecond.visible = clouds && this.cloudMode === 'fancy';
+    // keep the texture deck inside the camera frustum (camera.far = renderDistance*16+200)
+    // without changing its perceived cell size. The voxel deck tiles are camera-centred separately.
     const k = Math.min(1, (this.farPlane * 0.92) / 1024);
     this.cloudFade.value = this.farPlane * 0.9;
     this.clouds.scale.setScalar(k);
@@ -324,6 +412,8 @@ export class Environment {
       this.cloudsFancy.position.y = Math.max(this.cloudHeight - 7, camPos.y + 33);
     }
     this.cloudDrift += dt * 0.6;
+    if (this.cloudsVoxel) this.placeCloudTiles(this.cloudsVoxel, camPos, Math.max(this.cloudHeight, camPos.y + 40), this.cloudDrift, 0);
+    if (this.cloudsVoxelSecond) this.placeCloudTiles(this.cloudsVoxelSecond, camPos, Math.max(this.cloudHeight - 9, camPos.y + 31), this.cloudDrift * 0.62, this.cloudDrift * 0.28);
     const ctex = (this.clouds.material as THREE.MeshBasicMaterial).map!;
     ctex.repeat.set(4 * k, 4 * k);
     ctex.offset.x = ((camPos.x + this.cloudDrift) / 512) % 1;
@@ -376,9 +466,18 @@ export class Environment {
     (this.stars.material as THREE.PointsMaterial).opacity = this.isVoid ? 0.9 : (1 - day) * (1 - rainT) * 0.9;
     (this.sun.material as THREE.MeshBasicMaterial).opacity = 1 - rainT * 0.85;
     (this.moon.material as THREE.MeshBasicMaterial).opacity = 1 - rainT * 0.85;
-    (this.clouds.material as THREE.MeshBasicMaterial).color.setScalar(0.14 + 0.86 * day - rainT * 0.35 * day);
+    const cloudLight = 0.14 + 0.86 * day - rainT * 0.35 * day;
+    (this.clouds.material as THREE.MeshBasicMaterial).color.setScalar(cloudLight);
     (this.clouds.material as THREE.MeshBasicMaterial).opacity = 0.75 + rainT * 0.25;
-    if (this.cloudsFancy) (this.cloudsFancy.material as THREE.MeshBasicMaterial).opacity = 0.34 + rainT * 0.2;
+    if (this.cloudsFancy) {
+      (this.cloudsFancy.material as THREE.MeshBasicMaterial).color.setScalar(cloudLight);
+      (this.cloudsFancy.material as THREE.MeshBasicMaterial).opacity = 0.28 + rainT * 0.18;
+    }
+    for (const layer of [this.cloudsVoxel, this.cloudsVoxelSecond]) if (layer) {
+      const material = layer.material as THREE.MeshBasicMaterial;
+      material.color.setScalar(cloudLight);
+      material.opacity = layer === this.cloudsVoxel ? 0.82 + rainT * 0.12 : 0.30 + rainT * 0.16;
+    }
 
     // fog colour & daylight
     this.fogColor.copy(this.tmpB);
@@ -425,6 +524,10 @@ export class Environment {
     (this.sun.material as THREE.Material).dispose(); (this.moon.material as THREE.Material).dispose();
     this.stars.geometry.dispose(); (this.stars.material as THREE.Material).dispose();
     this.clouds.geometry.dispose(); (this.clouds.material as THREE.Material).dispose();
+    if (this.cloudsFancy) (this.cloudsFancy.material as THREE.Material).dispose();
+    if (this.cloudsVoxel) { this.cloudsVoxel.geometry.dispose(); (this.cloudsVoxel.material as THREE.Material).dispose(); }
+    if (this.cloudsVoxelSecond) { this.cloudsVoxelSecond.geometry.dispose(); (this.cloudsVoxelSecond.material as THREE.Material).dispose(); }
+    this.cloudTex?.dispose();
     this.rain.geometry.dispose(); (this.rain.material as THREE.Material).dispose();
   }
 }

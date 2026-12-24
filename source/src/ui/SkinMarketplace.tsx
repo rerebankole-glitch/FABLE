@@ -20,14 +20,17 @@ import { AvatarFigure, PresetAvatar, PresetFigure, SkinAvatar } from './SkinFigu
 import { Btn } from './components';
 import { StoreIcon } from './StoreIcon';
 import { SaveManager, type WorldSummary } from '../game/save/SaveManager';
-import { loadSkinFile, getSkinCanvas } from '../game/core/SkinTexture';
+import { loadSkinFile, activeSkinCanvas, activeSkinKey, prepareSkinCanvas } from '../game/core/SkinTexture';
 import { store } from './store';
 import { currentGame } from './session';
 import { audio } from '../game/audio/Audio';
 import { mt, mn, MARKET_LANGUAGES, marketLang } from './market-i18n';
+import { MarketplaceCatalog, MarketplaceCreationDetails, type MarketplaceCatalogTab, type MarketplaceListing } from './MarketplaceCatalog';
 
-type Category = 'skins' | 'dressing' | 'packs' | 'shaders' | 'themes' | 'mods' | 'coins';
+type Category = 'featured' | 'worlds' | 'packs' | 'modpacks' | 'mods' | 'skins' | 'library' | 'dressing' | 'shaders' | 'themes' | 'coins';
+type MainTab = 'featured' | 'worlds' | 'packs' | 'modpacks' | 'skins' | 'library';
 type Filter = 'all' | 'classic' | 'slim';
+type SkinSort = 'popular' | 'alphabetical' | 'free';
 
 const heroImage = new URL('../../site/assets/shot-overworld.webp', import.meta.url).href;
 const spotImages = [
@@ -61,26 +64,33 @@ const RAIL_SIZE = 4;
  * (SkinRender) so cards stay crisp at any size; only the opened details sheet spins up WebGL.
  */
 export function SkinMarketplace() {
-  const [category, setCategory] = useState<Category>('skins');
+  const [category, setCategory] = useState<Category>('featured');
   const [filter, setFilter] = useState<Filter>('all');
+  const [skinSort, setSkinSort] = useState<SkinSort>('popular');
   const [selected, setSelected] = useState<SkinPreset>(SKIN_PRESETS.find((p) => p.id === settings.value.skinPreset) ?? SKIN_PRESETS[0]);
   const [search, setSearch] = useState('');
   const [featured, setFeatured] = useState(() => Math.max(0, SKIN_PRESETS.findIndex((p) => p.id === 'stargazer')));
   const [railStart, setRailStart] = useState(0);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [selectedCreation, setSelectedCreation] = useState<MarketplaceListing | null>(null);
   const [uploading, setUploading] = useState(false);
   const [worldShots, setWorldShots] = useState<WorldSummary[]>([]);
   const [uploadError, setUploadError] = useState('');
   const [toastMsg, setToastMsg] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  useEffect(() => { if (mainRef.current) mainRef.current.scrollTop = 0; }, [category]);
 
-  // Dressing room state
-  const curSkin = settings.value.skin ?? { skin: '#c68e5c', hair: '#5a3a22', shirt: '#3f6f9f', pants: '#3b3b5a' };
+  // Dressing room state. Keep the selected preset's pixel-art pattern when its palette is edited;
+  // older customized saves get the Classic skin as the default pattern.
+  const currentPreset = settings.value.skinPreset !== 'custom' ? presetById(settings.value.skinPreset) : null;
+  const curSkin = currentPreset ?? settings.value.skin ?? { skin: '#c68e5c', hair: '#5a3a22', shirt: '#3f6f9f', pants: '#3b3b5a' };
   const [drSkin, setDrSkin] = useState(curSkin.skin);
   const [drHair, setDrHair] = useState(curSkin.hair);
   const [drShirt, setDrShirt] = useState(curSkin.shirt);
   const [drPants, setDrPants] = useState(curSkin.pants);
-  const [drSlim, setDrSlim] = useState(!!settings.value.skinSlim);
+  const [drSlim, setDrSlim] = useState(currentPreset ? !!currentPreset.slim : !!settings.value.skinSlim);
+  const [drStyle, setDrStyle] = useState(presetById(currentPreset?.id ?? settings.value.skinStyle ?? 'steve').id);
   const [drHeadwear, setDrHeadwear] = useState(settings.value.headwear || 'none');
   const [drTab, setDrTab] = useState<'colors' | 'headwear' | 'presets'>('colors');
 
@@ -101,14 +111,38 @@ export function SkinMarketplace() {
   }, []);
   useEffect(() => mods.subscribe(() => refresh((v) => v + 1)), []);
 
-  const [, refresh] = useState(0);
+  const [skinRevision, refresh] = useState(0);
   useEffect(() => settings.subscribe(() => refresh((v) => v + 1)), []);
   useEffect(() => market.subscribe(() => refresh((v) => v + 1)), []);
+  useEffect(() => {
+    const url = settings.value.skinUrl;
+    if (!url) return;
+    let alive = true;
+    void prepareSkinCanvas(url).then(() => { if (alive) refresh((v) => v + 1); });
+    return () => { alive = false; };
+  }, [settings.value.skinUrl]);
+  // When a preset is equipped from the details sheet (or a skin is imported elsewhere), bring the
+  // dressing-room controls back in sync. Local edits do not touch settings until Save & Equip, so
+  // ordinary color picking cannot be overwritten by this subscription.
+  useEffect(() => {
+    const preset = settings.value.skinPreset !== 'custom' ? presetById(settings.value.skinPreset) : null;
+    const colors = preset ?? settings.value.skin ?? { skin: '#c68e5c', hair: '#5a3a22', shirt: '#3f6f9f', pants: '#3b3b5a' };
+    setDrSkin(colors.skin);
+    setDrHair(colors.hair);
+    setDrShirt(colors.shirt);
+    setDrPants(colors.pants);
+    setDrSlim(preset ? !!preset.slim : !!settings.value.skinSlim);
+    setDrStyle(presetById(preset?.id ?? settings.value.skinStyle ?? 'steve').id);
+    setDrHeadwear(settings.value.headwear || 'none');
+  }, [
+    settings.value.skinPreset, settings.value.skinStyle, settings.value.skinSlim, settings.value.headwear,
+    settings.value.skin?.skin, settings.value.skin?.hair, settings.value.skin?.shirt, settings.value.skin?.pants,
+  ]);
   useEffect(() => {
     let alive = true;
     void SaveManager.list()
       .then((worlds) => {
-        if (alive) setWorldShots(worlds.filter((w) => !!w.preview));
+        if (alive) setWorldShots(worlds);
       })
       .catch(() => {});
     return () => {
@@ -121,13 +155,14 @@ export function SkinMarketplace() {
       if (e.code === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        if (detailsOpen) setDetailsOpen(false);
+        if (selectedCreation) setSelectedCreation(null);
+        else if (detailsOpen) setDetailsOpen(false);
         else store.goto('menu');
       }
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [detailsOpen]);
+  }, [detailsOpen, selectedCreation]);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -191,13 +226,15 @@ export function SkinMarketplace() {
   const ownedHeadwear = (h: HeadwearItem) => h.cost === 0 || market.owns('headwear:' + h.id);
   const equippedSkin = !settings.value.skinUrl && settings.value.skinPreset === selected.id;
 
-  const filtered = useMemo(
-    () =>
-      SKIN_PRESETS.filter(
-        (p) => p.name.toLowerCase().includes(search.trim().toLowerCase()) && (filter === 'all' || !!p.slim === (filter === 'slim'))
-      ),
-    [search, filter]
-  );
+  const filtered = useMemo(() => {
+    const results = SKIN_PRESETS.filter(
+      (p) => p.name.toLowerCase().includes(search.trim().toLowerCase()) && (filter === 'all' || !!p.slim === (filter === 'slim'))
+    );
+    if (skinSort === 'alphabetical') return results.sort((a, b) => a.name.localeCompare(b.name));
+    if (skinSort === 'free') return results.sort((a, b) => Number(skinCost(a) > 0) - Number(skinCost(b) > 0));
+    const rank = (p: SkinPreset) => SKIN_BADGES[p.id] === 'popular' ? 0 : SKIN_BADGES[p.id] === 'new' ? 1 : 2;
+    return results.sort((a, b) => rank(a) - rank(b));
+  }, [search, filter, skinSort]);
 
   const featuredPreset = SKIN_PRESETS[featured % SKIN_PRESETS.length];
   const rail = useMemo(
@@ -205,16 +242,17 @@ export function SkinMarketplace() {
     [railStart]
   );
 
-  // header avatar: the skin that is actually equipped right now (uploaded sheet or preset)
-  const equippedSheet = useMemo(() => {
-    if (settings.value.skinUrl) {
-      const uploaded = getSkinCanvas(settings.value.skinUrl);
-      if (uploaded) return { sheet: uploaded as CanvasImageSource, key: settings.value.skinUrl.slice(-32) };
-    }
-    const p = presetById(settings.value.skinPreset);
-    return { sheet: builtinSkinCanvas(p) as CanvasImageSource | null, key: p.id };
-    // re-evaluated whenever settings change: the component re-renders on every settings update
-  }, [settings.value.skinUrl, settings.value.skinPreset]);
+  // Header avatar is the full active sheet: uploaded skins, palette-customized styles and headwear
+  // must look exactly like the avatar in-game, rather than falling back to the Classic preset.
+  const equippedSheet = useMemo(() => ({
+    sheet: activeSkinCanvas() as CanvasImageSource | null,
+    key: activeSkinKey(),
+  }), [
+    settings.value.skinUrl, settings.value.skinPreset, settings.value.skinStyle,
+    settings.value.skinSlim, settings.value.headwear,
+    settings.value.skin?.skin, settings.value.skin?.hair, settings.value.skin?.shirt, settings.value.skin?.pants,
+    skinRevision,
+  ]);
 
   const equipSkin = (preset: SkinPreset = selected) => {
     if (!ownedSkin(preset) && !market.buy('skin:' + preset.id, skinCost(preset))) {
@@ -265,18 +303,20 @@ export function SkinMarketplace() {
 
   // Dressing room actions
   const dressingColors = { skin: drSkin, hair: drHair, shirt: drShirt, pants: drPants };
+  const drStylePreset = presetById(drStyle);
 
   const saveEquipDressing = () => {
     settings.set('skin', { skin: drSkin, hair: drHair, shirt: drShirt, pants: drPants });
     settings.set('skinSlim', drSlim);
     settings.set('skinUrl', '');
     settings.set('skinPreset', 'custom');
+    settings.set('skinStyle', drStyle);
     settings.set('headwear', drHeadwear);
     showToast('Custom avatar saved and equipped!');
   };
 
   const downloadDressingPng = () => {
-    const canvas = customAvatarSkinCanvas(drSkin, drHair, drShirt, drPants, drSlim, drHeadwear);
+    const canvas = customAvatarSkinCanvas(drSkin, drHair, drShirt, drPants, drSlim, drHeadwear, drStyle);
     const link = document.createElement('a');
     link.href = canvas.toDataURL('image/png');
     link.download = 'fable-custom-avatar.png';
@@ -290,17 +330,20 @@ export function SkinMarketplace() {
     setDrShirt(s.shirt);
     setDrPants(s.pants);
     setDrSlim(false);
+    setDrStyle(s.id);
     setDrHeadwear('none');
     showToast('Reset to Classic avatar');
   };
 
   const randomizeDressing = () => {
-    const pick = <T,>(list: T[]): T => list[Math.floor(Math.random() * list.length)];
-    setDrSkin(pick(SKIN_TONES));
-    setDrHair(pick(HAIR_COLORS));
-    setDrShirt(pick(SHIRT_COLORS));
-    setDrPants(pick(PANTS_COLORS));
-    setDrSlim(Math.random() < 0.35);
+    const p = SKIN_PRESETS[Math.floor(Math.random() * SKIN_PRESETS.length)];
+    setDrSkin(p.skin);
+    setDrHair(p.hair);
+    setDrShirt(p.shirt);
+    setDrPants(p.pants);
+    setDrSlim(!!p.slim);
+    setDrStyle(p.id);
+    setDrHeadwear('none');
   };
 
   const loadPresetIntoDressing = (p: SkinPreset) => {
@@ -309,7 +352,8 @@ export function SkinMarketplace() {
     setDrShirt(p.shirt);
     setDrPants(p.pants);
     setDrSlim(!!p.slim);
-    showToast(`Loaded ${p.name} palette`);
+    setDrStyle(p.id);
+    showToast(`Loaded ${p.name} skin style`);
   };
 
   const buyOrEquipHeadwear = (h: HeadwearItem) => {
@@ -433,15 +477,72 @@ export function SkinMarketplace() {
   const stateChip = (p: SkinPreset) =>
     !settings.value.skinUrl && settings.value.skinPreset === p.id ? mt('equipped') : ownedSkin(p) && skinCost(p) ? mt('owned') : null;
 
+  const mainTabs: { id: MainTab; label: string }[] = [
+    { id: 'featured', label: mt('featured') },
+    { id: 'worlds', label: mt('nav_worlds') },
+    { id: 'packs', label: mt('nav_packs') },
+    { id: 'modpacks', label: mt('nav_modpacks') },
+    { id: 'skins', label: mt('skins') },
+    { id: 'library', label: mt('nav_library') },
+  ];
+  const activeMainTab: MainTab | null = category === 'dressing' ? 'skins' :
+    category === 'featured' || category === 'worlds' || category === 'packs' || category === 'modpacks' || category === 'skins' || category === 'library'
+      ? category : null;
   const navItems: { id: Category; icon: React.ComponentProps<typeof StoreIcon>['name']; label: string; badge?: string; badgeKind?: string }[] = [
+    { id: 'featured', icon: 'spark', label: mt('nav_all') },
+    { id: 'worlds', icon: 'world', label: mt('nav_worlds'), badge: String(worldShots.length) },
+    { id: 'packs', icon: 'pack', label: mt('nav_packs'), badge: `${FREE_PACKS.length} ${mt('free')}`, badgeKind: 'cool' },
+    { id: 'modpacks', icon: 'mod', label: mt('nav_modpacks') },
+    { id: 'mods', icon: 'mod', label: mt('nav_mods'), badge: mt('free'), badgeKind: 'cool' },
     { id: 'skins', icon: 'skin', label: mt('nav_skins'), badge: String(SKIN_PRESETS.length) },
     { id: 'dressing', icon: 'dressing', label: mt('nav_dressing'), badge: mt('new'), badgeKind: 'warm' },
-    { id: 'packs', icon: 'pack', label: mt('nav_packs'), badge: `${FREE_PACKS.length} ${mt('free')}`, badgeKind: 'cool' },
     { id: 'shaders', icon: 'shader', label: mt('nav_shaders'), badge: 'JSON' },
-    { id: 'mods', icon: 'mod', label: mt('nav_mods'), badge: mt('free'), badgeKind: 'cool' },
+    { id: 'library', icon: 'check', label: mt('nav_library') },
     { id: 'themes', icon: 'theme', label: mt('nav_themes') },
     { id: 'coins', icon: 'coin', label: mt('nav_coins') },
   ];
+
+  const openCoinsPage = () => {
+    setSelectedCreation(null);
+    setDetailsOpen(false);
+    setCategory('coins');
+  };
+
+  if (selectedCreation) {
+    return (
+      <MarketplaceCreationDetails
+        listing={selectedCreation}
+        coins={market.value.coins}
+        toast={toastMsg}
+        onBack={() => setSelectedCreation(null)}
+        onCoins={openCoinsPage}
+        onToast={showToast}
+      />
+    );
+  }
+
+  if (category === 'featured' || category === 'modpacks') {
+    return (
+      <MarketplaceCatalog
+        view={category}
+        coins={market.value.coins}
+        search={search}
+        onSearchChange={setSearch}
+        onNavigate={(tab: MarketplaceCatalogTab) => {
+          setSelectedCreation(null);
+          setDetailsOpen(false);
+          setCategory(tab);
+        }}
+        onOpen={setSelectedCreation}
+        onExit={() => store.goto('menu')}
+        onCoins={openCoinsPage}
+        onCreator={() => { setSelectedCreation(null); setCategory('dressing'); }}
+        onSettings={() => { setSelectedCreation(null); setCategory('themes'); }}
+      />
+    );
+  }
+
+  const legacyCategory = category as Category;
 
   return (
     <div
@@ -456,109 +557,126 @@ export function SkinMarketplace() {
       }}
     >
       <header className="mk-top">
-        <button type="button" className="mk-icon-btn" onClick={() => store.goto('menu')} aria-label={mt('back')} title={mt('back')}>
-          <StoreIcon name="back" size={18} />
-        </button>
         <div className="mk-brand">
           <span className="mk-brand-mark" aria-hidden="true">F</span>
           <span className="mk-brand-text">
-            <strong>{mt('marketplace')}</strong>
-            <small>FABLE</small>
+            <strong>{mt('marketplace').toUpperCase()}</strong>
+            <small>{mt('store_subtitle')}</small>
           </span>
         </div>
 
-        <label className="mk-search">
-          <StoreIcon name="search" size={16} />
-          <input
-            aria-label={mt('search_placeholder')}
-            placeholder={mt('search_placeholder')}
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setCategory('skins');
-            }}
-          />
-          {!!search && (
-            <button type="button" className="mk-search-clear" onClick={() => setSearch('')} aria-label="Clear search">
-              <StoreIcon name="close" size={14} />
+        <div className="mk-header-actions">
+          <div className="mk-top-right">
+            <button
+              type="button"
+              className="mk-coins"
+              onClick={() => {
+                setCategory('coins');
+                setDetailsOpen(false);
+              }}
+              title={mt('nav_coins')}
+            >
+              <StoreIcon name="coin" size={19} />
+              <span className="mk-coins-value">{mn(market.value.coins)}</span>
+              <span className="mk-coins-label">{mt('fable_coins')}</span>
             </button>
-          )}
-        </label>
-
-        <div className="mk-top-right">
-          <button
-            type="button"
-            className="mk-coins"
-            onClick={() => {
-              setCategory('coins');
-              setDetailsOpen(false);
-            }}
-            title={mt('nav_coins')}
-          >
-            {equippedSheet.sheet && <SkinAvatar sheet={equippedSheet.sheet} cacheKey={equippedSheet.key} size={26} className="mk-coins-avatar" />}
-            <span className="mk-coins-value">{mn(market.value.coins)}</span>
-            <span className="mk-coins-label">{mt('fable_coins')}</span>
-            <span className="mk-coins-plus">{mt('free_claims')}</span>
-          </button>
-          <Btn small className="mk-done" onClick={() => store.goto('menu')}>{mt('done')}</Btn>
+            <button
+              type="button"
+              className="mk-coins-add"
+              onClick={() => { setCategory('coins'); setDetailsOpen(false); }}
+              aria-label={mt('nav_coins')}
+              title={mt('nav_coins')}
+            >
+              <StoreIcon name="plus" size={17} />
+            </button>
+          </div>
+          <label className="mk-search">
+            <StoreIcon name="search" size={16} />
+            <input
+              aria-label={mt('search_placeholder')}
+              placeholder={mt('search_placeholder')}
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setCategory('skins');
+              }}
+            />
+            {!!search && (
+              <button type="button" className="mk-search-clear" onClick={() => setSearch('')} aria-label="Clear search">
+                <StoreIcon name="close" size={14} />
+              </button>
+            )}
+          </label>
         </div>
       </header>
 
+      <nav className="mk-top-tabs" aria-label={mt('marketplace')}>
+        {mainTabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            className={'mk-top-tab' + (activeMainTab === tab.id ? ' active' : '')}
+            aria-current={activeMainTab === tab.id ? 'page' : undefined}
+            onClick={() => { setCategory(tab.id); setDetailsOpen(false); }}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </nav>
+
       <div className="mk-body">
-        <aside className="mk-rail" aria-label={mt('marketplace')}>
+        <aside className="mk-rail" aria-label={mt('nav_categories')}>
+          <h2 className="mk-rail-title">{mt('nav_categories')}</h2>
           <nav className="mk-nav">
             {navItems.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 className={'mk-nav-item' + (category === item.id ? ' active' : '')}
-                aria-current={category === item.id}
+                aria-current={category === item.id ? 'page' : undefined}
                 onClick={() => {
                   setCategory(item.id);
                   setDetailsOpen(false);
                 }}
               >
-                <span className="mk-nav-icon"><StoreIcon name={item.icon} size={19} /></span>
+                <span className="mk-nav-icon"><StoreIcon name={item.icon} size={18} /></span>
                 <span className="mk-nav-label">{item.label}</span>
                 {item.badge && <span className={'mk-badge' + (item.badgeKind ? ' ' + item.badgeKind : '')}>{item.badge}</span>}
               </button>
             ))}
           </nav>
 
+          <div className="mk-rail-filter">
+            <h3>{mt('sort_filter')}</h3>
+            <label className="mk-sort-wrap">
+              <select value={skinSort} onChange={(e) => setSkinSort(e.target.value as SkinSort)} aria-label={mt('sort_skins')}>
+                <option value="popular">{mt('sort_popular')}</option>
+                <option value="alphabetical">{mt('sort_alphabetical')}</option>
+                <option value="free">{mt('sort_free')}</option>
+              </select>
+            </label>
+          </div>
+
           <div className="mk-rail-foot">
-            <div className="mk-balance-card">
-              <div className="mk-balance-head">
-                <StoreIcon name="coin" size={18} />
-                <span>{mt('available_balance')}</span>
-              </div>
-              <strong>{mn(market.value.coins)}</strong>
-              <button
-                type="button"
-                className="mk-balance-cta"
-                onClick={() => {
-                  setCategory('coins');
-                  setDetailsOpen(false);
-                }}
-              >
-                {mt('free_claims')} →
-              </button>
-            </div>
             <button type="button" className="mk-lang-btn" onClick={() => store.goto('language')} title={mt('language')}>
               <StoreIcon name="world" size={15} />
               <span>{MARKET_LANGUAGES[marketLang()]?.native ?? 'English'}</span>
               <StoreIcon name="right" size={13} />
             </button>
-            <p className="mk-credits">Original FABLE cosmetics · Local unlocks · No real-money purchases</p>
+            <p className="mk-credits">Original FABLE items · Local saves · No real-money purchases</p>
           </div>
         </aside>
 
-        <main className="mk-main">
+        <main className="mk-main" ref={mainRef}>
           {toastMsg && <div className="mk-toast">{toastMsg}</div>}
 
-          {/* ---------------------------------------------------------------- SKINS */}
-          {category === 'skins' && (
+          {/* ---------------------------------------------------------- FEATURED / SKINS */}
+          {(legacyCategory === 'featured' || category === 'skins') && (
             <>
-              <section className="mk-hero-row">
+              {legacyCategory === 'featured' && (
+                <>
+                  <h2 className="mk-content-title">{mt('featured')}</h2>
+                  <section className="mk-hero-row">
                 <article
                   className="mk-hero"
                   style={{ backgroundImage: `linear-gradient(90deg, rgba(9,10,14,0.92) 8%, rgba(9,10,14,0.45) 52%, rgba(9,10,14,0.86)), url(${worldShots[0]?.preview || heroImage})` }}
@@ -566,7 +684,7 @@ export function SkinMarketplace() {
                   <div className="mk-hero-copy">
                     <span className="mk-tag warm">{mt('featured')}</span>
                     <h1>{featuredPreset.name}</h1>
-                    <p>{mt('original_skin')}</p>
+                    <p>{featuredPreset.vibe ? `${featuredPreset.vibe} · ` : ''}{mt('original_skin')}</p>
                     <div className="mk-hero-buy">
                       <span className="mk-price">{priceOf(featuredPreset)}</span>
                       <Btn small onClick={() => equipSkin(featuredPreset)}>
@@ -614,7 +732,7 @@ export function SkinMarketplace() {
                         </span>
                         <span className="mk-spot-copy">
                           <strong>{p.name}</strong>
-                          <small>{mt('original_skin')}</small>
+                          <small>{p.vibe ?? mt('original_skin')}</small>
                         </span>
                         <span className="mk-spot-price">{priceOf(p)}</span>
                       </button>
@@ -653,8 +771,10 @@ export function SkinMarketplace() {
                   ))}
                 </div>
               </section>
+                </>
+              )}
 
-              <section className="mk-section">
+              <section className="mk-section mk-skin-catalog">
                 <div className="mk-toolbar">
                   <div className="mk-filters" role="group" aria-label={mt('skins')}>
                     {(['all', 'classic', 'slim'] as Filter[]).map((f) => (
@@ -687,7 +807,8 @@ export function SkinMarketplace() {
                       <button
                         key={p.id}
                         type="button"
-                        className={'mk-card' + (selected.id === p.id ? ' selected' : '')}
+                        className={'mk-card mk-skin-card' + (selected.id === p.id ? ' selected' : '')}
+                        style={{ '--skin-accent': p.accent ?? p.shirt, '--skin-shirt': p.shirt, '--skin-pants': p.pants } as React.CSSProperties}
                         aria-pressed={selected.id === p.id}
                         onClick={() => openDetails(p)}
                       >
@@ -699,7 +820,7 @@ export function SkinMarketplace() {
                         </span>
                         <span className="mk-card-body">
                           <strong>{p.name}</strong>
-                          <small>{p.slim ? mt('slim') : mt('classic')}</small>
+                          <small>{p.vibe ? `${p.vibe} · ` : ''}{p.slim ? mt('slim') : mt('classic')}</small>
                         </span>
                         <span className="mk-card-foot">
                           <span className="mk-price">{priceOf(p)}</span>
@@ -726,6 +847,89 @@ export function SkinMarketplace() {
             </>
           )}
 
+          {/* --------------------------------------------------------- WORLDS & MAPS */}
+          {category === 'worlds' && (
+            <section className="mk-section mk-worlds-page">
+              <header className="mk-page-heading">
+                <div>
+                  <h1>{mt('nav_worlds')}</h1>
+                  <p>{mt('worlds_intro')}</p>
+                </div>
+                <Btn small className="mk-primary" onClick={() => store.goto('singleplayer')}>{mt('manage_worlds')}</Btn>
+              </header>
+              {worldShots.length ? (
+                <div className="mk-world-grid">
+                  {worldShots.map((world) => (
+                    <article className="mk-world-card" key={world.id}>
+                      <div className="mk-world-image" style={{ backgroundImage: `url(${world.preview || heroImage})` }}>
+                        <span className="mk-tag">{world.mode}</span>
+                        <span className="mk-world-day">{mt('day')} {mn(world.day)}</span>
+                      </div>
+                      <div className="mk-world-copy">
+                        <h2>{world.name}</h2>
+                        <p>{world.worldType} · {world.difficulty} · {mt('seed')} {world.seedText}</p>
+                        <div className="mk-world-actions">
+                          <small>{world.lastPlayed ? new Date(world.lastPlayed).toLocaleDateString() : mt('not_played')}</small>
+                          <Btn small className="mk-primary" onClick={() => store.goto('singleplayer')}>{mt('open_worlds')}</Btn>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <div className="mk-empty-panel">
+                  <StoreIcon name="world" size={34} />
+                  <h2>{mt('empty_worlds')}</h2>
+                  <p>{mt('empty_worlds_note')}</p>
+                  <Btn small className="mk-primary" onClick={() => store.goto('create')}>{mt('create_world')}</Btn>
+                </div>
+              )}
+              <p className="mk-help">{mt('worlds_local_note')}</p>
+            </section>
+          )}
+
+          {/* -------------------------------------------------------------- LIBRARY */}
+          {category === 'library' && (
+            <section className="mk-section mk-library-page">
+              <header className="mk-page-heading">
+                <div>
+                  <h1>{mt('nav_library')}</h1>
+                  <p>{mt('library_intro')}</p>
+                </div>
+                <Btn small onClick={() => setCategory('skins')}>{mt('browse_skins')}</Btn>
+              </header>
+              <div className="mk-library-summary">
+                <article><small>{mt('owned_skins')}</small><strong>{mn(SKIN_PRESETS.filter(ownedSkin).length)}</strong></article>
+                <article><small>{mt('active_mods')}</small><strong>{mn(CLIENT_MODS.filter((mod) => mods.isOn(mod.id)).length)}</strong></article>
+                <article><small>{mt('active_pack')}</small><strong>{settings.value.resourcePack || mt('built_in_art')}</strong></article>
+              </div>
+              <header className="mk-section-head">
+                <h2>{mt('owned_skins')}</h2>
+                <span className="mk-counter">{mn(SKIN_PRESETS.filter(ownedSkin).length)} {mt('skins')}</span>
+              </header>
+              <div className="mk-grid">
+                {SKIN_PRESETS.filter(ownedSkin).map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={'mk-card mk-skin-card' + (selected.id === p.id ? ' selected' : '')}
+                    style={{ '--skin-accent': p.accent ?? p.shirt, '--skin-shirt': p.shirt, '--skin-pants': p.pants } as React.CSSProperties}
+                    onClick={() => openDetails(p)}
+                  >
+                    <span className="mk-card-art"><PresetFigure preset={p} height={136} label={`${p.name} preview`} /></span>
+                    <span className="mk-card-body"><strong>{p.name}</strong><small>{stateChip(p) ?? mt('owned')}</small></span>
+                    <span className="mk-card-foot"><span className="mk-pill on">{mt('owned')}</span><span className="mk-card-arrow"><StoreIcon name="right" size={14} /></span></span>
+                  </button>
+                ))}
+              </div>
+              <div className="mk-library-links">
+                <button type="button" className="mc-btn" onClick={() => setCategory('packs')}><StoreIcon name="pack" size={16} /> {mt('nav_packs')}</button>
+                <button type="button" className="mc-btn" onClick={() => setCategory('mods')}><StoreIcon name="mod" size={16} /> {mt('nav_mods')}</button>
+                <button type="button" className="mc-btn" onClick={() => setCategory('dressing')}><StoreIcon name="dressing" size={16} /> {mt('nav_dressing')}</button>
+              </div>
+            </section>
+          )}
+
           {/* ------------------------------------------------------------ DRESSING */}
           {category === 'dressing' && (
             <section className="mk-section mk-dressing">
@@ -740,13 +944,13 @@ export function SkinMarketplace() {
               </header>
 
               <div className="mk-dressing-body">
-                <div className="mk-stage">
+                <div className="mk-stage" data-skin-style={drStyle}>
                   <div className="mk-stage-figure">
-                    <AvatarFigure colors={dressingColors} slim={drSlim} headwear={drHeadwear} height={300} />
+                    <AvatarFigure colors={dressingColors} slim={drSlim} headwear={drHeadwear} styleId={drStyle} height={300} />
                   </div>
                   <div className="mk-stage-meta">
-                    <strong>{drHeadwear !== 'none' ? getHeadwearById(drHeadwear).name : 'Classic Outfit'}</strong>
-                    <span>{drSlim ? `${mt('slim')} (3px)` : `${mt('classic')} (4px)`}</span>
+                    <strong>{drHeadwear !== 'none' ? `${getHeadwearById(drHeadwear).name} · ${drStylePreset.name}` : `${drStylePreset.name} Outfit`}</strong>
+                    <span>{drSlim ? `${mt('slim')} (3px)` : `${mt('classic')} (4px)`} · 64×64 skin sheet</span>
                   </div>
                 </div>
 
@@ -820,7 +1024,7 @@ export function SkinMarketplace() {
                             >
                               <span className="mk-headwear-art">
                                 <span className="mk-headwear-dot" style={{ background: h.accentColor }} />
-                                <AvatarFigure colors={dressingColors} slim={drSlim} headwear={h.id} height={104} />
+                                <AvatarFigure colors={dressingColors} slim={drSlim} headwear={h.id} styleId={drStyle} height={104} />
                               </span>
                               <strong>{h.name}</strong>
                               <small>{h.desc}</small>
@@ -841,7 +1045,7 @@ export function SkinMarketplace() {
 
                   {drTab === 'presets' && (
                     <div className="mk-panel-scroll">
-                      <p className="mk-note">Click a preset to copy its palette into the dressing room, then fine-tune every colour above.</p>
+                      <p className="mk-note">Choose a pixel-art outfit pattern, then recolour it above. The pattern carries through to your equipped skin and PNG export.</p>
                       <div className="mk-preset-grid">
                         {SKIN_PRESETS.map((p) => (
                           <button key={p.id} type="button" className="mk-preset-btn" onClick={() => loadPresetIntoDressing(p)}>
@@ -1230,6 +1434,18 @@ export function SkinMarketplace() {
           )}
         </main>
       </div>
+
+      <footer className="mk-bottom">
+        <Btn small className="mk-bottom-btn" onClick={() => store.goto('menu')}>
+          <StoreIcon name="back" size={15} /> {mt('footer_back')}
+        </Btn>
+        <span className="mk-bottom-note">FABLE Browser Edition · Original items · Local unlocks</span>
+        <div className="mk-bottom-actions">
+          <Btn small onClick={() => setCategory('coins')}><StoreIcon name="gift" size={14} /> {mt('footer_coins')}</Btn>
+          <Btn small onClick={() => setCategory('dressing')}><StoreIcon name="dressing" size={14} /> {mt('footer_creator')}</Btn>
+          <Btn small onClick={() => setCategory('themes')}><StoreIcon name="theme" size={14} /> {mt('footer_settings')}</Btn>
+        </div>
+      </footer>
 
       {/* ----------------------------------------------------------- DETAILS SHEET */}
       {detailsOpen && (

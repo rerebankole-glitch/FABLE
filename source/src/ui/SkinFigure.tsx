@@ -106,9 +106,9 @@ export function PresetAvatar({ preset, size, className }: { preset: SkinPreset; 
 
 /** The dressing-room figure: recoloured palette avatar plus the equipped headwear layer. */
 export function AvatarFigure({
-  colors, slim, headwear, height, className,
-}: { colors: { skin: string; hair: string; shirt: string; pants: string }; slim: boolean; headwear: string; height: number; className?: string }) {
-  const sheet = customAvatarSkinCanvas(colors.skin, colors.hair, colors.shirt, colors.pants, slim, headwear);
-  const key = `${colors.skin}|${colors.hair}|${colors.shirt}|${colors.pants}|${slim ? 'slim' : 'classic'}|${headwear}`;
+  colors, slim, headwear, height, className, styleId = 'steve',
+}: { colors: { skin: string; hair: string; shirt: string; pants: string }; slim: boolean; headwear: string; height: number; className?: string; styleId?: string }) {
+  const sheet = customAvatarSkinCanvas(colors.skin, colors.hair, colors.shirt, colors.pants, slim, headwear, styleId);
+  const key = `${styleId}|${colors.skin}|${colors.hair}|${colors.shirt}|${colors.pants}|${slim ? 'slim' : 'classic'}|${headwear}`;
   return <SkinFigure sheet={sheet} cacheKey={key} slim={slim} height={height} className={className} label="Avatar preview" />;
 }

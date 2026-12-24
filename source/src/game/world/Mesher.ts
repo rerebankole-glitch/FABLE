@@ -2,7 +2,7 @@ import { B, BLOCKS, OPAQUE, LIGHT, ATTEN } from '../blocks/Blocks';
 import { BIOMES, leafTint } from './Biomes';
 import { CHUNK_HEIGHT, CHUNK_SIZE, blockIndex } from '../core/types';
 import { ATLAS_COLS, ATLAS_ROWS } from '../blocks/Tiles';
-import { SunHeightMap, SUN_DIR } from './SunShadow';
+import { SunHeightMap, SUN_DIR, type SunDirection } from './SunShadow';
 
 export interface ChunkSource {
   get(cx: number, cz: number): { data: Uint8Array; biomes: Uint8Array } | undefined;
@@ -15,6 +15,8 @@ export interface MeshBuffers {
   color: Float32Array;
   /** per-vertex shader flags: 0 static, 1 waving foliage (leaves), 2 waving plant (pivots at its base) */
   flags: Float32Array;
+  /** alpha multiplier for the translucent pass; 1 for opaque/cutout geometry */
+  alpha: Float32Array;
   /** atlas cell of the quad (u0, v0, uw, vh); greedy quads repeat their uv inside this rect */
   tile: Float32Array;
   index: Uint32Array;
@@ -22,6 +24,9 @@ export interface MeshBuffers {
 
 export interface MeshResult {
   opaque: MeshBuffers;
+  cutout: MeshBuffers;
+  translucent: MeshBuffers;
+  /** Water keeps its ripple/reflection shader but participates in the transparent render sort. */
   water: MeshBuffers;
   light: Uint8Array;
 }
@@ -67,11 +72,12 @@ class Builder {
   light: number[] = [];
   color: number[] = [];
   flags: number[] = [];
+  alpha: number[] = [];
   tile: number[] = [];
   index: number[] = [];
   vcount = 0;
 
-  quad(px: number[], uvs: number[], lights: number[][], col: number[], flip: boolean, flag: number, cell: number[]): void {
+  quad(px: number[], uvs: number[], lights: number[][], col: number[], flip: boolean, flag: number, cell: number[], alpha = 1): void {
     // Every quad carries its own atlas cell and stores UVs in that cell's local 0..N space.
     // Without this, non-greedy faces sampled absolute atlas UVs and could hit the neighbouring tile
     // at a face edge (especially when magnified or viewed with mipmaps enabled).
@@ -82,6 +88,7 @@ class Builder {
       this.light.push(lights[i][0], lights[i][1], lights[i][2]);
       this.color.push(col[0], col[1], col[2]);
       this.flags.push(flag);
+      this.alpha.push(alpha);
       this.tile.push(t0, t1, t2, t3);
     }
     const v = this.vcount;
@@ -97,6 +104,7 @@ class Builder {
       light: new Float32Array(this.light),
       color: new Float32Array(this.color),
       flags: new Float32Array(this.flags),
+      alpha: new Float32Array(this.alpha),
       tile: new Float32Array(this.tile),
       index: new Uint32Array(this.index),
     };
@@ -109,7 +117,12 @@ export class Region {
   sky = new Uint8Array(PW * PW * H);
   blk = new Uint8Array(PW * PW * H);
   private tops = new Int16Array(PW * PW);
+  /** Reused ring queue plus an in-queue bitset; light can improve a voxel more than once. */
   private queue = new Int32Array(PW * PW * H);
+  private queued = new Uint8Array(PW * PW * H);
+  private queueHead = 0;
+  private queueTail = 0;
+  private queueCount = 0;
 
   load(src: ChunkSource, cx: number, cz: number): void {
     this.blocks.fill(0);
@@ -130,9 +143,9 @@ export class Region {
     const { blocks, sky, blk } = this;
     sky.fill(0);
     blk.fill(0);
+    this.queued.fill(0);
+    this.resetQueue();
     const tops = this.tops;
-    const queue = this.queue;
-    let qh = 0, qt = 0;
     // sky columns
     for (let x = 0; x < PW; x++) for (let z = 0; z < PW; z++) {
       const base = (x * PW + z) * H;
@@ -144,7 +157,7 @@ export class Region {
         const at = ATTEN[id];
         if (at) { l = Math.max(0, l - at); }
         sky[base + y] = l;
-        if (l < 15 && l > 0) queue[qt++] = base + y;
+        if (l < 15 && l > 0) this.enqueue(base + y);
         if (l === 0) { y--; break; }
       }
       tops[x * PW + z] = y; // first opaque (or -1)
@@ -158,49 +171,63 @@ export class Region {
       if (z > 0) lim = Math.max(lim, tops[x * PW + z - 1]);
       if (z < PW - 1) lim = Math.max(lim, tops[x * PW + z + 1]);
       const base = (x * PW + z) * H;
-      for (let y = t + 1; y <= lim && y < H; y++) if (sky[base + y] === 15) queue[qt++] = base + y;
+      for (let y = t + 1; y <= lim && y < H; y++) if (sky[base + y] === 15) this.enqueue(base + y);
     }
-    this.bfs(sky, queue, qh, qt);
+    this.bfs(sky);
     // block light
-    qh = 0; qt = 0;
+    this.resetQueue();
     for (let i = 0; i < blocks.length; i++) {
       const l = LIGHT[blocks[i]];
-      if (l) { blk[i] = l; queue[qt++] = i; }
+      if (l) { blk[i] = l; this.enqueue(i); }
     }
-    this.bfs(blk, queue, qh, qt);
+    this.bfs(blk);
   }
 
-  private bfs(arr: Uint8Array, queue: Int32Array, qh: number, qt: number): void {
-    const blocks = this.blocks;
-    const maxQ = queue.length;
-    while (qh < qt) {
-      const i = queue[qh++];
+  private resetQueue(): void {
+    this.queueHead = 0;
+    this.queueTail = 0;
+    this.queueCount = 0;
+  }
+
+  /** Enqueue at most once until a voxel is processed. This bounds live entries by the voxel count. */
+  private enqueue(i: number): void {
+    if (this.queued[i]) return;
+    this.queued[i] = 1;
+    this.queue[this.queueTail] = i;
+    if (++this.queueTail === this.queue.length) this.queueTail = 0;
+    this.queueCount++;
+  }
+
+  private bfs(arr: Uint8Array): void {
+    while (this.queueCount > 0) {
+      const i = this.queue[this.queueHead];
+      if (++this.queueHead === this.queue.length) this.queueHead = 0;
+      this.queueCount--;
+      this.queued[i] = 0;
       const l = arr[i];
       if (l <= 1) continue;
       const y = i % H;
       const col = (i - y) / H;
       const z = col % PW;
       const x = (col - z) / PW;
-      // neighbours
-      if (y < H - 1) this.spread(arr, i + 1, l, queue, qt, maxQ) && qt++;
-      if (y > 0) this.spread(arr, i - 1, l, queue, qt, maxQ) && qt++;
-      if (z < PW - 1) this.spread(arr, i + H, l, queue, qt, maxQ) && qt++;
-      if (z > 0) this.spread(arr, i - H, l, queue, qt, maxQ) && qt++;
-      if (x < PW - 1) this.spread(arr, i + PW * H, l, queue, qt, maxQ) && qt++;
-      if (x > 0) this.spread(arr, i - PW * H, l, queue, qt, maxQ) && qt++;
-      void blocks;
+      if (y < H - 1) this.spread(arr, i + 1, l);
+      if (y > 0) this.spread(arr, i - 1, l);
+      if (z < PW - 1) this.spread(arr, i + H, l);
+      if (z > 0) this.spread(arr, i - H, l);
+      if (x < PW - 1) this.spread(arr, i + PW * H, l);
+      if (x > 0) this.spread(arr, i - PW * H, l);
     }
   }
 
-  private spread(arr: Uint8Array, n: number, l: number, queue: Int32Array, qt: number, maxQ: number): boolean {
+  private spread(arr: Uint8Array, n: number, l: number): void {
     const id = this.blocks[n];
-    if (OPAQUE[id]) return false;
+    if (OPAQUE[id]) return;
     const nl = l - 1 - ATTEN[id];
-    if (nl > arr[n]) {
-      arr[n] = nl;
-      if (qt < maxQ) { queue[qt] = n; return true; }
-    }
-    return false;
+    if (nl <= arr[n]) return;
+    arr[n] = nl;
+    // If already waiting, its next turn reads this stronger value. If it was processed before,
+    // enqueue it again so an overlapping stronger source can finish propagating through the region.
+    this.enqueue(n);
   }
 }
 
@@ -234,6 +261,8 @@ export interface MeshParams {
   leavesFast: boolean;
   /** baked sun-shadow strength multiplier: 0 off, 0.5 low, 1 high */
   shadowMul: number;
+  /** coarse live sunlight direction; changes trigger a worker remesh, never a per-frame upload */
+  sunDir?: Readonly<SunDirection>;
   /** ambient-occlusion strength 0..1 */
   aoMul: number;
 }
@@ -241,11 +270,14 @@ export const DEFAULT_MESH_PARAMS: MeshParams = { smoothLevel: 2, biomeBlend: 2, 
 
 export function meshChunk(region: Region, cx: number, cz: number, smooth: boolean, greedy = true, params?: Partial<MeshParams>): MeshResult {
   const mp = { ...DEFAULT_MESH_PARAMS, ...params };
+  const sunDir = mp.sunDir ?? SUN_DIR;
   const smoothLevel = params?.smoothLevel ?? (smooth ? 2 : 0);
   const useSmooth = smoothLevel > 0;
   const aoEff = mp.aoMul * (smoothLevel >= 2 ? 1 : smoothLevel === 1 ? 0.4 : 0);
   const { blocks, sky, blk, biomes } = region;
   const opaque = new Builder();
+  const cutout = new Builder();
+  const translucent = new Builder();
   const water = new Builder();
   const ox = cx * S, oz = cz * S;
   const lightOut = new Uint8Array(S * S * H);
@@ -264,10 +296,10 @@ export function meshChunk(region: Region, cx: number, cz: number, smooth: boolea
     colCache[o] = r / n; colCache[o + 1] = g / n; colCache[o + 2] = b / n;
     colCache[o + 3] = fr / n; colCache[o + 4] = fg / n; colCache[o + 5] = fb / n;
   }
-  // Sun visibility is baked here rather than sampled per frame: the shadow of a block is a property
-  // of the terrain, and the terrain is exactly what this function already has in hand. One heightmap
+  // Sun visibility is baked here rather than ray-marched per frame. World supplies a quantized
+  // daylight direction, and requests another worker mesh only after the sun moves enough to matter. One heightmap
   // over the padded region makes each test 18 comparisons instead of a per-vertex voxel march.
-  const sunMap = new SunHeightMap(PW);
+  const sunMap = new SunHeightMap(PW, sunDir);
   sunMap.build((x, y, z) => {
     const i = ((x + P) * PW + (z + P)) * H + y;
     if (i < 0 || i >= blocks.length) return false;
@@ -305,10 +337,10 @@ export function meshChunk(region: Region, cx: number, cz: number, smooth: boolea
           const L = [l, l, l, l];
           const a = 0.15, b2 = 0.85;
           const wave = def.needsSupport ? 2 : 0; // plants sway from their base; static crosses (ladders etc.) do not
-          opaque.quad([wx + a, wy, wz + a, wx + b2, wy, wz + b2, wx + b2, wy + 1, wz + b2, wx + a, wy + 1, wz + a], uvs, L, tint, false, wave, cell);
-          opaque.quad([wx + b2, wy, wz + b2, wx + a, wy, wz + a, wx + a, wy + 1, wz + a, wx + b2, wy + 1, wz + b2], uvs, L, tint, false, wave, cell);
-          opaque.quad([wx + a, wy, wz + b2, wx + b2, wy, wz + a, wx + b2, wy + 1, wz + a, wx + a, wy + 1, wz + b2], uvs, L, tint, false, wave, cell);
-          opaque.quad([wx + b2, wy, wz + a, wx + a, wy, wz + b2, wx + a, wy + 1, wz + b2, wx + b2, wy + 1, wz + a], uvs, L, tint, false, wave, cell);
+          cutout.quad([wx + a, wy, wz + a, wx + b2, wy, wz + b2, wx + b2, wy + 1, wz + b2, wx + a, wy + 1, wz + a], uvs, L, tint, false, wave, cell);
+          cutout.quad([wx + b2, wy, wz + b2, wx + a, wy, wz + a, wx + a, wy + 1, wz + a, wx + b2, wy + 1, wz + b2], uvs, L, tint, false, wave, cell);
+          cutout.quad([wx + a, wy, wz + b2, wx + b2, wy, wz + a, wx + b2, wy + 1, wz + a, wx + a, wy + 1, wz + b2], uvs, L, tint, false, wave, cell);
+          cutout.quad([wx + b2, wy, wz + a, wx + a, wy, wz + b2, wx + a, wy + 1, wz + b2, wx + b2, wy + 1, wz + a], uvs, L, tint, false, wave, cell);
           continue;
         }
 
@@ -319,7 +351,8 @@ export function meshChunk(region: Region, cx: number, cz: number, smooth: boolea
           const above = blocks[ri + 1];
           box = above === id ? null : [0, 0, 0, 1, 0.875, 1];
         }
-        const target = id === B.WATER ? water : opaque;
+        const target = id === B.WATER ? water : def.renderType === 'cutout' ? cutout : def.renderType === 'translucent' ? translucent : opaque;
+        const renderAlpha = def.renderType === 'translucent' ? def.renderAlpha : 1;
         const fullCube = box === null;
         const leafy = def.tint && def.name.endsWith('leaves') ? (mp.leavesFast ? 0 : 1) : 0;
 
@@ -400,7 +433,7 @@ export function meshChunk(region: Region, cx: number, cz: number, smooth: boolea
             // Weighting by `facing` rather than applying a flat multiplier is what stops the world
             // reading as overcast: a flat multiplier darkened every face in the same patches by the
             // same amount, so shaded ground and shaded cave walls looked identical.
-            const facing = Math.max(0, face.n[0] * SUN_DIR.x + face.n[1] * SUN_DIR.y + face.n[2] * SUN_DIR.z);
+            const facing = Math.max(0, face.n[0] * sunDir.x + face.n[1] * sunDir.y + face.n[2] * sunDir.z);
             const shadeOut = 1 - (1 - sunVis) * facing * (1 - SUN_SHADOW) * mp.shadowMul;
             const aoShade = 1 - (1 - AO_CURVE[ao]) * aoEff;
             lightsTmp[k][2] = aoShade * face.shade * shadeOut;
@@ -420,7 +453,7 @@ export function meshChunk(region: Region, cx: number, cz: number, smooth: boolea
             greedyMask[f].push(lx, y, lz, tile, lightsTmp[0][0], lightsTmp[0][1], lightsTmp[0][2], leafy);
             continue;
           }
-          target.quad(pxTmp, uvTmp, lightsTmp, useTint, flip, leafy, cell);
+          target.quad(pxTmp, uvTmp, lightsTmp, useTint, flip, leafy, cell, renderAlpha);
         }
       }
     }
@@ -500,5 +533,5 @@ export function meshChunk(region: Region, cx: number, cz: number, smooth: boolea
       }
     }
   }
-  return { opaque: opaque.build(), water: water.build(), light: lightOut };
+  return { opaque: opaque.build(), cutout: cutout.build(), translucent: translucent.build(), water: water.build(), light: lightOut };
 }

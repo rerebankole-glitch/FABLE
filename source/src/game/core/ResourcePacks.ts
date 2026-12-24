@@ -13,6 +13,7 @@ import { ITEMS } from '../items/Items';
 import { BIOMES, leafTint } from '../world/Biomes';
 import { setPackIconLookup, invalidateIcons } from '../items/Icons';
 import { invalidateItemModels } from '../items/ItemModel';
+import { invalidateHeldArt } from '../renderer/FirstPerson';
 import { ENTITY_MAP, paletteFromPng, setEntityPalette, clearEntityPalettes, entityPaletteCount } from './PackEntities';
 import { settings } from './Settings';
 import { store } from '../../ui/store';
@@ -250,6 +251,7 @@ function applyToAtlas(): number {
 function applyToItems(): void {
   invalidateIcons();
   invalidateItemModels(); // extruded 3D item models are built from the icons, so they go too
+  invalidateHeldArt(); // ... and so is what the first-person viewmodel reads off the sprites (where a tool's handle is)
   store.bump();
 }
 

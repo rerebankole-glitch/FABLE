@@ -85,6 +85,26 @@ export function chunkKey(cx: number, cz: number): string {
   return cx + ',' + cz;
 }
 
+/**
+ * The same chunk, as a number, for the in-memory chunk stores (World.chunks, the mesher
+ * worker's chunk store).
+ *
+ * chunkKey() builds "cx,cz" as a brand new string every time it is called, and block lookups call
+ * it for every single block: collision for every body on every physics step, lighting, meshing,
+ * mob AI line-of-sight. It was the most allocated value in a frame and kept the garbage collector
+ * running inside the frame budget on weak machines. A number key allocates nothing and hashes as
+ * an integer.
+ *
+ * Exact, not hashed: chunk coordinates are bounded far inside +-2^20 (that is +-16 million blocks),
+ * so the result stays well below 2^53 and no two chunks can ever share a key.
+ *
+ * Save files still use chunkKey()'s string -- persisted world edits are keyed "cx,cz" and the
+ * void dimension "v:cx,cz", and that format must not change.
+ */
+export function chunkIndex(cx: number, cz: number): number {
+  return (cx + 0x100000) * 0x200000 + (cz + 0x100000);
+}
+
 export function blockIndex(x: number, y: number, z: number): number {
   return ((x & 15) << 11) | ((z & 15) << 7) | y;
 }

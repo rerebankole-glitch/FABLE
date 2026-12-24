@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isWaterSurface, WATER_RENDER_LAYER } from './RenderLayers';
 
 /**
  * Post-processing for the shader pack. Everything here is optional and every stage is skipped when its
@@ -100,6 +101,8 @@ export class PostFX {
   }
 
   private sceneRT: THREE.WebGLRenderTarget;
+  /** Water-only color alpha mask plus surface depth, rendered on demand for SSR. */
+  private waterMaskRT: THREE.WebGLRenderTarget;
   private brightRT: THREE.WebGLRenderTarget;
   private blurRT: THREE.WebGLRenderTarget;
   private bloomRT: THREE.WebGLRenderTarget;
@@ -128,6 +131,14 @@ export class PostFX {
     this.sceneRT.depthTexture = new THREE.DepthTexture(2, 2);
     this.sceneRT.depthTexture.format = THREE.DepthFormat;
     this.sceneRT.depthTexture.type = THREE.UnsignedIntType;
+    this.waterMaskRT = mk(2, 2, true);
+    this.waterMaskRT.texture.minFilter = THREE.NearestFilter;
+    this.waterMaskRT.texture.magFilter = THREE.NearestFilter;
+    this.waterMaskRT.depthTexture = new THREE.DepthTexture(2, 2);
+    this.waterMaskRT.depthTexture.format = THREE.DepthFormat;
+    this.waterMaskRT.depthTexture.type = THREE.UnsignedIntType;
+    this.waterMaskRT.depthTexture.minFilter = THREE.NearestFilter;
+    this.waterMaskRT.depthTexture.magFilter = THREE.NearestFilter;
     this.brightRT = mk(2, 2, false);
     this.blurRT = mk(2, 2, false);
     this.bloomRT = mk(2, 2, false);
@@ -249,6 +260,8 @@ export class PostFX {
         uniform float uGrade;       // filmic grade master (0/1)
         uniform float uTime;
         uniform sampler2D tDepth;
+        uniform sampler2D tWaterMask;
+        uniform sampler2D tWaterDepth;
         uniform mat4 uProjInv;
         uniform mat4 uProj;
         uniform vec2 uTexel;
@@ -263,34 +276,60 @@ export class PostFX {
         varying vec2 vUv;
         ${FILMIC}
         float linDepth(vec2 uv) { float d = texture2D(tDepth, uv).x; return (uCamNear * uCamFar) / max(uCamFar - d * (uCamFar - uCamNear), 0.0001); }
-        vec3 viewPosOf(vec2 uv) { vec4 p = uProjInv * vec4(uv * 2.0 - 1.0, texture2D(tDepth, uv).x * 2.0 - 1.0, 1.0); return p.xyz / max(p.w, 0.0001); }
+        vec3 viewPosAt(vec2 uv, float depth) { vec4 p = uProjInv * vec4(uv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0); return p.xyz / max(p.w, 0.0001); }
+        vec3 viewPosOf(vec2 uv) { return viewPosAt(uv, texture2D(tDepth, uv).x); }
 
         void main() {
           vec3 c = texture2D(tScene, vUv).rgb;
 
-          // ---- screen-space reflections: reflect the view ray about the depth-derived normal and
-          // march it through the depth buffer; a hit blends the reflected scene colour by fresnel.
+          // ---- screen-space water reflections: use a water-only depth/mask pass for the source
+          // surface, then march against the scene depth. Restricting the source to water avoids
+          // reflecting every block edge and lets the existing Fresnel sky reflection fill SSR misses.
           if (uSsr > 0.001) {
-            vec3 vp = viewPosOf(vUv);
+            float sourceWater = texture2D(tWaterMask, vUv).a;
+            float sourceWaterDepth = texture2D(tWaterDepth, vUv).x;
+            // Derivatives are evaluated across the full SSR-enabled pass, not inside a water-only
+            // divergent branch, so the depth-derived surface normal is well-defined on WebGL.
+            vec3 vp = viewPosAt(vUv, sourceWaterDepth);
             vec3 sn = normalize(cross(dFdx(vp), dFdy(vp)));
             vec3 vd = normalize(vp);
             if (dot(sn, -vd) < 0.0) sn = -sn;
-            vec3 refl = reflect(vd, sn);
-            if (refl.z < -0.02) {
-              vec3 rp = vp + refl * 0.8;
-              float hit = 0.0;
-              vec3 hitCol = vec3(0.0);
-              for (int i = 1; i <= 14; i++) {
-                vec4 sp = uProj * vec4(rp, 1.0);
-                vec2 suv = sp.xy / max(sp.w, 0.0001) * 0.5 + 0.5;
-                if (sp.w < 0.0 || suv.x < 0.001 || suv.x > 0.999 || suv.y < 0.001 || suv.y > 0.999) break;
-                float rd = -rp.z;
-                float sd = -viewPosOf(suv).z;
-                if (rd > sd + 0.3 && rd < sd + 6.0) { hit = 1.0; hitCol = texture2D(tScene, suv).rgb; break; }
-                rp += refl * (0.5 + 0.55 * float(i));
+            float sourceSceneDepth = texture2D(tDepth, vUv).x;
+            float sourceWaterZ = -vp.z;
+            float sourceSceneZ = sourceSceneDepth < 0.9999 ? -viewPosAt(vUv, sourceSceneDepth).z : uCamFar;
+            float waterVisible = sourceSceneDepth >= 0.9999 || sourceWaterZ <= sourceSceneZ + 0.02 ? 1.0 : 0.0;
+            if (sourceWater > 0.01 && waterVisible > 0.5) {
+              vec3 refl = reflect(vd, sn);
+              if (refl.z < -0.02) {
+                vec3 rp = vp + refl * 0.8;
+                float hit = 0.0;
+                vec3 hitCol = vec3(0.0);
+                float edgeFade = 1.0;
+                for (int i = 1; i <= 14; i++) {
+                  vec4 sp = uProj * vec4(rp, 1.0);
+                  vec2 suv = sp.xy / max(sp.w, 0.0001) * 0.5 + 0.5;
+                  if (sp.w < 0.0 || suv.x < 0.001 || suv.x > 0.999 || suv.y < 0.001 || suv.y > 0.999) break;
+                  float sceneDepth = texture2D(tDepth, suv).x;
+                  float sampleWater = texture2D(tWaterMask, suv).a;
+                  float sampleWaterDepth = texture2D(tWaterDepth, suv).x;
+                  float waterOccluded = sceneDepth < 0.9999 && sampleWater > 0.01 && sampleWaterDepth > sceneDepth ? 1.0 : 0.0;
+                  // Do not feed visible water back into itself; when a block occludes water, however,
+                  // the block remains a valid reflection hit and its scene-depth result wins.
+                  if (sceneDepth < 0.9999 && (sampleWater < 0.01 || waterOccluded > 0.5)) {
+                    float rd = -rp.z;
+                    float sd = -viewPosAt(suv, sceneDepth).z;
+                    if (rd > sd + 0.3 && rd < sd + 6.0) {
+                      hit = 1.0;
+                      hitCol = texture2D(tScene, suv).rgb;
+                      edgeFade = smoothstep(0.0, 0.06, min(min(suv.x, suv.y), min(1.0 - suv.x, 1.0 - suv.y)));
+                      break;
+                    }
+                  }
+                  rp += refl * (0.5 + 0.55 * float(i));
+                }
+                float fres = pow(1.0 - max(dot(-vd, sn), 0.0), 2.0);
+                c = mix(c, hitCol, hit * edgeFade * sourceWater * uSsr * (0.2 + 0.6 * fres));
               }
-              float fres = pow(1.0 - max(dot(-vd, sn), 0.0), 2.0);
-              c = mix(c, hitCol, hit * uSsr * (0.2 + 0.6 * fres));
             }
           }
 
@@ -412,7 +451,8 @@ export class PostFX {
         uSunScreen: { value: new THREE.Vector2(-10, -10) }, uSunEnergy: { value: 0 },
         uSunColor: { value: new THREE.Color(1, 0.9, 0.7) }, uGlare: { value: 1 }, uGrade: { value: 1 },
         uTime: { value: 0 },
-        tDepth: { value: null }, uProjInv: { value: new THREE.Matrix4() }, uProj: { value: new THREE.Matrix4() },
+        tDepth: { value: null }, tWaterMask: { value: this.waterMaskRT.texture }, tWaterDepth: { value: this.waterMaskRT.depthTexture },
+        uProjInv: { value: new THREE.Matrix4() }, uProj: { value: new THREE.Matrix4() },
         uTexel: { value: new THREE.Vector2(1 / 256, 1 / 256) }, uCamNear: { value: 0.05 }, uCamFar: { value: 600 },
         uFxaa: { value: 0 }, uMotion: { value: 0 }, uMotionDir: { value: new THREE.Vector2() },
         uDof: { value: 0 }, uFocus: { value: 64 }, uSsr: { value: 0 },
@@ -435,6 +475,7 @@ export class PostFX {
     if (w === this.w && h === this.h) return;
     this.w = w; this.h = h;
     this.sceneRT.setSize(w, h);
+    this.waterMaskRT.setSize(w, h);
     this.brightRT.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1));
     this.blurRT.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1));
     this.bloomRT.setSize(Math.max(1, w >> 1), Math.max(1, h >> 1));
@@ -449,6 +490,9 @@ export class PostFX {
     r.clear();
     r.render(scene, camera);
 
+    // SSR is opt-in; when active, render only tagged water meshes to a separate depth/mask target.
+    // This extra scene pass is completely skipped for every other graphics configuration.
+    const hasWaterMask = this.screenSpaceReflections && this.waterMaskPass(scene, camera);
     const bloomTex = this.bloomPass();
     if (this.volumetrics) this.volumetricPass(camera);
 
@@ -489,6 +533,8 @@ export class PostFX {
     }
     const pc = camera as THREE.PerspectiveCamera;
     this.compMat.uniforms.tDepth.value = this.sceneRT.depthTexture;
+    this.compMat.uniforms.tWaterMask.value = this.waterMaskRT.texture;
+    this.compMat.uniforms.tWaterDepth.value = this.waterMaskRT.depthTexture;
     (this.compMat.uniforms.uProjInv.value as THREE.Matrix4).copy(pc.projectionMatrixInverse);
     (this.compMat.uniforms.uProj.value as THREE.Matrix4).copy(pc.projectionMatrix);
     (this.compMat.uniforms.uTexel.value as THREE.Vector2).set(1 / Math.max(1, this.w), 1 / Math.max(1, this.h));
@@ -499,9 +545,66 @@ export class PostFX {
     (this.compMat.uniforms.uMotionDir.value as THREE.Vector2).copy(this.motionDirVec);
     this.compMat.uniforms.uDof.value = this.depthOfField;
     this.compMat.uniforms.uFocus.value = f.focusDist;
-    this.compMat.uniforms.uSsr.value = this.screenSpaceReflections ? 1 : 0;
+    this.compMat.uniforms.uSsr.value = hasWaterMask ? 1 : 0;
     r.setRenderTarget(null);
     r.render(this.scene, this.cam);
+  }
+
+  /**
+   * Render tagged water meshes alone, retaining their animated vertex displacement in the original
+   * water material. The material is switched to no-blend/depth-write for this pass so alpha becomes
+   * a binary-ish mask and the nearest water surface gets a usable depth value.
+   */
+  private waterMaskPass(scene: THREE.Scene, camera: THREE.Camera): boolean {
+    const waterMeshes: THREE.Mesh[] = [];
+    scene.traverse((object) => { if (isWaterSurface(object)) waterMeshes.push(object); });
+    if (waterMeshes.length === 0) return false;
+
+    const r = this.renderer;
+    const previousTarget = r.getRenderTarget();
+    const previousLayerMask = camera.layers.mask;
+    const previousClearColor = r.getClearColor(new THREE.Color()).clone();
+    const previousClearAlpha = r.getClearAlpha();
+    const states = new Map<THREE.Material, { blending: THREE.Blending; depthWrite: boolean; depthTest: boolean; colorWrite: boolean }>();
+    for (const mesh of waterMeshes) {
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const material of materials) {
+        if (!states.has(material)) states.set(material, {
+          blending: material.blending, depthWrite: material.depthWrite, depthTest: material.depthTest, colorWrite: material.colorWrite,
+        });
+      }
+    }
+
+    let rendered = false;
+    try {
+      r.setRenderTarget(this.waterMaskRT);
+      r.setClearColor(0x000000, 0);
+      r.clear(true, true, true);
+      camera.layers.set(WATER_RENDER_LAYER);
+      for (const material of states.keys()) {
+        material.blending = THREE.NoBlending;
+        material.depthWrite = true;
+        material.depthTest = true;
+        material.colorWrite = true;
+      }
+      r.render(scene, camera);
+      rendered = true;
+    } catch {
+      // SSR is an optional quality feature; a failed mask pass should fall back to the water shader's
+      // sky reflection rather than interrupting the whole frame.
+      rendered = false;
+    } finally {
+      for (const [material, state] of states) {
+        material.blending = state.blending;
+        material.depthWrite = state.depthWrite;
+        material.depthTest = state.depthTest;
+        material.colorWrite = state.colorWrite;
+      }
+      camera.layers.mask = previousLayerMask;
+      r.setClearColor(previousClearColor, previousClearAlpha);
+      r.setRenderTarget(previousTarget);
+    }
+    return rendered;
   }
 
   /** bright-pass + two separable blurs into bloomRT, and a very wide blur into wideRT. */
@@ -557,7 +660,7 @@ export class PostFX {
   }
 
   dispose(): void {
-    for (const rt of [this.sceneRT, this.brightRT, this.blurRT, this.bloomRT, this.wideRT]) rt.dispose();
+    for (const rt of [this.sceneRT, this.waterMaskRT, this.brightRT, this.blurRT, this.bloomRT, this.wideRT]) rt.dispose();
     this.brightMat.dispose(); this.blurMat.dispose(); this.volMat.dispose(); this.compMat.dispose(); this.quad.geometry.dispose();
   }
 }

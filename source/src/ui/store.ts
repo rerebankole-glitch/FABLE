@@ -4,7 +4,7 @@ import { settings } from '../game/core/Settings';
 import { speakText } from '../game/core/Speech';
 import { audio } from '../game/audio/Audio';
 
-export type Screen = 'menu' | 'singleplayer' | 'create' | 'multiplayer' | 'realms' | 'friends' | 'settings' | 'marketplace' | 'language' | 'credits' | 'loading' | 'game';
+export type Screen = 'menu' | 'singleplayer' | 'create' | 'multiplayer' | 'friends' | 'settings' | 'marketplace' | 'language' | 'credits' | 'loading' | 'game';
 export type SettingsEntryPage = 'main' | 'character' | 'accessibility';
 
 export type Overlay =

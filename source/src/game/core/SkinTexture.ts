@@ -13,6 +13,18 @@ export const SKIN_W = 64;
 
 const canvasCache = new Map<string, HTMLCanvasElement>();
 const busy = new Map<string, Promise<void>>();
+const MAX_CACHED_SKINS = 12;
+
+/** Small LRU: uploaded 512px sheets can consume megabytes each, so old previews must not pile up. */
+function rememberSkin(url: string, canvas: HTMLCanvasElement): void {
+  canvasCache.delete(url);
+  canvasCache.set(url, canvas);
+  while (canvasCache.size > MAX_CACHED_SKINS) {
+    const oldest = canvasCache.keys().next().value;
+    if (oldest === undefined) break;
+    canvasCache.delete(oldest);
+  }
+}
 
 export interface SkinInfo {
   url: string;
@@ -142,7 +154,7 @@ export function prepareSkinCanvas(url: string): Promise<void> {
         const img = await loadImageEl(url);
         if (!img.width || !img.height) return;
         const c = img.width === img.height ? bakeSquare(img) : img.width === img.height * 2 ? convertClassic(img) : null;
-        if (c) canvasCache.set(url, c);
+        if (c) rememberSkin(url, c);
       } catch { /* unreadable / CORS-blocked: leave missing */ }
       finally { busy.delete(url); }
     })();
@@ -155,7 +167,11 @@ export function prepareSkinCanvas(url: string): Promise<void> {
 export function getSkinCanvas(url: string): HTMLCanvasElement | null {
   if (!url) return null;
   const hit = canvasCache.get(url);
-  if (hit) return hit;
+  if (hit) {
+    canvasCache.delete(url);
+    canvasCache.set(url, hit);
+    return hit;
+  }
   void prepareSkinCanvas(url);
   return null;
 }
@@ -178,7 +194,7 @@ export async function loadSkinFile(file: File): Promise<SkinLoadResult> {
       return { ok: false, error: 'Use a 64, 128, 256 or 512px square PNG/JPEG skin, or a 64x32 classic skin.' };
     }
     const canvas = img.width === img.height ? bakeSquare(img) : convertClassic(img);
-    canvasCache.set(url, canvas);
+    rememberSkin(url, canvas);
     return { ok: true, skin: { url, name: file.name, slim: guessSlim(canvas), canvas } };
   } catch {
     return { ok: false, error: 'Could not decode that image.' };
@@ -498,12 +514,12 @@ export function activeSkinCanvas(): HTMLCanvasElement | null {
   if (st.skinPreset && st.skinPreset !== 'custom') {
     const preset = presetById(st.skinPreset);
     if (st.headwear && st.headwear !== 'none') {
-      return customAvatarSkinCanvas(preset.skin, preset.hair, preset.shirt, preset.pants, !!preset.slim, st.headwear);
+      return customAvatarSkinCanvas(preset.skin, preset.hair, preset.shirt, preset.pants, !!preset.slim, st.headwear, preset.id);
     }
     return builtinSkinCanvas(preset);
   }
   const sk = st.skin ?? { skin: '#d8a878', hair: '#5a3a22', shirt: '#3f6f9f', pants: '#3b3b5a' };
-  return customAvatarSkinCanvas(sk.skin, sk.hair, sk.shirt, sk.pants, st.skinSlim, st.headwear || 'none');
+  return customAvatarSkinCanvas(sk.skin, sk.hair, sk.shirt, sk.pants, st.skinSlim, st.headwear || 'none', st.skinStyle);
 }
 
 export function activeSkinSlim(): boolean {
@@ -520,5 +536,5 @@ export function activeSkinKey(): string {
   if (st.skinUrl) return 'u|' + st.skinUrl + (st.skinSlim ? '|s' : '|w') + '|' + hw;
   if (st.skinPreset && st.skinPreset !== 'custom') return 'p|' + st.skinPreset + '|' + hw;
   const sk = st.skin ?? { skin: '#d8a878', hair: '#5a3a22', shirt: '#3f6f9f', pants: '#3b3b5a' };
-  return 'c|' + sk.skin + '|' + sk.hair + '|' + sk.shirt + '|' + sk.pants + '|' + (st.skinSlim ? 's' : 'w') + '|' + hw;
+  return 'c|' + (st.skinStyle || 'steve') + '|' + sk.skin + '|' + sk.hair + '|' + sk.shirt + '|' + sk.pants + '|' + (st.skinSlim ? 's' : 'w') + '|' + hw;
 }

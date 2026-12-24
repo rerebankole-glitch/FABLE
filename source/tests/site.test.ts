@@ -86,6 +86,8 @@ console.log('=== downloadable single-file build');
   if (siteExists('game/fable.html')) {
     const html = readSite('game/fable.html');
     ok(html.includes('<script type="module">'), 'single-file build keeps module semantics');
+    ok(html.includes('Fullscreen'), 'single-file build includes the title-screen fullscreen shortcut');
+    ok(!html.includes('Minecraft Realms'), 'single-file build excludes the Minecraft Realms menu');
     ok(html.length > 1_000_000, `single-file build is self-contained (${(html.length / 1024 / 1024).toFixed(2)} MB)`);
     ok(!/(?:src|href)="\.?\/?assets\//.test(html), 'single-file build does not reference ./assets/');
   }
@@ -95,6 +97,25 @@ console.log('=== downloadable single-file build');
   ok((sourceLanding.match(/href="game\/fable\.html" download="fable\.html"/g) ?? []).length >= 2, 'source landing page exposes the download in its header and hero');
   ok(!sourceLanding.includes('assets/shot-title.webp'), 'source gallery does not show the stale title-screen capture');
   if (process.env.FABLE_SITE_DIR) ok(!landing.includes('assets/shot-title.webp'), 'deployed gallery does not show the stale title-screen capture');
+}
+
+console.log('=== responsive site and accessible play gate');
+{
+  const landing = read('source/site/index.html');
+  const play = read('source/site/play.html');
+  const privacy = read('source/site/privacy.html');
+  const styles = read('source/site/style.css');
+  ok(landing.includes('class="skip-link" href="#main"') && landing.includes('<main id="main">'), 'landing page has a working skip link');
+  ok(landing.includes('<details class="mobile-nav">') && landing.includes('aria-label="Sections, mobile"'), 'landing page has a native mobile section menu');
+  ok(landing.includes('<h1 class="hero-title">'), 'landing page has a descriptive primary heading');
+  ok(landing.includes('assets/shot-marketplace.svg') && existsSync(at('source/site/assets/shot-marketplace.svg')), 'landing gallery includes the updated Marketplace screenshot');
+  ok(landing.includes('<dialog class="screen-lightbox"') && landing.includes('lightbox-prev') && landing.includes('lightbox-next'), 'screenshot gallery has an accessible lightbox and navigation controls');
+  ok(landing.includes('lightbox.showModal()') && landing.includes("event.key === 'ArrowRight'"), 'screenshot lightbox supports click and keyboard navigation');
+  ok(styles.includes('@media (max-width: 580px)') && styles.includes('.site-home .hero'), 'landing page has a dedicated small-screen layout');
+  ok(styles.includes('.site-home .screen-lightbox') && styles.includes('image-rendering: pixelated'), 'site uses pixel-art framing and responsive lightbox styling');
+  ok(play.includes('role="progressbar"') && play.includes('aria-valuenow="0"') && play.includes('aria-live="polite"'), 'play gate exposes accessible loading status');
+  ok(play.includes('class="skip-link" href="#game"') && play.includes('class="play-gate-title" id="play-gate-title"'), 'play page has a skip link and named main landmark');
+  ok(privacy.includes('<h1>Privacy<small>'), 'privacy page has a primary heading');
 }
 
 console.log('=== manifest icons exist');

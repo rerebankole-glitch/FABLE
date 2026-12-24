@@ -23,9 +23,19 @@ export interface MarketLanguage {
 
 const en: Dict = {
   marketplace: 'Marketplace', back: 'Back', done: 'Done', reset: 'Reset', save_equip: 'Save & Equip', language: 'Language',
-  search_placeholder: 'Search skins…', available_balance: 'Available Balance', fable_coins: 'Fable Coins', free_claims: 'Free Claims',
+  search_placeholder: 'Search the Marketplace…', available_balance: 'Available Balance', fable_coins: 'Fable Coins', free_claims: 'Free Claims',
+  nav_all: 'All Creations', nav_worlds: 'Worlds & Maps', nav_library: 'My Library', nav_categories: 'Categories',
   nav_skins: 'Skins & Outfits', nav_dressing: 'Dressing Room', nav_packs: 'Resource Packs', nav_shaders: 'Shader Add-ons',
-  nav_mods: 'Client Mods', nav_themes: 'Store Themes', nav_coins: 'Get Coins (Free)',
+  nav_mods: 'Client Mods', nav_modpacks: 'Modpacks', nav_themes: 'Store Themes', nav_coins: 'Get Coins (Free)',
+  store_subtitle: 'FABLE · FREE CREATOR STORE', sort_filter: 'Sort & Filter', sort_skins: 'Sort skins',
+  sort_popular: 'Filter: Popular', sort_alphabetical: 'Alphabetical', sort_free: 'Free first',
+  worlds_intro: 'Your saved FABLE worlds on this device. World data never leaves your browser.', manage_worlds: 'Manage Worlds',
+  day: 'Day', seed: 'Seed', not_played: 'Not played yet', open_worlds: 'Open Worlds',
+  empty_worlds: 'No saved worlds yet', empty_worlds_note: 'Create a world and its preview will appear here.',
+  create_world: 'Create a World', worlds_local_note: 'Saved worlds stay on this device. Use Singleplayer to open or export them.',
+  library_intro: 'Your unlocked skins and installed extras, saved locally on this device.', browse_skins: 'Browse Skins',
+  owned_skins: 'Owned Skins', active_mods: 'Active Mods', active_pack: 'Active Resource Pack', built_in_art: 'FABLE default',
+  footer_back: 'Back to Title', footer_coins: 'Get Free Coins', footer_creator: 'Creator Studio', footer_settings: 'Marketplace Settings',
   new: 'New', popular: 'Popular', free: 'Free', owned: 'Owned', equipped: 'Equipped', installed: 'Installed',
   equip: 'Equip', unlock_equip: 'Unlock & Equip', not_enough_coins: 'Not Enough Coins', import_skin: 'Import Skin PNG',
   install_free: 'Install Free', uninstall: 'Uninstall', save_zip: 'Save .zip', download_png: 'Download PNG',
@@ -413,7 +423,9 @@ const zhTW: Dict = {
 };
 
 function lang(name: string, native: string, dict: Dict): MarketLanguage {
-  return { name, native, dict };
+  // Materialise English fallback values in each dictionary so direct dictionary consumers and
+  // diagnostics see the same complete vocabulary as mt(), while local translations win.
+  return { name, native, dict: { ...en, ...dict } };
 }
 
 /**

@@ -3,6 +3,7 @@ import { T } from './Tiles';
 export type ToolKind = 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'sword' | 'mace' | 'spear' | 'trident' | 'none';
 export type SoundKind = 'grass' | 'stone' | 'wood' | 'sand' | 'gravel' | 'snow' | 'glass' | 'cloth' | 'liquid' | 'plant' | 'metal' | 'leaves';
 export type Shape = 'cube' | 'cross' | 'box' | 'liquid' | 'none';
+export type BlockRenderType = 'opaque' | 'cutout' | 'translucent';
 
 export interface Drop {
   item: string;
@@ -21,6 +22,10 @@ export interface BlockDef {
   box?: number[];
   solid: boolean;
   opaque: boolean;
+  /** GPU pass: opaque depth-writing, alpha-tested cutout, or alpha-blended translucent. */
+  renderType: BlockRenderType;
+  /** Additional alpha multiplier for the translucent pass (water uses its own shader control). */
+  renderAlpha: number;
   hardness: number;
   tool: ToolKind;
   tier: number;
@@ -99,6 +104,8 @@ function def(id: number, name: string, label: string, o: Partial<BlockDef> & { t
     box: o.box,
     solid: o.solid ?? true,
     opaque: o.opaque ?? (o.shape === undefined || o.shape === 'cube'),
+    renderType: o.renderType ?? (o.shape === 'cross' ? 'cutout' : 'opaque'),
+    renderAlpha: o.renderAlpha ?? 1,
     hardness: o.hardness ?? 1,
     tool: o.tool ?? 'none',
     tier: o.tier ?? 0,
@@ -132,9 +139,9 @@ def(B.CLAY, 'clay', 'Clay', { tiles: all(T.clay), hardness: 0.6, tool: 'shovel',
 def(B.MUD, 'mud', 'Mud', { tiles: all(T.mud), hardness: 0.5, tool: 'shovel', sound: 'gravel' });
 def(B.SNOW_BLOCK, 'snow_block', 'Snow Block', { tiles: all(T.snow), hardness: 0.2, tool: 'shovel', sound: 'snow', drops: [drop('snowball', 4, 4)] });
 def(B.SNOW_GRASS, 'snowy_grass', 'Snowy Grass', { tiles: tbs(T.snow, T.dirt, T.snow_grass_side), hardness: 0.6, tool: 'shovel', sound: 'grass', drops: [drop('dirt')], hasItem: false });
-def(B.ICE, 'ice', 'Ice', { tiles: all(T.ice), hardness: 0.5, tool: 'pickaxe', sound: 'glass', opaque: false, attenuate: 1, cullSame: true, drops: [] });
-def(B.PACKED_ICE, 'packed_ice', 'Packed Ice', { tiles: all(T.packed_ice), hardness: 0.5, tool: 'pickaxe', sound: 'glass' });
-def(B.WATER, 'water', 'Water', { tiles: all(T.water), shape: 'liquid', solid: false, opaque: false, replaceable: true, hasItem: false, attenuate: 2, cullSame: true, sound: 'liquid', hardness: -1 });
+def(B.ICE, 'ice', 'Ice', { tiles: all(T.ice), hardness: 0.5, tool: 'pickaxe', sound: 'glass', opaque: false, attenuate: 1, cullSame: true, renderType: 'translucent', renderAlpha: 0.56, drops: [] });
+def(B.PACKED_ICE, 'packed_ice', 'Packed Ice', { tiles: all(T.packed_ice), hardness: 0.5, tool: 'pickaxe', sound: 'glass', opaque: false, attenuate: 1, cullSame: true, renderType: 'translucent', renderAlpha: 0.78 });
+def(B.WATER, 'water', 'Water', { tiles: all(T.water), shape: 'liquid', solid: false, opaque: false, replaceable: true, hasItem: false, attenuate: 2, cullSame: true, renderType: 'translucent', sound: 'liquid', hardness: -1 });
 def(B.LAVA, 'lava', 'Lava', { tiles: all(T.lava), shape: 'liquid', solid: false, opaque: false, replaceable: true, hasItem: false, light: 15, cullSame: true, sound: 'liquid', hardness: -1 });
 def(B.BEDROCK, 'bedrock', 'Bedrock', { tiles: all(T.bedrock), hardness: -1 });
 def(B.SANDSTONE, 'sandstone', 'Sandstone', { tiles: tbs(T.sandstone_top, T.sandstone_top, T.sandstone_side), hardness: 0.8, tool: 'pickaxe', tier: 1 });
@@ -185,7 +192,7 @@ planks(B.POPLAR_PLANKS, 'poplar_planks', 'Poplar Planks', T.birch_planks);
 
 const leaves = (id: number, name: string, label: string, t: number, sapling: string) =>
   def(id, name, label, {
-    tiles: all(t), hardness: 0.2, tool: 'hoe', sound: 'leaves', opaque: false, tint: true, attenuate: 1, flammable: true,
+    tiles: all(t), hardness: 0.2, tool: 'hoe', sound: 'leaves', opaque: false, tint: true, attenuate: 1, cullSame: true, renderType: 'cutout', flammable: true,
     drops: [drop(sapling, 1, 1, 0.06), drop('apple', 1, 1, 0.03), drop('stick', 1, 2, 0.03)],
   });
 leaves(B.OAK_LEAVES, 'oak_leaves', 'Oak Leaves', T.oak_leaves, 'oak_sapling');
@@ -219,7 +226,7 @@ def(B.CINNABAR_BLOCK, 'cinnabar_block', 'Cinnabar Block', { tiles: all(T.terraco
 def(B.MOSSY_COBBLESTONE, 'mossy_cobblestone', 'Mossy Cobblestone', { tiles: all(T.mossy_cobblestone), hardness: 2, tool: 'pickaxe', tier: 1 });
 def(B.STONE_BRICKS, 'stone_bricks', 'Stone Bricks', { tiles: all(T.stone_bricks), hardness: 1.5, tool: 'pickaxe', tier: 1 });
 def(B.BRICKS, 'bricks', 'Bricks', { tiles: all(T.bricks), hardness: 2, tool: 'pickaxe', tier: 1 });
-def(B.GLASS, 'glass', 'Glass', { tiles: all(T.glass), hardness: 0.3, sound: 'glass', opaque: false, cullSame: true, drops: [] });
+def(B.GLASS, 'glass', 'Glass', { tiles: all(T.glass), hardness: 0.3, sound: 'glass', opaque: false, cullSame: true, renderType: 'translucent', renderAlpha: 0.9, drops: [] });
 def(B.WOOL, 'wool', 'Wool', { tiles: all(T.wool), hardness: 0.8, sound: 'cloth', flammable: true });
 // 16 dyed wool blocks. Same hardness/sound/flags as plain wool; only the tile differs.
 for (const [suffix, tile] of [
@@ -245,7 +252,7 @@ for (const suffix of [
   const label = suffix.replace(/_/g, ' ').replace(/\b\w/g, (m) => m.toUpperCase());
   const glassId = (B as unknown as Record<string, number>)['STAINED_GLASS_' + upper];
   def(glassId, 'stained_glass_' + suffix, label + ' Stained Glass', {
-    tiles: all((T as unknown as Record<string, number>)['stained_glass_' + suffix]), hardness: 0.3, sound: 'glass', opaque: false, cullSame: true, drops: [],
+    tiles: all((T as unknown as Record<string, number>)['stained_glass_' + suffix]), hardness: 0.3, sound: 'glass', opaque: false, cullSame: true, renderType: 'translucent', renderAlpha: 0.9, drops: [],
   });
   const carpetId = (B as unknown as Record<string, number>)['CARPET_' + upper];
   def(carpetId, 'carpet_' + suffix, label + ' Carpet', {
@@ -273,10 +280,10 @@ def(B.DOOR_UPPER_X, 'door_upper_x', 'Door', { tiles: all(T.door_top), shape: 'bo
 def(B.BED, 'bed', 'Bed', { tiles: tbs(T.bed_top, T.oak_planks, T.bed_side), shape: 'box', box: [0, 0, 0, 1, 0.5625, 1], opaque: false, hardness: 0.3, sound: 'cloth', flammable: true });
 def(B.STRAW_BED, 'straw_bed', 'Straw Bed', { tiles: tbs(T.wheat_3, T.oak_planks, T.wheat_3), shape: 'box', box: [0, 0, 0, 1, 0.5625, 1], opaque: false, hardness: 0.3, sound: 'cloth', flammable: true });
 def(B.CUSHION, 'cushion', 'Cushion', { tiles: all(T.wool), shape: 'box', box: [0.0625, 0, 0.0625, 0.9375, 0.25, 0.9375], opaque: false, hardness: 0.2, sound: 'cloth', flammable: true });
-def(B.BRITTLE_ICE, 'brittle_ice', 'Brittle Ice', { tiles: all(T.ice), hardness: 0.15, tool: 'pickaxe', sound: 'glass', opaque: false, attenuate: 1, cullSame: true, drops: [drop('ice')] });
-def(B.BLUE_ICE, 'blue_ice', 'Blue Ice', { tiles: all(T.blue_ice), hardness: 2.8, tool: 'pickaxe', tier: 1, sound: 'glass' });
+def(B.BRITTLE_ICE, 'brittle_ice', 'Brittle Ice', { tiles: all(T.ice), hardness: 0.15, tool: 'pickaxe', sound: 'glass', opaque: false, attenuate: 1, cullSame: true, renderType: 'translucent', renderAlpha: 0.48, drops: [drop('ice')] });
+def(B.BLUE_ICE, 'blue_ice', 'Blue Ice', { tiles: all(T.blue_ice), hardness: 2.8, tool: 'pickaxe', tier: 1, sound: 'glass', opaque: false, attenuate: 1, cullSame: true, renderType: 'translucent', renderAlpha: 0.68 });
 // Temporary surface left by a Cold Sulfur Cube; it is non-inventory and melts back into water.
-def(B.FROSTED_ICE, 'frosted_ice', 'Frosted Ice', { tiles: all(T.frosted_ice), hardness: 0.5, tool: 'pickaxe', sound: 'glass', opaque: false, attenuate: 1, cullSame: true, hasItem: false, drops: [] });
+def(B.FROSTED_ICE, 'frosted_ice', 'Frosted Ice', { tiles: all(T.frosted_ice), hardness: 0.5, tool: 'pickaxe', sound: 'glass', opaque: false, attenuate: 1, cullSame: true, renderType: 'translucent', renderAlpha: 0.62, hasItem: false, drops: [] });
 def(B.JUKEBOX, 'jukebox', 'Jukebox', { tiles: tbs(T.barrel_top, T.oak_planks, T.barrel_side), hardness: 2, tool: 'axe', sound: 'wood', flammable: true });
 def(B.RUNE_ALTAR, 'rune_altar', 'Rune Altar', { tiles: tbs(T.altar_top, T.voidstone, T.altar_side), shape: 'box', box: [0, 0, 0, 1, 0.75, 1], opaque: false, hardness: 5, tool: 'pickaxe', tier: 1, light: 7 });
 

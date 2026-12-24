@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="theme-color" content="#1a1410" />
+  <meta name="theme-color" content="#0c130f" />
   <title>FABLE — a voxel adventure for the browser</title>
   <meta name="description" content="FABLE is an original open-world voxel adventure that runs in your browser. Explore 20 biomes, mine, craft, build, survive the night and face the Void Wyrm. Free to play, installable, and available offline after its game assets are cached." />
   <link rel="canonical" href="./" />
@@ -36,7 +36,8 @@
   }
   </script>
 </head>
-<body>
+<body class="site-body site-home">
+  <a class="skip-link" href="#main">Skip to content</a>
   <header class="top">
     <div class="wrap">
       <a class="brand" href="./"><img src="assets/icon.svg" alt="" width="28" height="28" />FABLE</a>
@@ -47,33 +48,49 @@
         <a href="#multiplayer">Multiplayer</a>
         <a href="#faq">FAQ</a>
       </nav>
+      <details class="mobile-nav">
+        <summary aria-label="Toggle section menu">Menu</summary>
+        <nav aria-label="Sections, mobile">
+          <a href="#features">Features</a>
+          <a href="#screens">Screenshots</a>
+          <a href="#controls">Controls</a>
+          <a href="#multiplayer">Multiplayer</a>
+          <a href="#faq">FAQ</a>
+        </nav>
+      </details>
       <a class="btn ghost download-nav" href="game/fable.html" download="fable.html" aria-label="Download the single-file FABLE game">Download</a>
       <a class="btn green" href="play.html">Play now</a>
     </div>
   </header>
 
-  <main>
+  <main id="main">
     <section class="hero" id="top">
       <div class="wrap">
-        <div>
+        <div class="hero-copy">
+          <p class="eyebrow">An original voxel adventure · Free to play</p>
           <img class="hero-logo" src="assets/logo.svg" alt="FABLE" width="592" height="200" />
-          <p class="tagline">A voxel adventure for the browser.</p>
-          <p class="lede">Dig into an endless procedurally generated world. Mine, craft, build, farm, fight what comes out at night and go looking for the Void Realm — all in your browser, with an installable PWA and offline play after the game assets are cached.</p>
+          <h1 class="hero-title">Big skies.<br /><span>Wild places.</span></h1>
+          <p class="tagline">Build a little. Wander a lot.</p>
+          <p class="lede">Find a river bend, raise a cabin, and see what the night brings. FABLE is an original open-world sandbox with procedural biomes, survival, crafting and a realm waiting beyond the portal — right in your browser.</p>
           <div class="cta">
-            <a class="btn big green" href="play.html">Play fullscreen</a>
-            <a class="btn big ghost" href="game/fable.html" download="fable.html" aria-label="Download FABLE as one self-contained HTML file">Download single-file</a>
-            <small>Free to play. No account or purchase required. Install FABLE as a PWA; once its game assets are cached, you can keep playing offline in this browser.</small>
+            <a class="btn big green" href="play.html">Start exploring <span aria-hidden="true">↗</span></a>
+            <a class="btn big ghost" href="game/fable.html" download="fable.html" aria-label="Download FABLE as one self-contained HTML file">Download the game</a>
+            <small>No account. No purchase. Install the PWA and play offline after the game assets are cached.</small>
           </div>
-          <div class="badges" role="group" aria-label="Platforms">
-            <span class="badge">Chrome · Edge · Firefox · Safari</span>
-            <span class="badge">Windows · macOS · Linux</span>
-            <span class="badge">Android · iPad (touch controls)</span>
-            <span class="badge">Gamepad-free, keyboard &amp; mouse</span>
+          <div class="hero-stats" aria-label="Game highlights">
+            <span><strong>20</strong> biomes</span>
+            <span><strong>100+</strong> items</span>
+            <span><strong>∞</strong> seeds to explore</span>
+          </div>
+          <div class="badges" role="group" aria-label="Supported platforms">
+            <span class="badge">Desktop · tablet · phone</span>
+            <span class="badge">Keyboard, mouse &amp; touch</span>
             <span class="badge">Installable PWA</span>
           </div>
         </div>
         <div class="hero-shot">
-          <div class="frame"><img src="assets/shot-overworld.webp" alt="Overworld vista in FABLE: forested hills, a birch grove and a river seen from the air" width="960" height="540" loading="eager" /></div>
+          <div class="frame"><img src="assets/shot-overworld.webp" alt="In-game view across a sunlit forest, rolling hills, a village and a winding river" width="960" height="540" loading="eager" /></div>
+          <div class="shot-label"><span class="shot-dot" aria-hidden="true"></span> A new world, every seed</div>
         </div>
       </div>
     </section>
@@ -85,7 +102,7 @@
           <div class="card"><img class="ico" src="assets/icon.svg" alt="" /><h3>An endless world</h3><p>Simplex-noise continents with rivers, 20 biomes from snowy peaks to mushroom fields, caves, ores, villages, temples, towers, shipwrecks and dungeons. Every seed is different.</p></div>
           <div class="card"><h3>Mine, craft, build</h3><p>90+ block types and 100+ items. Hardness and tool tiers, a 2×2 pocket grid plus the 3×3 crafting table, furnaces, a recipe book that shows you what you can make right now, chests and barrels.</p></div>
           <div class="card"><h3>Survive the night</h3><p>Health, hunger, armour and a shield you can raise with Sneak. Eleven creatures: peaceful herds by day, stalkers, archers, crawlers and flyers by night, guardians underground and the Void Wyrm at the end.</p></div>
-          <div class="card"><h3>A living sky</h3><p>Sun, moon and stars, weather with rain and storms, sunsets that colour the fog, day/night lighting that reaches into caves — and an optional shader pack with waving leaves, water reflections, god rays, bloom and colour grading.</p></div>
+          <div class="card"><h3>A living sky</h3><p>Sun, moon and stars, weather with rain and storms, sunsets that colour the fog, day/night lighting that reaches into caves — with Fast, Fancy and Fabulous graphics modes for effects including waving leaves, water reflections, god rays, bloom and colour grading.</p></div>
           <div class="card"><h3>Creative &amp; spectator</h3><p>Flat or normal worlds, cheats and commands, a tabbed creative catalogue with search, flight, and quality presets from Low (integrated GPUs) to Ultra.</p></div>
           <div class="card"><h3>Yours to keep</h3><p>Worlds save automatically in the browser and can be exported to a file and imported anywhere. Keyboard rebinding, GUI scale, colour-blind-safe outlines, reduced flashing and a text-scale option are built in.</p></div>
         </div>
@@ -94,13 +111,14 @@
 
     <section id="screens">
       <div class="wrap">
-        <h2>Screenshots<small>Captured in-game at default settings. Click to open full size.</small></h2>
+        <h2>In-game Screens &amp; Marketplace<small>Explore FABLE's worlds and storefront preview. Select any tile to view it full size.</small></h2>
         <div class="gallery">
           <figure><a href="assets/shot-mining.webp"><div class="frame"><img src="assets/shot-mining.webp" alt="First-person view holding an iron pickaxe in a forest" width="960" height="540" loading="lazy" /></div></a><figcaption>Punching trees, holding tools — the arm and tool swing with every hit.</figcaption></figure>
           <figure><a href="assets/shot-sunset.webp"><div class="frame"><img src="assets/shot-sunset.webp" alt="Sunset over a lake with the sky turning orange and pink" width="960" height="540" loading="lazy" /></div></a><figcaption>Sunset with the shader pack on.</figcaption></figure>
           <figure><a href="assets/shot-night.webp"><div class="frame"><img src="assets/shot-night.webp" alt="Night scene with stars over dark trees" width="960" height="540" loading="lazy" /></div></a><figcaption>Night falls. Light a torch.</figcaption></figure>
           <figure><a href="assets/shot-inventory.webp"><div class="frame"><img src="assets/shot-inventory.webp" alt="Survival inventory with armour slots, player preview, 2 by 2 crafting and shield slot" width="960" height="540" loading="lazy" /></div></a><figcaption>Survival inventory: armour, off-hand shield, pocket crafting and the recipe book.</figcaption></figure>
           <figure><a href="assets/shot-creative.webp"><div class="frame"><img src="assets/shot-creative.webp" alt="Creative mode item catalogue with category tabs and search" width="960" height="540" loading="lazy" /></div></a><figcaption>Creative catalogue with tabs and search.</figcaption></figure>
+          <figure><a href="assets/shot-marketplace.svg"><div class="frame"><img src="assets/shot-marketplace.svg" alt="FABLE Marketplace preview with featured original skins, category tabs, coin balance, filters and search" width="1280" height="720" loading="lazy" /></div></a><figcaption>Featured storefront with original skins, local coins, filters and category navigation.</figcaption></figure>
         </div>
       </div>
     </section>
@@ -113,12 +131,14 @@
             <caption class="sr">Default keyboard controls</caption>
             <tbody>
             <tr><td>Move / jump</td><td><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> <kbd>Space</kbd></td></tr>
-            <tr><td>Sprint / sneak (raise shield)</td><td><kbd>Shift</kbd> / <kbd>Ctrl</kbd></td></tr>
+            <tr><td>Sprint / sneak (raise shield)</td><td><kbd>Ctrl</kbd> / <kbd>Shift</kbd></td></tr>
             <tr><td>Mine / place or use</td><td>Left / right mouse</td></tr>
-            <tr><td>Inventory / drop item</td><td><kbd>E</kbd> / <kbd>Q</kbd></td></tr>
+            <tr><td>Pick block (Creative)</td><td>Middle mouse</td></tr>
+            <tr><td>Inventory / drop item or stack</td><td><kbd>E</kbd> / <kbd>Q</kbd> · <kbd>Ctrl</kbd>+<kbd>Q</kbd> stack</td></tr>
             <tr><td>Hotbar</td><td><kbd>1</kbd>–<kbd>9</kbd> or mouse wheel</td></tr>
             <tr><td>Chat and commands</td><td><kbd>T</kbd> then <code>/help</code></td></tr>
             <tr><td>Fly (Creative)</td><td>Double-tap <kbd>Space</kbd> or <kbd>F</kbd></td></tr>
+            <tr><td>Swap hands / advancements</td><td><kbd>G</kbd> / <kbd>L</kbd></td></tr>
             <tr><td>Debug overlay / perspective</td><td><kbd>F3</kbd> / <kbd>F5</kbd></td></tr>
             <tr><td>Fullscreen</td><td><kbd>F11</kbd> (or the button on the title screen)</td></tr>
             <tr><td>Pause</td><td><kbd>Esc</kbd></td></tr>
@@ -173,8 +193,50 @@
       <span><a href="play.html">Play</a> · <a href="privacy.html">Privacy</a> · <a href="#top">Top</a></span>
     </div>
   </footer>
+
+  <dialog class="screen-lightbox" id="screen-lightbox" aria-labelledby="lightbox-caption">
+    <form method="dialog" class="lightbox-close-wrap"><button class="btn" aria-label="Close image preview">Close <kbd>Esc</kbd></button></form>
+    <div class="lightbox-stage"><img id="lightbox-image" alt="" /></div>
+    <div class="lightbox-footer">
+      <button type="button" class="btn" id="lightbox-prev" aria-label="Previous screenshot">← Previous</button>
+      <p id="lightbox-caption" aria-live="polite"></p>
+      <button type="button" class="btn" id="lightbox-next" aria-label="Next screenshot">Next →</button>
+    </div>
+  </dialog>
+
   <script>
     if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(function () {});
+    var mobileMenu = document.querySelector('.mobile-nav');
+    if (mobileMenu) mobileMenu.querySelectorAll('a').forEach(function (link) {
+      link.addEventListener('click', function () { mobileMenu.open = false; });
+    });
+
+    var galleryLinks = Array.from(document.querySelectorAll('.gallery a'));
+    var lightbox = document.getElementById('screen-lightbox');
+    var lightboxImage = document.getElementById('lightbox-image');
+    var lightboxCaption = document.getElementById('lightbox-caption');
+    var lightboxIndex = 0;
+    function showGalleryImage(index) {
+      lightboxIndex = (index + galleryLinks.length) % galleryLinks.length;
+      var link = galleryLinks[lightboxIndex];
+      var thumbnail = link.querySelector('img');
+      var caption = link.closest('figure').querySelector('figcaption');
+      lightboxImage.src = link.href;
+      lightboxImage.alt = thumbnail.alt;
+      lightboxCaption.textContent = (caption ? caption.textContent : thumbnail.alt) + ' · ' + (lightboxIndex + 1) + ' / ' + galleryLinks.length;
+    }
+    if (lightbox && typeof lightbox.showModal === 'function') {
+      galleryLinks.forEach(function (link, index) {
+        link.addEventListener('click', function (event) { event.preventDefault(); showGalleryImage(index); lightbox.showModal(); });
+      });
+      document.getElementById('lightbox-prev').addEventListener('click', function () { showGalleryImage(lightboxIndex - 1); });
+      document.getElementById('lightbox-next').addEventListener('click', function () { showGalleryImage(lightboxIndex + 1); });
+      lightbox.addEventListener('click', function (event) { if (event.target === lightbox) lightbox.close(); });
+      lightbox.addEventListener('keydown', function (event) {
+        if (event.key === 'ArrowLeft') { event.preventDefault(); showGalleryImage(lightboxIndex - 1); }
+        if (event.key === 'ArrowRight') { event.preventDefault(); showGalleryImage(lightboxIndex + 1); }
+      });
+    }
   </script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { store, useStore } from './ui/store';
-import { MainMenu, SinglePlayer, CreateWorld, Multiplayer, RealmsScreen, FriendsScreen, LanguageScreen, CreditsScreen } from './ui/Menus';
+import { MainMenu, SinglePlayer, CreateWorld, Multiplayer, FriendsScreen, LanguageScreen, CreditsScreen } from './ui/Menus';
 import { SkinMarketplace } from './ui/SkinMarketplace';
 import { SettingsScreen } from './ui/SettingsScreen';
 import { HUD, PauseMenu, DeathScreen, WinScreen, LoadingScreen } from './ui/HUD';
@@ -128,7 +128,6 @@ export default function App() {
       {screen === 'singleplayer' && <SinglePlayer />}
       {screen === 'create' && <CreateWorld />}
       {screen === 'multiplayer' && <Multiplayer />}
-      {screen === 'realms' && <RealmsScreen />}
       {screen === 'friends' && <FriendsScreen />}
       {screen === 'language' && <LanguageScreen />}
       {screen === 'credits' && <CreditsScreen />}

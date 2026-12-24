@@ -3,7 +3,7 @@ import { DIMENSIONS } from '../game/world/Dimensions';
 import { Btn, TextInput, Cycle, Toggle, Confirm } from './components';
 import { store, useStore } from './store';
 import { SaveManager, type WorldSummary } from '../game/save/SaveManager';
-import { t, settings } from '../game/core/Settings';
+import { t, settings, keyName } from '../game/core/Settings';
 import { MARKET_LANGUAGES, MARKET_LANGUAGE_CODES, mt } from './market-i18n';
 import type { Difficulty, GameMode, WorldType } from '../game/core/types';
 import { createWorld, joinServer, loadWorld } from './session';
@@ -61,7 +61,6 @@ export function MainMenu() {
         <nav className="main-menu-actions" aria-label="Primary menu">
           <Btn onClick={() => store.goto('singleplayer')}>{t('singleplayer')}</Btn>
           <Btn onClick={() => store.goto('multiplayer')}>{t('multiplayer')}</Btn>
-          <Btn onClick={() => store.goto('realms')}>{t('realms')}</Btn>
           <Btn onClick={() => store.goto('marketplace')}>{mt('marketplace')}</Btn>
         </nav>
         <nav className="main-menu-shortcuts" aria-label="Quick settings, social, and display">
@@ -314,31 +313,6 @@ export function CreateWorld() {
   );
 }
 
-export function RealmsScreen() {
-  const lastServer = readLastServer();
-  return (
-    <div className="menu-screen dirt-bg">
-      <div className="menu-header">{t('realms')}</div>
-      <div className="menu-center menu-scroll">
-        <div className="menu-list realms-panel">
-          <h2 className="menu-title">FABLE Realms</h2>
-          <p className="menu-text">Official Minecraft Realms accounts and hosted worlds are not connected to FABLE.</p>
-          <p className="menu-text small muted">For online play, connect to a self-hosted FABLE server. Enter a server address in Multiplayer, or save a friend's address in the Friends menu. LAN hosts can share their local address; browsers do not support automatic LAN discovery.</p>
-          {lastServer && <p className="menu-text small realms-last-server">Last server: <code>{lastServer}</code></p>}
-        </div>
-      </div>
-      <div className="menu-bottom">
-        <div className="menu-row">
-          {lastServer && <Btn onClick={() => { void joinServer(lastServer); }}>Join Last Server</Btn>}
-          <Btn onClick={() => store.goto('multiplayer')}>{t('multiplayer')}</Btn>
-          <Btn onClick={() => store.goto('friends')}>{t('friends')}</Btn>
-          <Btn onClick={() => store.back()}>{t('back')}</Btn>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function FriendsScreen() {
   const [friends, setFriends] = useState<SavedFriendServer[]>(readFriends);
   const [name, setName] = useState('');
@@ -484,6 +458,8 @@ export function LanguageScreen() {
 }
 
 export function CreditsContent() {
+  const keys = settings.value.keys;
+  const hotbar = Array.from({ length: 9 }, (_, i) => keyName(keys[`slot${i + 1}`])).join('/');
   return (
     <div className="credits-scroll" role="region" aria-label={t('credits')}>
       <div className="credits-roll">
@@ -498,8 +474,10 @@ export function CreditsContent() {
         <p>Rivers, biomes, caves, ores, villages, temples, shipwrecks, and dungeons.</p>
         <p>{DIMENSIONS.overworld.name} above; {DIMENSIONS.void.name} beyond the portal. Beware the Wyrm.</p>
         <h3>Controls</h3>
-        <p>WASD move · Space jump · Ctrl sprint · Shift sneak · E inventory · Q drop · T chat · Esc pause</p>
-        <p>Double-tap Space to fly in Creative.</p>
+        <p>{keyName(keys.forward)}/{keyName(keys.back)}/{keyName(keys.left)}/{keyName(keys.right)} move · {keyName(keys.jump)} jump · {keyName(keys.sprint)} sprint · {keyName(keys.sneak)} sneak</p>
+        <p>{keyName(keys.attack)} mine/attack · {keyName(keys.use)} use/place · {keyName(keys.pickBlock)} pick block · {hotbar} hotbar</p>
+        <p>{keyName(keys.inventory)} inventory · {keyName(keys.drop)} drop · {keyName(keys.chat)} chat · {keyName(keys.perspective)} perspective · {keyName(keys.swapHands)} swap hands · {keyName(keys.pause)} pause</p>
+        <p>{keyName(keys.fly)} flight in Creative, or double-tap {keyName(keys.jump)}.</p>
         <h3>Typeface</h3>
         <p>Fable Pixel is an original 8-pixel typeface made for this game (SIL Open Font License 1.1).</p>
         <h3>Thanks for playing!</h3>

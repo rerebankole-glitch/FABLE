@@ -38,7 +38,9 @@ const SPRINT_EXHAUSTION: Record<string, number> = { peaceful: 0.06, easy: 0.06, 
  * actually measures at the target height.
  */
 const GRAVITY = 32;
-const JUMP_VELOCITY = 8.67; // solved empirically against the real integrator: a 1.25-block apex // ~8.94: a 1.25-block apex, like vanilla
+const JUMP_VELOCITY = 8.67; // solved empirically against the real integrator: a 1.25-block apex, like vanilla
+const JUMP_BUFFER_SECONDS = 0.12;
+const COYOTE_SECONDS = 0.10;
 const FOOTSTEP_DISTANCE = 1.9;
 
 /** Jump exhaustion (walking jump; a sprint jump costs 4x this), same scaling. */
@@ -88,6 +90,9 @@ export class Player {
   private cactusTimer = 0;
   private drownTimer = 0;
   private autoJumpTimer = 0;
+  /** Forgiving edge timing: short input buffer before landing and coyote grace after leaving ground. */
+  private jumpBufferTimer = 0;
+  private coyoteTimer = 0;
   /** set by the game from settings; makes the player hop up one-block ledges while walking */
   autoJump = false;
   /** world rule: disable hunger-based and peaceful natural health regeneration */
@@ -157,7 +162,8 @@ export class Player {
     b.h = this.sneaking ? 1.5 : 1.8;
     b.stepHeight = this.flying ? 0 : 0.6;
     // Flight toggling by double-jump (creative)
-    if (inp.jump && !this.jumpHeld) {
+    const jumpPressed = inp.jump && !this.jumpHeld;
+    if (jumpPressed) {
       const now = performance.now();
       if (this.mode === 'creative' && now - this.lastJumpPress < 300) { this.flying = !this.flying; this.lastJumpPress = -1; }
       else this.lastJumpPress = now;
@@ -165,6 +171,15 @@ export class Player {
     this.jumpHeld = inp.jump;
     if (this.mode === 'spectator') this.flying = true;
     if (this.isSurvival) this.flying = false;
+    if (this.flying || this.mode === 'spectator' || b.inWater || b.onLadder) {
+      this.jumpBufferTimer = 0;
+      this.coyoteTimer = 0;
+    } else {
+      if (jumpPressed) this.jumpBufferTimer = JUMP_BUFFER_SECONDS;
+      else this.jumpBufferTimer = Math.max(0, this.jumpBufferTimer - dt);
+      if (b.onGround) this.coyoteTimer = COYOTE_SECONDS;
+      else this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
+    }
 
     // Movement intent
     let mx = inp.moveX, mz = inp.moveZ;
@@ -226,10 +241,12 @@ export class Player {
       b.vy -= GRAVITY * dt;
       if (b.vy < -60) b.vy = -60;
       this.autoJumpTimer -= dt;
-      const wantJump = inp.jump || (this.autoJump && moving && !this.sneaking && b.collidedH && this.autoJumpTimer <= 0 && canAutoJump(world, b, dirX, dirZ));
-      if (wantJump && b.onGround) {
+      const wantJump = inp.jump || this.jumpBufferTimer > 0 || (this.autoJump && moving && !this.sneaking && b.collidedH && this.autoJumpTimer <= 0 && canAutoJump(world, b, dirX, dirZ));
+      if (wantJump && (b.onGround || this.coyoteTimer > 0)) {
         b.vy = this.hasEffect('jump') ? 11.6 : JUMP_VELOCITY;
         b.onGround = false;
+        this.jumpBufferTimer = 0;
+        this.coyoteTimer = 0;
         this.exhaustion += this.sprinting ? JUMP_EXHAUSTION[this.difficulty] * 4 : JUMP_EXHAUSTION[this.difficulty];
         this.autoJumpTimer = 0.35;
         this.events.emit('sound', 'jump', 0.3);

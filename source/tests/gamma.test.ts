@@ -5,7 +5,9 @@
 // so with shaders on every midtone was lifted ~41% (linear 0.25 reached 0.75 instead of 0.53) and
 // the world looked washed out. PostFX's own comment claimed a LINEAR_OUT define handled this; the
 // define did not exist. These checks pin the contract so it cannot silently regress again.
-import { CHUNK_FRAG, SKY_FRAG, SHADERS_OFF, type ShaderFeatures } from '../src/game/renderer/Shaders';
+import * as THREE from 'three';
+import { CHUNK_VERT, CHUNK_FRAG, SKY_FRAG, SHADERS_OFF, type ShaderFeatures } from '../src/game/renderer/Shaders';
+import { isWaterSurface, markWaterSurface, WATER_RENDER_LAYER } from '../src/game/renderer/RenderLayers';
 import { shaderFeatures, postFxActive, DEFAULT_SETTINGS, effectiveEntityDistance, effectiveUiScale, smoothLevelOf, mesherParamsOf, migrateStoredSettings, graphicsModeOf, type Settings } from '../src/game/core/Settings';
 
 let pass = 0, fail = 0;
@@ -18,6 +20,18 @@ ok('chunk shader encodes exactly once in its source', (CHUNK_FRAG.match(/1\.0 \/
 ok('chunk shader clamps repeated UVs to the selected atlas tile',
   /clamp\(fract\(vUv\),\s*uTexelInset,\s*1\.0\s*-\s*uTexelInset\)/.test(CHUNK_FRAG) &&
   /texture2D\(uAtlas,\s*vTile\.xy\s*\+\s*cell\s*\*\s*vTile\.zw\)/.test(CHUNK_FRAG));
+ok('water vertex displacement uses smooth crossing waves', CHUNK_VERT.includes('waterWaveHeight(wp.xz, uTime)') && CHUNK_VERT.includes('dot(p, vec2(0.72, 0.32))'));
+ok('water shader derives a Fresnel normal and sky-gradient reflection', CHUNK_FRAG.includes('0.025 + 0.975 * pow(1.0 - ndv, 4.0)') && CHUNK_FRAG.includes('mix(uFogSkyHorizon, uFogSkyTop, skyT)'));
+const waterProbe = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
+markWaterSurface(waterProbe);
+const mainLayer = new THREE.Layers(); mainLayer.set(0);
+const reflectionLayer = new THREE.Layers(); reflectionLayer.set(WATER_RENDER_LAYER);
+const opaqueProbe = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial());
+ok('water keeps the main render layer and opts into its private reflection layer', waterProbe.layers.test(mainLayer) && waterProbe.layers.test(reflectionLayer));
+ok('the reflection layer excludes ordinary opaque geometry', !opaqueProbe.layers.test(reflectionLayer));
+ok('only explicitly tagged chunk water is collected for SSR', isWaterSurface(waterProbe) && !isWaterSurface(opaqueProbe));
+waterProbe.geometry.dispose(); (waterProbe.material as THREE.Material).dispose();
+opaqueProbe.geometry.dispose(); (opaqueProbe.material as THREE.Material).dispose();
 
 // ---- the flag must track the PostFX predicate exactly, across the whole settings space
 const mk = (o: Partial<Settings>): Settings => ({ ...DEFAULT_SETTINGS, ...o } as Settings);

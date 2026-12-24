@@ -75,6 +75,25 @@ console.log('=== a wall casts a shadow along the sun, not against it');
   ok(wall.visible(fx, 60.5, fz) === 1, 'far downwind, past the end of the shadow, the ground is lit');
 }
 
+console.log('=== the cast-shadow heading follows the daylight direction');
+{
+  const eastSun = SUN_DIR;
+  const westSun = { x: -SUN_DIR.x, y: SUN_DIR.y, z: SUN_DIR.z };
+  const buildWall = (sun: typeof eastSun): SunHeightMap => {
+    const map = new SunHeightMap(48, sun);
+    map.build((x, y, z) => (x === 24 && z === 24) ? y <= 80 : y <= 60, 0, 0, 256);
+    return map;
+  };
+  const eastMap = buildWall(eastSun);
+  const westMap = buildWall(westSun);
+  const eastDownwind = [24 - eastSun.x * 8, 24 - eastSun.z * 8] as const;
+  const westDownwind = [24 - westSun.x * 8, 24 - westSun.z * 8] as const;
+  ok(eastMap.visible(eastDownwind[0], 60.5, eastDownwind[1]) < 1, 'the positive-X daylight heading shadows its downwind probe');
+  ok(westMap.visible(westDownwind[0], 60.5, westDownwind[1]) < 1, 'the reversed daylight heading shadows the opposite downwind probe');
+  ok(eastMap.visible(westDownwind[0], 60.5, westDownwind[1]) === 1 && westMap.visible(eastDownwind[0], 60.5, eastDownwind[1]) === 1,
+    'changing the sun direction reverses which side of the pillar is shadowed');
+}
+
 console.log('=== leaves do not cast a column shadow');
 {
   // Ground at y=60 everywhere, plus a leaf canopy from y=70..80 on top of it.

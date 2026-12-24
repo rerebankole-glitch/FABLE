@@ -68,6 +68,26 @@ expectError('tile index outside the atlas', 'blocks', () => {
   const old = b.tiles[0]; b.tiles[0] = 99999;
   return () => { b.tiles[0] = old; };
 });
+expectError('missing canonical block registry slot', 'blocks', () => {
+  const i = BLOCKS.findIndex((x) => x && x.name === 'stone');
+  const old = BLOCKS[i]; BLOCKS[i] = undefined as never;
+  return () => { BLOCKS[i] = old; };
+});
+expectError('unknown chunk render pass', 'blocks', () => {
+  const b = BLOCKS.find((x) => x && x.name === 'stone')!;
+  const old = b.renderType; b.renderType = 'unknown' as typeof old;
+  return () => { b.renderType = old; };
+});
+expectError('translucent block marked as light-opaque', 'blocks', () => {
+  const b = BLOCKS.find((x) => x && x.name === 'glass')!;
+  const old = b.opaque; b.opaque = true;
+  return () => { b.opaque = old; };
+});
+expectError('block item without its canonical block id', 'items', () => {
+  const item = [...ITEMS.values()].find((it) => it.type === 'block')!;
+  const old = item.block; item.block = undefined;
+  return () => { item.block = old; };
+});
 expectError('stackable tool', 'stacking', () => {
   const t = [...ITEMS.values()].find((i) => i.tool)!;
   const old = t.maxStack; t.maxStack = 64;

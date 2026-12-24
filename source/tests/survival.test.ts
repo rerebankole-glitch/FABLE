@@ -130,7 +130,7 @@ console.log('=== Freezing and cold exposure');
 }
 
 // ---- getting-started checklist -------------------------------------------------------------
-import { CHECKLIST, evaluateChecklist, checklistProgress } from '../src/game/crafting/Checklist';
+import { CHECKLIST, evaluateChecklist, checklistProgress, newlyCompletedChecklist } from '../src/game/crafting/Checklist';
 import { ITEMS } from '../src/game/items/Items';
 
 console.log('=== getting-started checklist');
@@ -149,6 +149,12 @@ console.log('=== getting-started checklist');
   const withLog = evaluateChecklist(new Map([['oak_log', 3]]), new Set(['oak_log']));
   ok(withLog[0].done, 'a log completes "punch a tree"');
   ok(withLog[1].current, 'the next incomplete step becomes current');
+  const firstRewards = newlyCompletedChecklist(new Set(), withLog);
+  ok(firstRewards.length === 1 && firstRewards[0].id === 'wood', 'newly finished goal is rewarded once');
+  ok(newlyCompletedChecklist(new Set(['wood']), withLog).length === 0, 'restored progress does not repeat a reward');
+  const tableOutOfOrder = evaluateChecklist(new Map(), new Set(['crafting_table']));
+  const outOfOrderReward = newlyCompletedChecklist(new Set(), tableOutOfOrder);
+  ok(outOfOrderReward.length === 1 && outOfOrderReward[0].id === 'table', 'reward follows the actual completed goal, even out of order');
 
   // spending the table must NOT un-tick it: `seen` remembers it
   const spent = evaluateChecklist(new Map(), new Set(['oak_log', 'oak_planks', 'crafting_table']));

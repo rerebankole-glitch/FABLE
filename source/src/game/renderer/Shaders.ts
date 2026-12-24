@@ -14,7 +14,8 @@ import { TILE_PX } from '../blocks/Tiles';
 export const CHUNK_VERT = /* glsl */ `
 attribute vec3 aLight;   // sky, block, ao*shade
 attribute vec3 aColor;
-attribute float aFlags;  // 1 = waving foliage (anchored at the bottom), 2 = waving tall plant (both ends), 0 = static
+attribute float aFlags;  // 1 = waving foliage (anchored at the bottom), 2 = waving tall plant (both ends)
+attribute float aAlpha;  // per-block alpha multiplier on the translucent material, 0 = static
 // Greedy meshing merges N coplanar faces of the same block into one quad whose uv runs 0..N. aTile
 // carries that quad's atlas cell (origin.xy, size.zw) so the fragment shader can wrap the repeated
 // uv back inside the cell instead of smearing across neighbouring tiles.
@@ -23,21 +24,28 @@ varying vec2 vUv;
 varying vec4 vTile;
 varying vec3 vLight;
 varying vec3 vColor;
+varying float vAlpha;
 varying float vFogDepth;
 varying vec3 vWorldPos;
 varying vec3 vViewDir;
 uniform float uTime;
 uniform int uWater;
 uniform float uWind;
+float waterWaveHeight(vec2 p, float t) {
+  float a = dot(p, vec2(0.72, 0.32)) + t * 0.85;
+  float b = dot(p, vec2(-0.28, 0.66)) - t * 0.62;
+  return sin(a) * 0.04 + sin(b) * 0.025 - 0.05;
+}
 void main() {
   vUv = uv;
   vTile = aTile;
   vLight = aLight;
   vColor = aColor;
+  vAlpha = aAlpha;
   vec3 p = position;
   vec4 wp = modelMatrix * vec4(p, 1.0);
   if (uWater == 1) {
-    wp.y += sin(wp.x * 0.9 + uTime * 1.6) * 0.04 + cos(wp.z * 1.1 + uTime * 1.3) * 0.04 - 0.05;
+    wp.y += waterWaveHeight(wp.xz, uTime);
   }
 #ifdef WAVE
   if (aFlags > 0.5) {
@@ -77,12 +85,14 @@ uniform float uWaterOpacity; // settings water transparency 0..1 (water material
 uniform float uReflect;      // settings water-reflection strength 0..1 (water material only)
 uniform float uDynLight;     // settings dynamic lighting 0/1: block-light (torch/lava) contribution
 uniform int uWater;
+uniform float uTranslucent;
 uniform float uTime;
 varying vec2 vUv;
 varying vec4 vTile;
 uniform vec2 uTexelInset;
 varying vec3 vLight;
 varying vec3 vColor;
+varying float vAlpha;
 varying float vFogDepth;
 varying vec3 vWorldPos;
 varying vec3 vViewDir;
@@ -115,7 +125,8 @@ void main() {
   // Half-texel inset keeps the wrap from bleeding into the neighbouring atlas cell.
   vec2 cell = clamp(fract(vUv), uTexelInset, 1.0 - uTexelInset);
   vec4 tex = texture2D(uAtlas, vTile.xy + cell * vTile.zw);
-  if (uWater == 0 && tex.a < 0.5) discard;
+  if (uWater == 0 && uTranslucent < 0.5 && tex.a < 0.5) discard;
+  if (uTranslucent > 0.5 && tex.a < 0.01) discard;
   float sky = vLight.x * min(1.0, uDaylight + uBrightness * 0.15);
   float blockL = vLight.y;
   // sky light: near-black in unlit caves, tinted by the time of day (uSkyTint = warm at sunset, cool at night)
@@ -142,26 +153,35 @@ void main() {
   // A very small deterministic variation avoids a flat, tiled wash without drawing a bright grid at block edges.
   float tone = 1.0 + (blockTone() - 0.5) * uBlockToneStrength;
   vec3 col = tex.rgb * pow(max(vColor * light * shade * tone, 0.0), vec3(2.2));
-  // Opaque chunk faces stay fully opaque even when a texture uses alpha as a tint marker. True
-  // cutouts were discarded above; only the dedicated water pass blends.
-  float alpha = 1.0;
+  // Opaque/cutout output is fully opaque after alpha testing; glass and ice blend their atlas alpha
+  // with the block-specific multiplier carried in aAlpha. Water keeps its animated opacity below.
+  float alpha = uTranslucent > 0.5 ? tex.a * vAlpha : 1.0;
   if (uWater == 1) {
-    float fres = 0.55 + 0.35 * sin(vWorldPos.x * 0.5 + vWorldPos.z * 0.35 + uTime * 0.7) * 0.2;
-    alpha = 0.62 * fres + 0.2;
+    float shimmer = 0.55 + 0.35 * sin(vWorldPos.x * 0.5 + vWorldPos.z * 0.35 + uTime * 0.7) * 0.2;
+    alpha = 0.62 * shimmer + 0.2;
 #ifdef WATER_FX
-    // animated ripple normal + fresnel: looking along the surface reflects the sky, looking down shows the water
+    // Two slow, crossing waves give the water a coherent ripple normal instead of a noisy wobble.
+    // Fresnel blends a soft sky gradient at grazing angles; a muted green band stands in for the
+    // tree line just below the horizon, keeping the river reflective without a recursive render pass.
     vec3 v = normalize(vViewDir);
-    vec2 rp = vWorldPos.xz * 0.9 + uTime * vec2(0.35, 0.22);
-    float h1 = sin(rp.x * 2.1 + rp.y * 1.3) + sin(rp.x * 1.1 - rp.y * 2.7 + uTime * 0.8);
-    vec3 n = normalize(vec3(h1 * 0.08, 1.0, cos(rp.y * 2.3 + rp.x) * 0.08));
-    float f = pow(1.0 - max(dot(n, v), 0.0), 3.0);
-    vec3 skyLin = pow(uSkyTint, vec3(2.2)) * uDaylight;
-    col = mix(col, skyLin, f * 0.6 * uReflect);
-    // sun glitter
+    float phaseA = dot(vWorldPos.xz, vec2(0.72, 0.32)) + uTime * 0.85;
+    float phaseB = dot(vWorldPos.xz, vec2(-0.28, 0.66)) - uTime * 0.62;
+    float slopeX = cos(phaseA) * 0.04 * 0.72 + cos(phaseB) * 0.025 * -0.28;
+    float slopeZ = cos(phaseA) * 0.04 * 0.32 + cos(phaseB) * 0.025 * 0.66;
+    vec3 n = normalize(vec3(-slopeX, 1.0, -slopeZ));
+    float ndv = max(dot(n, v), 0.0);
+    float f = 0.025 + 0.975 * pow(1.0 - ndv, 4.0);
     vec3 r = reflect(-v, n);
-    float spec = pow(max(dot(r, normalize(uSunDir)), 0.0), 220.0) * uSunStrength * vLight.x;
-    col += vec3(1.0, 0.95, 0.8) * spec * 0.8;
-    alpha = min(1.0, alpha + f * 0.35 + spec * 0.5);
+    float skyT = pow(clamp(r.y, 0.0, 1.0), 0.55);
+    vec3 skyReflection = mix(uFogSkyHorizon, uFogSkyTop, skyT);
+    vec3 horizonReflection = col * vec3(0.58, 0.76, 0.62);
+    vec3 reflected = mix(horizonReflection, skyReflection, smoothstep(0.02, 0.38, r.y));
+    col = mix(col, reflected, f * 0.78 * uReflect);
+    // Tight sun glitter plus a faint broad glint, scaled by daylight and the local sky light.
+    float sunDot = max(dot(r, normalize(uSunDir)), 0.0);
+    float spec = (pow(sunDot, 180.0) * 0.7 + pow(sunDot, 34.0) * 0.012) * uSunStrength * vLight.x;
+    col += vec3(1.0, 0.97, 0.86) * spec * 0.9;
+    alpha = min(1.0, alpha + f * 0.25 + spec * 0.35);
 #endif
     alpha *= uWaterOpacity;
   }
@@ -295,7 +315,7 @@ export interface ShaderFeatures {
 
 export const SHADERS_OFF: ShaderFeatures = { waving: false, water: false, grade: false, sunlight: false, godrays: false, linearOut: false };
 
-export function createChunkMaterial(atlas: THREE.Texture, water: boolean, features: ShaderFeatures = SHADERS_OFF): THREE.ShaderMaterial {
+export function createChunkMaterial(atlas: THREE.Texture, water: boolean, features: ShaderFeatures = SHADERS_OFF, translucent = false): THREE.ShaderMaterial {
   const m = new THREE.ShaderMaterial({
     vertexShader: CHUNK_VERT,
     fragmentShader: CHUNK_FRAG,
@@ -304,13 +324,13 @@ export function createChunkMaterial(atlas: THREE.Texture, water: boolean, featur
       // half a texel, in atlas-cell units: keeps the per-block uv wrap off the cell border
       uTexelInset: { value: new THREE.Vector2(0.5 / TILE_PX, 0.5 / TILE_PX) },
       uDaylight: { value: 1 },
-      uFogColor: { value: new THREE.Color(0xc0d8ff) },
-      uFogSkyTop: { value: new THREE.Color(0x4874c8) },
-      uFogSkyHorizon: { value: new THREE.Color(0x96bee8) },
+      uFogColor: { value: new THREE.Color(0xc9d9ee) },
+      uFogSkyTop: { value: new THREE.Color(0x7195ce) },
+      uFogSkyHorizon: { value: new THREE.Color(0xc9d9ee) },
       uImprovedFog: { value: 0 },
       uFogNear: { value: 60 },
       uFogFar: { value: 100 },
-      uSkyTint: { value: new THREE.Color(0xc0d8ff) },
+      uSkyTint: { value: new THREE.Color(0xc9d9ee) },
       uSunDir: { value: new THREE.Vector3(0.4, 1, 0.25) },
       uSunStrength: { value: 1 },
       uBrightness: { value: 0 },
@@ -319,12 +339,13 @@ export function createChunkMaterial(atlas: THREE.Texture, water: boolean, featur
       uReflect: { value: 1 },
       uDynLight: { value: 1 },
       uWater: { value: water ? 1 : 0 },
+      uTranslucent: { value: translucent ? 1 : 0 },
       uTime: { value: 0 },
       uWind: { value: 0 },
     },
-    transparent: water,
-    depthWrite: !water,
-    side: water ? THREE.DoubleSide : THREE.FrontSide,
+    transparent: water || translucent,
+    depthWrite: !(water || translucent),
+    side: water || translucent ? THREE.DoubleSide : THREE.FrontSide,
   });
   m.extensions = { ...m.extensions, derivatives: true } as typeof m.extensions;
   setShaderFeatures(m, features);

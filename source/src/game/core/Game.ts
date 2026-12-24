@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { B, BLOCKS, BLOCK_BY_NAME, CROP_STAGES, SAPLING_TREE, blockDef, isLeaves, isLog, isStrippedLog, orientLog, toStrippedLog, type BlockDef, type LogAxis } from '../blocks/Blocks';
 import { getAtlas } from '../blocks/TextureAtlas';
+import { HandRig, setItemNameLookup } from './HandRig';
+import { GLINT_TIME } from '../renderer/FirstPerson';
 import { T } from '../blocks/Tiles';
 import { World, BLOCK_ENTITY_BLOCKS, type BlockEntity } from '../world/World';
 import { placeTree } from '../world/Generator';
@@ -9,6 +11,8 @@ import { Player, type DamageSource } from '../player/Player';
 import { segmentBlocked } from '../player/Physics';
 import { GAME_TITLE, GAME_VERSION } from './brand';
 import { Discovery } from './Discovery';
+import { advanceFixedSteps, FIXED_STEP_SECONDS } from './FixedStep';
+import { initialResolutionState, seedScale, stepDynamicResolution, type DynamicResolutionState } from './DynamicResolution';
 import { market } from './Marketplace';
 import { modOn, mods } from './ClientMods';
 import { EntityManager, ItemEntity, Mob, MOBS, OreCart, Projectile, Skiff, StuckBlade, Vehicle, XpOrb, type EntityContext } from '../entities/Entities';
@@ -26,6 +30,7 @@ import { itemModelMesh, tickItemGlint } from '../items/ItemModel';
 import { isHandledArt } from '../items/Icons';
 import { PostFX } from '../renderer/PostFX';
 import { matchRecipe, recipeResult, consumeGrid, SMELTING } from '../crafting/Recipes';
+import { evaluateChecklist, newlyCompletedChecklist } from '../crafting/Checklist';
 import { fuse, strip, canFuse, runesOn } from '../crafting/Reforging';
 import { generateLoot, makeTrades, type Trade } from '../structures/Loot';
 import { NullTransport, type Transport, type RemotePlayer } from '../network/Network';
@@ -109,28 +114,38 @@ export class Game {
   private cameraSmoothTargetPos = new THREE.Vector3();
   private cameraSmoothTargetQuat = new THREE.Quaternion();
   private cameraSmoothReady = false;
+  /** Reused by the optional post-process passes; avoid allocating vectors in the frame loop. */
+  private readonly postFxForward = new THREE.Vector3();
+  private readonly focusForward = new THREE.Vector3();
   private avatar: Mob | null = null;
   private selection: THREE.LineSegments;
   private preview: THREE.Mesh;
-  private hand = new THREE.Group();
-  /**
-   * The gripping arm while an item is held. It is a SIBLING of `hand`, not a child: the held item
-   * carries the vanilla FIRST_PERSON display transform (a -135 degree yaw + 1.7 scale) which would
-   * turn an arm parented under it edge-on and giant. Posed with the same vanilla arm chain as the
-   * empty hand, nudged so the fist meets the item's handle.
-   */
-  private handArm = new THREE.Group();
-  private handArmContent: THREE.Object3D | null = null;
-  /** overlay scene the camera (and thus the hand) belongs to; rendered after the world with cleared depth */
-  private handScene = new THREE.Scene();
-  private handContent: THREE.Object3D | null = null;
-  private handBiome = -1;
-  private handTinted = false;
-  private handItem = '__none';
-  private handBase = '';
+  /** First-person viewmodel (both hands, held items): see core/HandRig.ts and renderer/HandRenderer.ts. */
+  readonly handRig = new HandRig();
+  /** impact accent: set to 1 when a melee hit connects, eases out — shoves the viewmodel into the hit */
+  private handKick = 0;
+  /** the first-person viewmodel's own motion state (posed in renderer/FirstPerson.ts) */
+  private vmSway = { x: 0, y: 0 };
+  private lastYaw = 0;
+  private lastPitch = 0;
+  /** 0..1 equip drop of the main hand's item: 1 just after it changed, easing back to 0. */
+  private handEquip = 0;
+  /** true while the fast mining re-chops (not a full attack swing) are driving the viewmodel */
+  private miningSwing = false;
+  /** which swing is playing (see HandState.attack) */
+  private swingKind: '' | 'chop' | 'slash' | 'stab' = '';
+  /** swing progress when eating began, so food stays in the fist on its way to the mouth */
+  private eatSwing = 1;
+  /** off-hand swing progress (the off hand has its own, very short, click swing) */
+  private offSwingP = 1;
+  /** vertical viewmodel give: rises while airborne, dips on landing, settles back with a spring */
+  private vmLand = 0;
+  private vmVert = 0;
   private swingP = 1; // swing progress 0..1 (0 = swing just started, pose at rest; 1 = idle rest)
   private swingRate = 3.333; // progress per second: 300 ms full swing (vanilla 6 ticks); mining chops at 150 ms
   private useHold = 0;
+  /** seconds the spyglass has been held to the eye (0 = not in use); the view zooms in over the first 1.25 s */
+  private spyTime = 0;
   private eatTimer = 0;
   private bowCharge = -1;
   // Fishing: the bobber, while cast. state fly (ballistic) -> wait (on the surface, timer to the
@@ -147,12 +162,16 @@ export class Game {
   /** Vanilla's 5-tick pause after a block breaks before the next can be started. */
   private breakDelay = 0;
   private hudTimer = 0;
+  /** Accumulates fixed ticks so the ambience is re-evaluated ~15 times a second, not 60 (see update()). */
+  private audioAcc = 0;
+  /** The F3 overlay's own timer: its lines cost seven string builds, so they are written 4x a second. */
+  private debugTimer = 0;
   private autosaveTimer = 0;
   private randomTickTimer = 0;
   private sleepTimer = -1;
   private portalTimer = 0;
   private lightningTimer = 8;
-  private fovCurrent = 75;
+  fovCurrent = 75;
   private saving = false;
   private lastPosSend = 0;
   private hurtFlash = 0;
@@ -189,6 +208,16 @@ export class Game {
   private perfTime = 0;
   private perfGoodWindows = 0;
   private perfCooldown = 0;
+  /**
+   * Dynamic resolution: the fine-grained half of the adaptive quality (see core/DynamicResolution).
+   * The notch ladder above owns the coarse decisions -- post effects, draw distance, particle and
+   * entity counts -- and no longer touches resolution at all, because resolution is the one knob
+   * that can be turned every fraction of a second without the player seeing a settings change.
+   * This is what lets a weak GPU hold a high frame rate: it gives up pixels, not draw distance.
+   */
+  private drs: DynamicResolutionState = initialResolutionState(1);
+  /** False until the first frames have been timed, so a weak device does not crawl down from full resolution. */
+  private drsSeeded = false;
   /** measured display refresh (Hz), 0 until sampled from raw rAF deltas */
   displayHz = 0;
   private rafSamples: number[] = [];
@@ -205,16 +234,24 @@ export class Game {
   private targetPixelRatio(src?: { renderScale: number; resolutionMode?: Settings['resolutionMode'] }): number {
     const s = src ?? settings.value;
     const dpr = Math.max(1, window.devicePixelRatio || 1);
-    const perf = this.perfScale || 1;
+    // `perfScale` is the coarse ceiling the notch ladder allows; `drs.scale` is the fine, continuous
+    // dynamic-resolution multiplier on top of it. They are separate on purpose -- see the notes on
+    // `drs` and on setPerfNotch().
+    const perf = (this.perfScale || 1) * (this.drs.scale || 1);
+    // The floor used to be 0.5x native, which is the single reason a weak device could not reach
+    // a high frame rate however far the quality ladder fell: at half resolution and no lower, a
+    // slow GPU simply ran out of room. 0.35x is soft, but it is playable and it is the difference
+    // between 120 fps and 45 fps on the hardware this is for.
+    const floor = 0.35;
     // Fixed resolutions cap the drawing-buffer height (in CSS px); 'native' ignores renderScale.
     const mode = s.resolutionMode;
     if (mode && mode !== 'auto') {
-      if (mode === 'native') return Math.min(2, Math.max(0.5, dpr * perf));
+      if (mode === 'native') return Math.min(2, Math.max(floor, dpr * perf));
       const targetH = mode === '720p' ? 720 : mode === '1080p' ? 1080 : mode === '1440p' ? 1440 : 2160;
       return Math.min(2, Math.max(0.25, (targetH / Math.max(1, window.innerHeight)) * perf));
     }
     const scale = s.renderScale || 1;
-    return Math.min(2, Math.max(0.5, dpr * scale * perf));
+    return Math.min(2, Math.max(floor, dpr * scale * perf));
   }
 
   constructor(canvas: HTMLCanvasElement, options: WorldOptions, saveId: string, created: number) {
@@ -258,14 +295,19 @@ export class Game {
     this.camera = new THREE.PerspectiveCamera(settings.value.fov, window.innerWidth / window.innerHeight, 0.05, 600);
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.env.group, this.entities.group, this.particles.points);
-    this.camera.add(this.hand);
-    this.camera.add(this.handArm);
-    // The viewmodel lives in its own scene rendered AFTER the world with cleared depth: the hand
-    // never fights world geometry (the old depthTest:false hack made the item's own back faces
-    // paint over its front faces — held tools looked see-through), while self-occlusion inside
-    // the hand (front vs back, arm vs item) now resolves correctly via the depth buffer.
-    this.handScene.add(this.camera);
-    this.hand.position.copy(Game.SHOULDER_REST);
+    // Nothing in the scene root or these three groups ever moves: they are identity transforms that
+    // only ever gain and lose children. Three.js defaults every object to matrixAutoUpdate, and the
+    // root object updating itself sets matrixWorldNeedsUpdate, which forces a fresh world matrix
+    // for EVERY descendant -- so with the defaults, a couple of hundred chunk meshes, the sky, the
+    // particles and every mob part had their 4x4 world matrix recomputed from scratch on every
+    // single frame, none of which had changed. Pinning the root and the static groups to a fixed
+    // matrix makes that traversal a plain loop over objects that all answer "already correct".
+    // (Objects that do move -- mobs, the hand, the fishing line -- keep their own auto-update.)
+    this.scene.matrixAutoUpdate = false; this.scene.updateMatrix();
+    for (const g of [this.env.group, this.entities.group, this.particles.points]) { g.matrixAutoUpdate = false; g.updateMatrix(); }
+    // The viewmodel (handRig: both arms and what they hold) lives in its own scene, drawn through
+    // its own 70 degree camera AFTER the world with the depth buffer cleared (see render()): it
+    // never fights world geometry and never changes size when the world FOV does.
     const atlas = getAtlas();
     for (let i = 0; i < 10; i++) {
       const c = document.createElement('canvas'); c.width = 16; c.height = 16;
@@ -287,6 +329,22 @@ export class Game {
     this.player.naturalRegeneration = this.options.naturalRegeneration !== false;
     this.entities.mobSpawningEnabled = this.options.mobSpawning !== false;
     audio.onCaption = (text) => store.set({ soundCaption: { text, at: performance.now() } });
+    // How much stone is between the player and a sound. Vanilla does not muffle through walls, but
+    // a world with no occlusion at all sounds like a soundboard rather than a place, so this is a
+    // deliberately small effect (see Soundscape.occlusion): one block in the way dulls a sound
+    // slightly, three is as far as it ever goes. Sampled at five points along the line, which is
+    // enough to tell "in the next room" from "in the open" and costs five block lookups.
+    audio.occlusionAt = (x, y, z) => {
+      const l = audio.listenerPos;
+      let solid = 0;
+      for (let i = 1; i <= 5; i++) {
+        const t = i / 6;
+        const bx = Math.floor(l[0] + (x - l[0]) * t), by = Math.floor(l[1] + (y - l[1]) * t), bz = Math.floor(l[2] + (z - l[2]) * t);
+        const id = this.world.getBlock(bx, by, bz);
+        if (id !== B.AIR && BLOCKS[id].opaque) solid++;
+      }
+      return solid;
+    };
     // Hardcore rules (locked like Minecraft): Hard difficulty, no keep-inventory, and death is final.
     if (options.mode === 'hardcore') {
       this.options.difficulty = 'hard';
@@ -299,6 +357,7 @@ export class Game {
       // blue for drowning, red for everything physical. Reuses the existing damageTint overlay.
       this.hurtCause = src === 'freezing' ? 'freezing' : src === 'starve' ? 'starve' : src === 'drown' ? 'drown' : 'hurt';
       audio.play('hurt');
+      if (src === 'fire' || src === 'lava') audio.play('burn', { volume: 0.5 });
       if (settings.value.cameraShake) this.camShake = 0.3;
       void dmg;
     });
@@ -311,14 +370,56 @@ export class Game {
     this.player.events.on('land', (d) => {
       const id = this.world.getBlock(Math.floor(this.player.body.x), Math.floor(this.player.body.y - 0.1), Math.floor(this.player.body.z));
       audio.play('step.' + blockDef(id).sound, { volume: Math.min(1, d / 4) });
-      if (d > 3.5) audio.play('land', { volume: Math.min(1, (d - 3) / 8) }); // heavy thud on long falls
+      // Vanilla has two fall sounds, a small one and a bone-breaking one, rather than one thud
+      // for every drop. They only play for a fall that actually hurt; a hop off a ledge is just
+      // the footstep above, which is how it sounds there.
+      if (d > 8) audio.play('fall_big', { volume: Math.min(1, (d - 4) / 8) });
+      else if (d > 3.5) audio.play('fall_small', { volume: Math.min(1, (d - 2) / 6) });
       if (this.player.body.inWater) audio.play('splash');
       // the first-person viewmodel gives a little on landing (bigger the harder the drop) and settles
-      this.handLand = Math.min(0.16, 0.02 + d * 0.016);
+      this.vmLand = Math.min(0.16, 0.02 + d * 0.016);
     });
     this.player.events.on('sound', (n, v) => { if (n === 'step') this.footstep(); else if (n === 'jump') audio.play('jump', { volume: v ?? 0.3 }); else if (n === 'block') { audio.play('shield', { volume: 0.8 }); this.camShake = Math.max(this.camShake, 0.15); } });
     this.player.inventory.onChange = () => store.bump();
     this.bindInput();
+    this.attachHandRig();
+  }
+
+  /**
+   * Wire the first-person viewmodel up: the rig reads the game through its host interface (it is
+   * this object, see HandHost) and builds the arm of the current skin.
+   */
+  private attachHandRig(): void {
+    setItemNameLookup((id) => itemDef(id)?.name);
+    const hx = (h: string): number => (h.startsWith('#') ? parseInt(h.slice(1), 16) : Number(h));
+    const armBake = new Map<string, HTMLCanvasElement>();
+    this.handRig.attach(this, {
+      key: () => activeSkinKey(),
+      slim: () => activeSkinSlim(),
+      // the arm net of the active skin (uploaded skin or preset sheet, composited with its sleeve),
+      // baked once per skin and chestplate
+      canvas: (chest: string) => {
+        const key = activeSkinKey() + '|' + chest;
+        const hit = armBake.get(key);
+        if (hit) return hit;
+        const st = settings.value;
+        const sk = st.skin ?? { skin: '#d8a878', hair: '#5a3a22', shirt: '#3f6f9f', pants: '#3b3b5a' };
+        const slim = activeSkinSlim();
+        let sheet = activeSkinCanvas();
+        if (!sheet) {
+          // an uploaded skin still decoding: show the palette arm until it arrives (request() below)
+          if (st.skinUrl) prepareSkinCanvas(st.skinUrl);
+          sheet = paletteArmCanvas(hx(sk.shirt), hx(sk.skin), slim);
+        }
+        if (!sheet) return null;
+        let baked: HTMLCanvasElement;
+        try { baked = buildSkinArmMesh(sheet, slim).canvas; } catch { return null; }
+        if (armBake.size > 6) armBake.clear();
+        armBake.set(key, baked);
+        return baked;
+      },
+      request: () => { const url = settings.value.skinUrl; if (url) void prepareSkinCanvas(url); },
+    });
   }
   camShake = 0;
 
@@ -350,6 +451,9 @@ export class Game {
         for (const s of [makeStack('wood_axe'), makeStack('wood_pickaxe'), makeStack('bread', 6), makeStack('oak_log', 12), makeStack('torch', 8), makeStack('apple', 4)]) this.player.inventory.add(s);
       }
     }
+    // Restoring or granting starter items should establish the journal baseline, not replay rewards.
+    this.tutorialDone = new Set(this.getTutorialChecklist().filter((step) => step.done).map((step) => step.step.id));
+    this.tutorialReady = true;
     setStage('Building terrain', 0.15);
     await this.waitForChunks(spawn[0], spawn[2], 2, (p) => setStage('Building terrain', 0.15 + p * 0.6, `${this.world.stats.loaded} chunks meshed`));
     setStage('Preparing sky and lighting', 0.8);
@@ -367,13 +471,14 @@ export class Game {
     }
     this.running = true;
     this.lastTime = performance.now();
+    this.simulationAcc = 0;
     store.set({ screen: 'game', paused: false, dead: this.player.dead, worldName: this.options.name });
     this.updateHud();
     this.raf = requestAnimationFrame(this.loop);
     window.addEventListener('resize', this.onResize);
     window.addEventListener('pagehide', this.onPageHide);
     document.addEventListener('visibilitychange', this.onVisibility);
-    if (!save) this.message(`Welcome to ${this.options.name}! Punch a tree to begin.`);
+    if (!save) this.message(`Welcome to ${this.options.name}! Your first goal is in the Field Journal.`);
   }
 
   /** Save when the tab is closed / navigated away (best-effort: the write may not complete, hence the .bak copy). */
@@ -406,6 +511,7 @@ export class Game {
       void chunk;
     });
     this.scene.add(this.world.group);
+    this.world.group.matrixAutoUpdate = false; this.world.group.updateMatrix();
     this.entityCtx = {
       world: this.world, player: this.player, particles: this.particles, daylight: 1, isNight: false, difficulty: this.options.difficulty, dimension: dim, weatherBad: false, mobGriefing: this.options.mobGriefing !== false,
       setBlock: (x, y, z, id, record = true) => this.setEntityBlock(x, y, z, id, record),
@@ -433,23 +539,54 @@ export class Game {
       this.world.update(sx, sz);
       await this.waitFor(() => this.world.isLoaded(sx, sz), 8000);
       if (this.dimension === 'void') return [sx + 0.5, 70, sz + 0.5];
-      // search the loaded area for open ground
-      for (let r = 0; r < 40; r += 4) for (let a = 0; a < Math.PI * 2; a += Math.PI / 6) {
-        const x = Math.floor(sx + Math.cos(a) * r), z = Math.floor(sz + Math.sin(a) * r);
-        if (!this.world.isLoaded(x, z)) continue;
-        const y = this.world.surfaceY(x, z);
-        const id = this.world.getBlock(x, y, z);
-        if (y <= SEA_LEVEL || id === B.WATER || id === B.LAVA || !BLOCKS[id].solid) continue;
-        // Never spawn on top of a tree. A trunk is solid, so surfaceY happily reports the log at the
-        // base of a canopy, which is how players ended up standing in the leaves: require a natural
-        // ground block with headroom and nothing woody just beneath it.
-        if (isLog(id) || isLeaves(id)) continue;
-        if (this.world.getBlock(x, y + 1, z) !== B.AIR || this.world.getBlock(x, y + 2, z) !== B.AIR) continue;
-        let woody = false;
-        for (let dy = 1; dy <= 4 && !woody; dy++) { const below = this.world.getBlock(x, y - dy, z); if (isLog(below) || isLeaves(below)) woody = true; }
-        if (woody) continue;
-        return [x + 0.5, y + 1, z + 0.5];
+      // Score a whole ring of candidates rather than taking the first valid column. This avoids
+      // starting inside a tree thicket and gives the player a usable sightline into their new world.
+      let bestSpawn: [number, number, number] | null = null;
+      let bestOpenness = -Infinity;
+      const hasOpenSky = (x: number, y: number, z: number): boolean => {
+        for (let dy = 1; dy <= 16; dy++) {
+          const above = this.world.getBlock(x, y + dy, z);
+          if (above !== B.AIR && (BLOCKS[above].solid || isLog(above) || isLeaves(above))) return false;
+        }
+        return true;
+      };
+      for (let r = 0; r < 40; r += 4) {
+        const directions = r === 0 ? 1 : 12;
+        for (let i = 0; i < directions; i++) {
+          const a = i * Math.PI / 6;
+          const x = Math.floor(sx + Math.cos(a) * r), z = Math.floor(sz + Math.sin(a) * r);
+          if (!this.world.isLoaded(x, z)) continue;
+          const y = this.world.surfaceY(x, z);
+          const id = this.world.getBlock(x, y, z);
+          if (y <= SEA_LEVEL || id === B.WATER || id === B.LAVA || !BLOCKS[id].solid) continue;
+          // Never spawn on top of a tree. A trunk is solid, so surfaceY happily reports the log at the
+          // base of a canopy: require natural ground, clear headroom, and nothing woody just beneath it.
+          if (isLog(id) || isLeaves(id)) continue;
+          // Leaves are non-solid in the height map, so check all the way through mature canopies,
+          // not just the player's two-block collision box: spawn should start beneath open sky.
+          if (!hasOpenSky(x, y, z)) continue;
+          let woody = false;
+          for (let dy = 1; dy <= 4 && !woody; dy++) { const below = this.world.getBlock(x, y - dy, z); if (isLog(below) || isLeaves(below)) woody = true; }
+          if (woody) continue;
+
+          let openViews = 0;
+          for (const radius of [4, 8, 12]) for (let direction = 0; direction < 8; direction++) {
+            const angle = direction * Math.PI / 4;
+            const px = Math.floor(x + Math.cos(angle) * radius), pz = Math.floor(z + Math.sin(angle) * radius);
+            if (!this.world.isLoaded(px, pz)) continue;
+            const top = this.world.surfaceY(px, pz);
+            if (Math.abs(top - y) > 2) continue;
+            if (this.world.getBlock(px, top + 1, pz) !== B.AIR || this.world.getBlock(px, top + 2, pz) !== B.AIR) continue;
+            openViews++;
+          }
+          const score = openViews - r * 0.035; // prefer clear ground, then the closest equally open spot
+          if (score > bestOpenness) {
+            bestOpenness = score;
+            bestSpawn = [x + 0.5, y + 1, z + 0.5];
+          }
+        }
       }
+      if (bestSpawn) return bestSpawn;
       sx += Math.floor((seedRng() - 0.5) * 560); sz += Math.floor((seedRng() - 0.5) * 560);
     }
     // No open land found after all attempts: park above the surface, never inside the seabed and
@@ -488,18 +625,23 @@ export class Game {
     return this.perfRdCap > 0 ? Math.min(rd, this.perfRdCap) : rd;
   }
 
-  /** Map a scaler notch (0 = player's settings .. 7 = bare minimum) onto internal fields. */
+  /**
+   * Map a scaler notch (0 = player's settings .. 7 = bare minimum) onto internal fields.
+   * `scale` is 1 at every notch now: resolution used to be cut here in four visible jumps, and is
+   * instead moved continuously by the dynamic-resolution controller (see `drs` and perfTick),
+   * which can react in a quarter of a second and in steps too small to notice.
+   */
   private setPerfNotch(n: number): void {
     this.perfNotch = n;
     const t = [
       { scale: 1, post: false, rd: 0, part: -1, chunk: 0, ent: 0 },
-      { scale: 0.85, post: false, rd: 0, part: -1, chunk: 0, ent: 0 },
-      { scale: 0.7, post: false, rd: 0, part: -1, chunk: 0, ent: 0 },
-      { scale: 0.7, post: false, rd: 0, part: -1, chunk: 1, ent: 0 },
-      { scale: 0.7, post: true, rd: 0, part: -1, chunk: 1, ent: 0 },
-      { scale: 0.7, post: true, rd: 6, part: -1, chunk: 1, ent: 0 },
-      { scale: 0.6, post: true, rd: 5, part: 1, chunk: 1, ent: 48 },
-      { scale: 0.5, post: true, rd: 4, part: 0, chunk: 1, ent: 40 },
+      { scale: 1, post: false, rd: 0, part: -1, chunk: 0, ent: 0 },
+      { scale: 1, post: false, rd: 0, part: -1, chunk: 0, ent: 0 },
+      { scale: 1, post: false, rd: 0, part: -1, chunk: 1, ent: 0 },
+      { scale: 1, post: true, rd: 0, part: -1, chunk: 1, ent: 0 },
+      { scale: 1, post: true, rd: 6, part: -1, chunk: 1, ent: 0 },
+      { scale: 1, post: true, rd: 5, part: 1, chunk: 1, ent: 48 },
+      { scale: 1, post: true, rd: 4, part: 0, chunk: 1, ent: 40 },
     ][Math.max(0, Math.min(7, n))];
     this.perfScale = t.scale; this.perfNoPostFx = t.post; this.perfRdCap = t.rd;
     this.perfParticles = t.part; this.perfChunkCap = t.chunk; this.perfEntityCap = t.ent;
@@ -516,6 +658,9 @@ export class Game {
     const s = settings.value;
     if (!s.autoPerformance) {
       if (this.perfNotch) { this.setPerfNotch(0); this.applySettings(); }
+      // dynamic resolution is part of automatic quality: with it off, the player's own Render
+      // Scale is what is used, and the scale is handed back to them
+      if (this.drs.scale !== 1) { this.drs = initialResolutionState(1); this.applySettings(); }
       return;
     }
     this.perfFrames++; this.perfTime += dt;
@@ -541,6 +686,52 @@ export class Game {
         this.applySettings();
       }
     } else this.perfGoodWindows = 0;
+  }
+
+  /**
+   * The frame rate the adaptive quality is aiming at: the panel's own refresh rate, capped by the
+   * player's Max Framerate, and held to 60 when they have turned VSync-aware targeting off.
+   * Unknown refresh (the first second of a session) reads as 60, which is the safe guess.
+   */
+  private drsTargetFps(): number {
+    const s = settings.value;
+    const cap = s.maxFps > 0 ? s.maxFps : 240;
+    const hz = this.displayHz || 60;
+    return Math.max(30, Math.min(s.vsync ? 240 : 60, hz, cap));
+  }
+
+  /**
+   * Dynamic resolution, once per rendered frame. This is the part that actually delivers a high
+   * frame rate on weak hardware: it measures the frame it just rendered against the budget for
+   * the target rate and gives up -- or takes back -- pixels accordingly, in steps small enough
+   * that the picture never visibly jumps. Resizing the drawing buffer is expensive, so it only
+   * happens when the scale really moved.
+   */
+  private drsTick(dt: number): void {
+    const s = settings.value;
+    if (!s.autoPerformance) return;
+    const opts = { targetFps: this.drsTargetFps(), minScale: 0.4, maxScale: 1 };
+    if (!this.drsSeeded) {
+      // The first second of a session is the only time the frame time is known before anything
+      // has been scaled. If those frames were far over budget -- a slow machine, a big window --
+      // start where the maths says it belongs instead of stepping down in front of the player.
+      this.drsSeeded = true;
+      this.drs.frameMs = dt * 1000;
+      const seed = seedScale(dt * 1000, opts);
+      if (seed < 0.99) {
+        this.drs = initialResolutionState(seed);
+        this.applySettings();
+        return;
+      }
+      this.drs = initialResolutionState(1);
+      return;
+    }
+    const step = stepDynamicResolution(this.drs, dt, opts);
+    this.drs = step.state;
+    if (step.changed) {
+      const pr = this.targetPixelRatio();
+      if (Math.abs(this.renderer.getPixelRatio() - pr) > 1e-3) { this.renderer.setPixelRatio(pr); this.renderer.setSize(window.innerWidth, window.innerHeight, false); }
+    }
   }
 
   applySettings(): void {
@@ -603,11 +794,7 @@ export class Game {
     const resolutionChanged = atlas.setTextureResolution(s.textureResolution);
     if (mipChanged || resolutionChanged) this.world.applyAtlasTexture();
     atlas.setAnisotropy(Math.min(s.anisotropicFiltering, this.renderer.capabilities.getMaxAnisotropy()));
-    this.hand.visible = s.showHand && !!this.handContent;
-    this.handArm.visible = s.showHand && s.heldArm && !!this.handArmContent;
-    // "Arm Holds Items" toggled on mid-game: the arm is built on the next hand rebuild
-    if (s.heldArm && !this.handArmContent) this.handItem = '__dirty';
-    this.handSide = s.mainHand === 'left' ? -1 : 1;
+    this.handRig.view.invalidate();
     audio.applyVolumes();
   }
   /**
@@ -621,9 +808,12 @@ export class Game {
    *   - the player is underwater or in the Void
    */
   private feedPostFx(): void {
+    // With the chain disabled there is nothing to feed; in particular, do not allocate camera
+    // vectors or ray-march a focus distance for effects the renderer will skip.
+    if (!this.postFx.enabled) return;
     const env = this.env;
     const cam = this.camera;
-    const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+    const forward = this.postFxForward.set(0, 0, -1).applyQuaternion(cam.quaternion);
     // the sun contributes while it is above the horizon; daylight already folds in weather + night
     const aboveHorizon = Math.max(0, env.sunDir.y);
     const wet = env.underwater ? 0.35 : 1;
@@ -645,7 +835,7 @@ export class Game {
   private focusDistance(): number {
     if (settings.value.depthOfField <= 0) return 64;
     const cam = this.camera;
-    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+    const fwd = this.focusForward.set(0, 0, -1).applyQuaternion(cam.quaternion);
     const o = cam.position;
     for (let d = 1; d <= 48; d += 1) {
       const x = Math.floor(o.x + fwd.x * d), y = Math.floor(o.y + fwd.y * d), z = Math.floor(o.z + fwd.z * d);
@@ -664,10 +854,10 @@ export class Game {
     this.applySettings();
     try { this.message('Shader Pack disabled: your GPU could not compile it.'); } catch { /* not in a world yet */ }
   }
-  /** +1 right-handed, -1 left-handed (mirrors the first-person hand) */
-  private handSide = 1;
   private frameInterval = 0;
   private frameAcc = 0;
+  /** Gameplay runs at a fixed 60 Hz; rendering remains paced by requestAnimationFrame. */
+  private simulationAcc = 0;
   /** Smoothed CPU time per frame in ms (debug overlay). */
   frameMs = 0;
 
@@ -693,6 +883,10 @@ export class Game {
   }
 
   private onResize = (): void => {
+    // Fullscreen, browser zoom and moving between displays can change DPR without a settings write.
+    // Reapply the effective scale before resizing so the canvas stays crisp at the new pixel density.
+    const ratio = this.targetPixelRatio();
+    if (Math.abs(this.renderer.getPixelRatio() - ratio) > 1e-3) this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
@@ -856,17 +1050,30 @@ export class Game {
   selectSlot(i: number): void {
     if (i !== this.player.inventory.selected) audio.play('select', { volume: 0.5 });
     this.player.inventory.selected = i;
-    this.bowCharge = -1; this.eatTimer = 0;
+    this.bowCharge = -1; this.eatTimer = 0; this.spyTime = 0;
     store.setHud({ selected: i });
   }
 
+  /** Swap the main hand and the off hand (Minecraft's F key). Both hands visibly change what they hold. */
   private swapHands(): void {
     const inv = this.player.inventory;
     const main = inv.held;
     const off = inv.offhand.get(0);
     inv.setHeld(off ? { ...off } : null);
     inv.offhand.set(0, main ? { ...main } : null);
+    this.handRig.view.invalidate();
+    // the hand that received something rises into view (both hands were already at rest here)
+    if (off) this.handEquip = 1;
     audio.play('inv', { volume: 0.35 });
+    store.bump();
+  }
+
+  /**
+   * Swing the off hand: a punch thrown from it (the attack key with an empty main hand and nothing
+   * in reach, while something is in the off hand).
+   */
+  swingOffHand(): void {
+    if (this.offSwingP >= 0.5) this.offSwingP = 0;
   }
 
   private pickBlock(): void {
@@ -893,6 +1100,7 @@ export class Game {
   pause(): void {
     if (!this.running || store.state.dead) return;
     this.paused = true;
+    this.simulationAcc = 0;
     store.set({ paused: true });
     if (document.pointerLockElement) document.exitPointerLock();
   }
@@ -934,6 +1142,7 @@ export class Game {
     this.raf = requestAnimationFrame(this.loop);
     const elapsed = now - this.lastTime;
     tickItemGlint(now / 1000);
+    GLINT_TIME.value = now / 1000;
     if (!this.displayHz && elapsed > 1 && elapsed < 60 && this.rafSamples.length < 90) {
       this.rafSamples.push(elapsed);
       if (this.rafSamples.length >= 40) {
@@ -979,8 +1188,15 @@ export class Game {
     this.frames++; this.fpsTimer += dt;
     if (this.fpsTimer >= 0.5) { this.fps = Math.round(this.frames / this.fpsTimer); this.frames = 0; this.fpsTimer = 0; }
     this.perfTick(dt);
-    if (!this.paused || this.transport.connected) this.update(dt);
+    if (!this.paused || this.transport.connected) {
+      const advance = advanceFixedSteps(this.simulationAcc, dt);
+      this.simulationAcc = advance.remainder;
+      for (let step = 0; step < advance.steps; step++) this.update(FIXED_STEP_SECONDS);
+    } else {
+      this.simulationAcc = 0;
+    }
     this.render(dt);
+    this.drsTick(dt);
     this.frameMs = this.frameMs * 0.9 + (performance.now() - t0) * 0.1;
   }
 
@@ -1047,6 +1263,7 @@ export class Game {
     p.tickColdExposure(dt, coldIntensity);
     this.weatherTick(dt);
     this.env.update(dt, dimDef.fixedTime ?? this.dayTime, this.camera.position, (x, z) => this.world.getTop(x, z), settings.value.cloudsMode !== 'off' && dimDef.sky);
+    if (this.dimension === 'overworld' && dimDef.sky) this.world.setSunDirection(this.env.sunDir);
     const [near, far] = this.env.fogRange(this.effRenderDistance());
     // sun strength: only while the sun is up and not hidden by weather (drives the shader-pack sun highlight / glitter / fog glow)
     const sunUp = !dimDef.sky ? 0 : Math.max(0, Math.min(1, (this.env.sunDir.y + 0.05) / 0.25)) * (1 - this.env.weatherIntensity * 0.85);
@@ -1070,7 +1287,6 @@ export class Game {
       rp.mob.body.x = rp.x; rp.mob.body.y = rp.y; rp.mob.body.z = rp.z; rp.mob.yaw = rp.yaw; rp.mob.syncObj();
     }
     this.syncAvatar(dt);
-    this.particles.setView(this.renderer.domElement.height, this.camera.fov);
     this.particles.update(dt);
     // interaction
     if (!blocked) this.interactionTick(dt);
@@ -1084,12 +1300,25 @@ export class Game {
       store.setHud({ sleeping: Math.min(1, this.sleepTimer / 1.5) });
       if (this.sleepTimer > 2.5) { this.dayTime = 0; this.day++; this.sleepTimer = -1; store.setHud({ sleeping: 0 }); this.message('Good morning!'); if (this.weather.type !== 'clear') { this.weather = { type: 'clear', timer: 400 + Math.random() * 600 }; } }
     }
-    // audio listener & ambience
-    const dir = p.lookDir();
-    audio.setListener(p.body.x, p.eyeY, p.body.z, dir[0], dir[1], dir[2]);
-    const underground = p.body.y < this.world.getTop(Math.floor(p.body.x), Math.floor(p.body.z)) - 4 && this.world.getLight(Math.floor(p.body.x), Math.floor(p.body.y + 1), Math.floor(p.body.z))[0] < 4;
-    const windAmt = Math.min(1, (this.env.weather === 'storm' ? 0.8 : 0) * this.env.weatherIntensity + Math.max(0, (p.body.y - 90) / 60));
-    audio.update(dt, this.env.weatherIntensity, underground, this.isNight(), this.dimension === 'void', windAmt, this.env.underwater);
+    // audio ambience. The ambience beds (wind, rain, the water rumble) only move a few times a
+    // second and every AudioParam write costs work on the audio thread, so this runs on its own
+    // 15 Hz cadence with the time it has been owed rather than on all 60 fixed ticks. The listener
+    // itself is set once per rendered frame instead (see render()), where it is actually used.
+    this.audioAcc += dt;
+    if (this.audioAcc >= 1 / 15) {
+      const adt = this.audioAcc;
+      this.audioAcc = 0;
+      const below = this.world.getTop(Math.floor(p.body.x), Math.floor(p.body.z)) - p.body.y;
+      const skyLight = this.world.getLight(Math.floor(p.body.x), Math.floor(p.body.y + 1), Math.floor(p.body.z))[0];
+      const underground = below > 4 && skyLight < 4;
+      const windAmt = Math.min(1, (this.env.weather === 'storm' ? 0.8 : 0) * this.env.weatherIntensity + Math.max(0, (p.body.y - 90) / 60));
+      // The two numbers Minecraft's cave-sound mood is built from (see Soundscape.caveMoodStep):
+      // how dark it is where the player stands, and how shut in they are. Deep and unlit fills it
+      // quickly; a lit shaft or a dark field hardly fills it at all, which is the point.
+      const darkness = 1 - Math.min(1, skyLight / 15);
+      const enclosed = Math.max(0, Math.min(1, below / 12));
+      audio.update(adt, this.env.weatherIntensity, underground, this.isNight(), this.dimension === 'void', windAmt, this.env.underwater, darkness, enclosed);
+    }
     // hud
     this.hudTimer += dt;
     if (this.hudTimer > 0.1) { this.hudTimer = 0; this.updateHud(); }
@@ -1104,7 +1333,9 @@ export class Game {
       this.lastPosSend = this.playTime;
       this.transport.send({ t: 'pos', x: p.body.x, y: p.body.y, z: p.body.z, yaw: p.yaw, pitch: p.pitch });
     }
-    if (this.debug) {
+    this.debugTimer += dt;
+    if (this.debug && this.debugTimer >= 0.25) {
+      this.debugTimer = 0;
       const bx = Math.floor(p.body.x), by = Math.floor(p.body.y), bz = Math.floor(p.body.z);
       const [sky, blk] = this.world.getLight(bx, by, bz);
       const yawDeg = ((-p.yaw * 180 / Math.PI) % 360 + 360) % 360;
@@ -1113,7 +1344,7 @@ export class Game {
       const memLine = mem ? `Mem ${(mem.usedJSHeapSize / 1048576).toFixed(0)} / ${(mem.jsHeapSizeLimit / 1048576).toFixed(0)} MB` : 'Mem n/a';
       const tgt = this.target ? `${BLOCKS[this.target.id].name} @ ${this.target.x} ${this.target.y} ${this.target.z}` : this.targetEntity ? this.targetEntity.customName || this.targetEntity.def.name : '-';
       store.set({ debug: [
-        `${GAME_TITLE} ${GAME_VERSION} | ${this.fps} fps | ${this.frameMs.toFixed(1)} ms/frame${this.frameInterval ? ` (cap ${Math.round(1000 / this.frameInterval)})` : ''}${this.perfNotch ? ` | auto-perf ${this.perfNotch}/7 @ ${this.displayHz || '?'}Hz` : ''}`,
+        `${GAME_TITLE} ${GAME_VERSION} | ${this.fps} fps | ${this.frameMs.toFixed(1)} ms/frame${this.frameInterval ? ` (cap ${Math.round(1000 / this.frameInterval)})` : ''}${this.perfNotch ? ` | auto-perf ${this.perfNotch}/7 @ ${this.displayHz || '?'}Hz` : ''}${this.drs.scale < 0.995 ? ` | res ${(this.drs.scale * 100).toFixed(0)}%` : ''}`,
         `XYZ ${p.body.x.toFixed(2)} / ${p.body.y.toFixed(2)} / ${p.body.z.toFixed(2)} | Block ${bx} ${by} ${bz} | Chunk ${bx & 15} ${by & 15} ${bz & 15} in ${Math.floor(bx / 16)} ${Math.floor(bz / 16)}`,
         `Facing ${facing} (${yawDeg.toFixed(1)} / ${(p.pitch * 180 / Math.PI).toFixed(1)}) | Biome ${biome.name} | Light sky ${sky} block ${blk}`,
         `Time ${Math.floor(this.dayTime)} day ${this.day} | Weather ${this.weather.type} | Dim ${this.dimension} | Seed ${this.options.seed}`,
@@ -1225,11 +1456,18 @@ export class Game {
     const motion = settings.value.motionEffects && !settings.value.reducedFlashing;
     // "Optics Zoom" client mod: hold C to zoom in (smoothed by the fovCurrent lerp below)
     const fovEff = settings.value.fovEffects / 100;
-    const targetFov = settings.value.fov * (motion && fovEff > 0 && p.sprinting ? 1 + 0.12 * fovEff : 1) * (motion && this.bowCharge > 0.3 ? 1 - 0.15 * fovEff : 1) * (this.zoomHeld && modOn('optics_zoom') ? 0.6 : 1);
+    const targetFov = settings.value.fov * (motion && fovEff > 0 && p.sprinting ? 1 + 0.12 * fovEff : 1) * (motion && this.bowCharge > 0.3 ? 1 - 0.15 * fovEff : 1) * (this.zoomHeld && modOn('optics_zoom') ? 0.6 : 1) * (1 - 0.9 * Math.min(1, this.spyTime / 1.25));
     this.fovCurrent += (targetFov - this.fovCurrent) * Math.min(1, dt * 10);
     if (Math.abs(this.camera.fov - this.fovCurrent) > 0.01) { this.camera.fov = this.fovCurrent; this.camera.updateProjectionMatrix(); }
     this.updateHand(dt);
     this.feedPostFx();
+    // The listener follows the camera once per rendered frame (it used to be written on every
+    // one of the 60 fixed simulation ticks instead, which is where nobody was listening).
+    {
+      const dir = p.lookDir();
+      audio.setListener(this.camera.position.x, this.camera.position.y, this.camera.position.z, dir[0], dir[1], dir[2]);
+    }
+    this.particles.setView(this.renderer.domElement.height, this.camera.fov);
       if (this.postFx.enabled) this.postFx.render(this.scene, this.camera);
     else this.renderer.render(this.scene, this.camera);
     // First-person viewmodel pass: always over the world, correct internal occlusion. Skipped in
@@ -1239,543 +1477,75 @@ export class Game {
       const prevClear = r.autoClear;
       r.autoClear = false;
       r.clearDepth();
-      r.render(this.handScene, this.camera);
+      this.handRig.render(r);
       r.autoClear = prevClear;
     }
   }
 
-  /** Swing progress 0..1 where 0 = a swing just started (pose at rest) and 1 = rest; `swingRate` sets the swing/chop speed. */
 
-  private handSway = { x: 0, y: 0 };
-  private lastYaw = 0;
-  private lastPitch = 0;
-  private handEquip = 0;
-  /** impact accent: set to 1 when a melee hit connects, eases out — shoves the viewmodel into the hit */
-  private handKick = 0;
-  /** true while the fast mining re-chops (not a full attack swing) are driving the viewmodel */
-  private miningSwing = false;
-  /** vertical viewmodel give: rises while airborne, dips on landing, settles back with a spring */
-  private handLand = 0;
-  private handVert = 0;
-  private handLightTimer = 0;
-  private handMats: THREE.MeshBasicMaterial[] = [];
-  private handHeld: 'hand' | 'block' | 'tool' | 'item' = 'hand';
-  /**
-   * First-person arm rig (camera space, right-handed). The arm is a column along its local +y from the shoulder
-   * to the fist; at rest it enters from the bottom-right corner and the fist sits in the lower-right quadrant,
-   * on a strike the shoulder pushes forward and the arm swings so the fist lands just below the crosshair.
-   */
-  private static readonly SHOULDER_REST = new THREE.Vector3(1.5, -0.95, -1.0);
-  // Fist-tip rest point: with FOV 75 / 16:9 this lands at ~63% screen width / ~64% height, the
-  // classic Java idle hand spot, with the forearm running down to the bottom-right corner.
-  private static readonly FIST_REST = new THREE.Vector3(0.443, -0.269, -1.25);
-  private static readonly FIST_STRIKE = new THREE.Vector3(0.02, -0.2, -1.15);
-  private static readonly DIR_STRIKE = new THREE.Vector3(-0.78, 0.5, -0.38).normalize();
-  private armLen = 1;
-  private shoulderStrike = new THREE.Vector3();
-  private qRest = new THREE.Quaternion();
-  private qStrike = new THREE.Quaternion();
-  private qTmp = new THREE.Quaternion();
-  private qRoll = new THREE.Quaternion();
-  // Java 1.8 ItemRenderer.func_178095_a chain scratch state (empty-hand arm)
-  private qHand = new THREE.Quaternion();
-  private mvChain = new THREE.Matrix4();
-  private mvChainTmp = new THREE.Matrix4();
-  private mvChainTmp2 = new THREE.Matrix4();
-  private mvChainMain = new THREE.Matrix4().makeTranslation(0.64000005, -0.6, -0.71999997);
-  private mvChainItemBase = new THREE.Matrix4().makeTranslation(0.56, -0.52, -0.71999997);
-  private mvChainY45 = new THREE.Matrix4().makeRotationY(Math.PI / 4);
-  private handPosTmp = new THREE.Vector3();
-  /** camera-space position of the posed arm's fist — the anchor the held item is gripped at */
-  private handScaleTmp = new THREE.Vector3();
-  private mvChainNeg = new THREE.Matrix4().makeTranslation(-1, 3.6, 3.5);
-  private mvChainBase = new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(0, 0, 1).normalize(), 120 * Math.PI / 180)
-    .multiply(new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(1, 0, 0), 200 * Math.PI / 180))
-    .multiply(new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(0, 1, 0), -135 * Math.PI / 180))
-    .multiply(new THREE.Matrix4().makeTranslation(5.6, 0, 0));
-
-  /**
-   * Java 1.8 ItemRenderer.func_178095_a: the first-person empty-hand transform chain, exactly as
-   * the decompiled client issues it (bob translate, main translate, RY45, swing RY/RZ, the fixed
-   * -1/3.6/3.5 translate + RZ120/RX200/RY-135 orientation and the 5.6 model-offset translate), with
-   * `swing` the 1.8 swingProgress (0 = resting/just started, 1 = swing done, back to rest) and
-   * `equip` the viewmodel drop factor (1 - equippedProgress: 0 at rest, eases to 1 while the held
-   * slot is changing). The arm model (ModelBiped right arm: x -8..-4, y 0..12, z -2..2 in skin px)
-   * is drawn through this matrix at 1/16 px scale. Side -1 mirrors the whole chain across the
-   * camera x axis (left hand).
-   */
-  private buildHandChain(swing: number, side: number, equip: number): void {
-    const sq = Math.sqrt(Math.max(0, Math.min(1, swing)));
-    // punch peaks at swing=0.25 (the Java envelope) and is 0 at both rest poses.
-    // The extra terms shove the fist up and in toward the crosshair so a click
-    // lands, instead of the arm staying pinned in the corner.
-    const punch = Math.sin(sq * Math.PI);
-    const f = -0.42 * punch;
-    const f1 = 0.4 * Math.sin(sq * Math.PI * 2.0) + 0.14 * punch;
-    const f2 = -0.4 * Math.sin(swing * Math.PI) - 0.1 * punch;
-    const f3 = Math.sin(swing * swing * Math.PI);
-    const f4 = Math.sin(sq * Math.PI);
-    const mv = this.mvChain;
-    mv.identity();
-    mv.multiply(this.mvChainTmp.makeTranslation(f, f1, f2));
-    mv.multiply(this.mvChainMain);
-    mv.multiply(this.mvChainTmp.makeTranslation(0, equip * -0.6, 0)); // func_178095_a: (1-equipProgress) drop
-    mv.multiply(this.mvChainY45);
-    mv.multiply(this.mvChainTmp.makeRotationAxis(AXIS_Y, f4 * 70 * Math.PI / 180));
-    mv.multiply(this.mvChainTmp2.makeRotationAxis(AXIS_Z, f3 * -20 * Math.PI / 180));
-    mv.multiply(this.mvChainNeg);
-    mv.multiply(this.mvChainBase); // RZ120 * RX200 * RY-135 * T(5.6)
-    if (side < 0) {
-      // true mirror: Sx * M * Sx (renders as the left arm on the left side of the screen)
-      this.mvChainTmp.makeScale(-1, 1, 1);
-      mv.premultiply(this.mvChainTmp);
-      mv.multiply(this.mvChainTmp);
-    }
+  // ---- what the viewmodel reads each frame (HandRig's HandHost)
+  swingProgress(): number { return this.swingP; }
+  attackStyle(): '' | 'chop' | 'slash' | 'stab' { return this.swingKind; }
+  isMining(): boolean { return this.mouse[0] && !this.player.dead && this.player.mode !== 'spectator'; }
+  mineSwingProgress(): number { return this.miningSwing ? Math.min(1, 1 - this.swingP) : 0; }
+  hitKick(): number { return this.handKick; }
+  hasAttackTarget(): boolean { return !!(this.target || this.targetEntity); }
+  eatProgress(): number { return this.eatTimer > 0 ? Math.min(1, this.eatTimer * 6) : 0; }
+  eatSwingProgress(): number { return this.eatSwing; }
+  offSwingProgress(): number { return this.offSwingP; }
+  bowDrawProgress(): number { return this.bowCharge >= 0 ? Math.min(1, this.bowCharge) : 0; }
+  /** 0..1 the spyglass is held to the eye (eases in) */
+  spyglassProgress(): number { return Math.min(1, this.spyTime * 8); }
+  handBob(): { x: number; y: number } {
+    const p = this.player;
+    const bob = settings.value.viewBobbing && !modOn('steady_cam') ? p.bobAmount : 0;
+    return { x: Math.sin(p.bobPhase) * 0.035 * bob, y: -Math.abs(Math.cos(p.bobPhase)) * 0.05 * bob };
   }
+  vmSwayOf(): { x: number; y: number } { return this.vmSway; }
+  vmLandOf(): number { return this.vmLand; }
+  vmVertOf(): number { return this.vmVert; }
+  /** The fist of the main hand in the world (where a thrown disk, arrow or dropped stack starts). */
+  fistInWorld(): THREE.Vector3 { return this.handRig.fistInWorld(this.camera); }
 
   /**
-   * Java 1.8 ItemRenderer.renderItemInFirstPerson for the item in hand, exactly as the decompiled
-   * client issues it. Stack order replicates the GL call order: `performDrinking` (eat) or
-   * `doItemUsedTransformations` (idle swing) first, then `transformFirstPersonItem`
-   * (T(0.56,-0.52,-0.72) * equip drop * RY45 * swing RY/RZ/RX * scale 0.4), then `doBowTransformations`
-   * while drawing a bow, then the item model's own FIRST_PERSON display transform for flat items
-   * (translation [0,4,2] -> (0,0.25,0.125), rotation [0,-135,25], scale 1.7 in every 1.8.9 item json).
-   * `sp` is the code's swing progress (0 = rest/just started, 1 = swing done = rest, matching the
-   * 1.8 swingProgress envelope), `equip` the viewmodel drop (handEquip eases 1 -> 0 while switching),
-   * `eatProg` the fraction of the eating animation that has elapsed, `bowP` the draw fraction.
-   * `style` shapes the swing rotations per tool (vanilla amounts by default) and `chop` scales
-   * them down for the fast mining re-chops. Side -1 mirrors the whole chain across the camera x axis.
+   * Where something leaves the hand: the main fist as drawn in first person (offset sideways and
+   * down from the eye), or just in front of the eye in third person, where no fist is drawn.
    */
-  private buildItemChain(sp: number, equip: number, eatProg: number, bowP: number, _flat: boolean, side: number,
-    style: { ry: number; rz: number; rx: number; px: number; py: number; pz: number } = VANILLA_SWING, chop = false,
-    displayScale = HELD_DISPLAY_SCALE, skipDisplay = false, isBlock = false, poseItemId: string | null = null): void {
-    const D = Math.PI / 180;
-    const sq = Math.sqrt(Math.max(0, Math.min(1, sp)));
-    const mv = this.mvChain;
-    mv.identity();
-    if (eatProg > 0) {
-      // performDrinking: the food lifts to the mouth over the eat; the last quarter sips with a wobble
-      const f = Math.max(0, (1 - eatProg) * 32) + 1; // remaining use ticks, like the vanilla 32-tick food
-      const f2 = Math.abs(Math.cos(f / 4 * Math.PI)) * 0.1;
-      const f3 = 1 - Math.pow(eatProg, 27);
-      mv.multiply(this.mvChainTmp.makeTranslation(0, f2, 0));
-      mv.multiply(this.mvChainTmp.makeTranslation(f3 * 0.6, f3 * -0.5, 0));
-      mv.multiply(this.mvChainTmp.makeRotationAxis(AXIS_Y, f3 * 90 * D));
-      mv.multiply(this.mvChainTmp.makeRotationAxis(AXIS_X, f3 * 10 * D));
-      mv.multiply(this.mvChainTmp.makeRotationAxis(AXIS_Z, f3 * 30 * D));
-    } else {
-      // doItemUsedTransformations (zero at rest)
-      mv.multiply(this.mvChainTmp.makeTranslation(-0.4 * Math.sin(sq * Math.PI), 0.2 * Math.sin(sq * Math.PI * 2), -0.2 * Math.sin(sp * Math.PI)));
-    }
-    mv.multiply(this.mvChainItemBase);
-    // equip settle: the drop eases out (smoothstep — quick lift, soft landing) and the item tilts up
-    // into the grip with a tiny scale pop instead of riding a flat linear elevator (the empty-hand
-    // arm keeps the vanilla straight line)
-    const eq = equip * equip * (3 - 2 * equip);
-    mv.multiply(this.mvChainTmp.makeTranslation(0, eq * -0.6, 0));
-    if (equip > 0.001) mv.multiply(this.mvChainTmp.makeRotationAxis(AXIS_X, eq * 16 * D));
-    mv.multiply(this.mvChainY45);
-    if (eatProg <= 0 && bowP <= 0) {
-      const amp = chop ? 0.55 : 1; // mining re-chops are short and quick, not full swings
-      mv.multiply(this.mvChainTmp.makeRotationAxis(AXIS_Y, Math.sin(sp * sp * Math.PI) * style.ry * D * amp));
-      mv.multiply(this.mvChainTmp.makeRotationAxis(AXIS_Z, Math.sin(sq * Math.PI) * style.rz * D * amp));
-      mv.multiply(this.mvChainTmp.makeRotationAxis(AXIS_X, Math.sin(sq * Math.PI) * style.rx * D * amp));
-      if (style.px || style.py || style.pz) {
-        mv.multiply(this.mvChainTmp.makeTranslation(
-          Math.sin(sq * Math.PI) * style.px * amp,
-          Math.sin(sp * Math.PI) * style.py * amp,
-          Math.sin(sq * Math.PI) * style.pz * amp,
-        ));
-      }
-      // melee impact accent: on a connected hit the viewmodel digs in for a beat, then springs back
-      if (this.handKick > 0.01) {
-        mv.multiply(this.mvChainTmp.makeTranslation(0, 0, -0.16 * this.handKick));
-        mv.multiply(this.mvChainTmp.makeRotationAxis(AXIS_X, this.handKick * -9 * D));
-      }
-    }
-    const sc = 0.4 * (1 + 0.08 * eq); // equip scale pop
-    mv.multiply(this.mvChainTmp.makeScale(sc, sc, sc));
-    if (bowP > 0) {
-      // doBowTransformations (appended after transformFirstPersonItem in the Java source)
-      mv.multiply(this.mvChainTmp.makeRotationAxis(AXIS_Z, -18 * D));
-      mv.multiply(this.mvChainTmp.makeRotationAxis(AXIS_Y, -12 * D));
-      mv.multiply(this.mvChainTmp.makeRotationAxis(AXIS_X, -8 * D));
-      mv.multiply(this.mvChainTmp.makeTranslation(-0.9, 0.2, 0));
-      mv.multiply(this.mvChainTmp.makeTranslation(0, 0, bowP * 0.1));
-      mv.multiply(this.mvChainTmp.makeScale(1, 1, 1 + bowP * 0.2));
-    }
-    // The item model's own FIRST_PERSON display transform, applied HERE so that it sits inside the
-    // mirror below. Mirroring the finished matrix once -- Sx * (chain * display) * Sx -- is
-    // provably correct; conjugating the display transform term by term after the mirror is easy to
-    // get subtly wrong, and getting it wrong threw the left-hand item clean off the screen.
-    //
-    // This transform is the whole reason a held tool reads as held: the yaw turns the extruded
-    // sprite so the camera looks along its THICKNESS instead of at its face, and the roll lays the
-    // haft down toward the lower-right corner. The exact angles come from the item's CATEGORY (see
-    // HELD_POSES): a pickaxe rides higher and rolled back, a sword sits blade-up, a torch is
-    // gripped near-vertical, food is lifted toward the mouth, and a block keeps a gentle 45 degree
-    // yaw because a cube pushed through the flat-item angles tips onto a corner.
-    if (!skipDisplay) {
-      const pose = heldPoseFor(poseItemId, isBlock);
-      mv.multiply(this.mvChainTmp.makeTranslation(pose.t.x, pose.t.y, pose.t.z));
-      mv.multiply(this.mvChainTmp.makeRotationAxis(AXIS_Y, pose.r.y));
-      mv.multiply(this.mvChainTmp.makeRotationAxis(AXIS_X, pose.r.x));
-      mv.multiply(this.mvChainTmp.makeRotationAxis(AXIS_Z, pose.r.z));
-      // the caller's scale already folds in the equip pop; the pose supplies the base size
-      mv.multiply(this.mvChainTmp.makeScale(displayScale, displayScale, displayScale));
-      // renderItem centres the 0..1 model on its own origin
-      mv.multiply(this.mvChainTmp.makeTranslation(-0.5, -0.5, -0.5));
-    }
-    if (side < 0) {
-      // true mirror: Sx * M * Sx (renders as the left hand on the left side of the screen)
-      this.mvChainTmp.makeScale(-1, 1, 1);
-      mv.premultiply(this.mvChainTmp);
-      mv.multiply(this.mvChainTmp);
-    }
+  private handOrigin(dx: number, dy: number, dz: number): { x: number; y: number; z: number } {
+    const p = this.player;
+    if (this.camMode !== 0 || !settings.value.showHand) return { x: p.body.x + dx * 0.5, y: p.eyeY - 0.1, z: p.body.z + dz * 0.5 };
+    this.camera.updateMatrixWorld(true);
+    const f = this.fistInWorld();
+    return { x: f.x, y: f.y, z: f.z };
   }
-
-  /** Signature of the uploaded skin (or avatar palette) the empty-hand arm was built from. */
-  private handSkinKey = '';
-  /** chestplate id the empty-hand arm was last dressed with ('' = none) */
-  private handArmorKey = '';
 
   private updateHand(dt: number): void {
     const p = this.player;
-    const held = p.inventory.held;
-    const id = p.mode === 'spectator' ? '__none' : held?.id ?? '__hand';
-    const glint = !!held?.ench && Object.keys(held.ench).length > 0;
-    const variant = this.heldArtVariant(held?.id ?? null);
-    const baseKey = id + (glint ? '+g' : '');
-    const handKey = baseKey + (variant ? '|' + variant : '');
-    // tinted blocks (grass, leaves, tall grass) follow the biome the player is standing in, like the world mesh does
-    const biomeId = this.world ? this.world.getBiome(Math.floor(p.body.x), Math.floor(p.body.z)) : -1;
-    // the empty-hand arm re-builds when the uploaded skin changes (or finishes decoding): the arm
-    // then carries the skin's own sleeve/hand art instead of the flat fallback
-    const skinKey = activeSkinKey();
-    // a chestplate change re-dresses the empty-hand arm (armour bracer layer below)
-    const armorKey = p.inventory.armor.items[1]?.id ?? '';
-    if (handKey !== this.handItem || this.handSkinKey !== skinKey || this.handArmorKey !== armorKey || (biomeId !== this.handBiome && this.handTinted)) {
-      this.handItem = handKey;
-      this.handSkinKey = skinKey;
-      this.handArmorKey = armorKey;
-      this.handBiome = biomeId;
-      if (this.handContent) { this.hand.remove(this.handContent); disposeObject(this.handContent); }
-      this.handMats = [];
-      this.handContent = this.buildHandContent(id, glint, variant);
-      if (this.handContent) {
-        // The viewmodel is rendered in its own depth-cleared pass (see render()), so it always
-        // draws over the world while keeping correct self-occlusion — no depth-test hacks.
-        this.hand.add(this.handContent);
-      }
-      // the gripping arm is a separate object posed by its own vanilla arm chain (see handArm)
-      if (this.handArmContent) { this.handArm.remove(this.handArmContent); disposeObject(this.handArmContent); this.handArmContent = null; }
-      if (this.handHeld !== 'hand' && id !== '__none') {
-        this.handArmContent = this.buildHandArm();
-        this.handArm.add(this.handArmContent);
-      }
-      // the equip drop plays only when the held item itself changes -- bow-pull stages and the
-      // rod's cast sprite swap the model in place without replaying it
-      if (baseKey !== this.handBase) { this.handBase = baseKey; this.handEquip = 1; }
-      this.handLightTimer = 0;
-    }
+    // viewmodel motion state: swing, hit accent, sway, landing give (the poses are in renderer/FirstPerson.ts)
     if (this.swingP < 1) {
       this.swingP = Math.min(1, this.swingP + dt * this.swingRate);
-      if (this.swingP >= 1) { this.swingRate = 3.333; this.miningSwing = false; }
+      if (this.swingP >= 1) { this.swingRate = 3.333; this.miningSwing = false; this.swingKind = ''; }
     }
+    if (this.offSwingP < 1) this.offSwingP = Math.min(1, this.offSwingP + dt * 3.333);
     this.handEquip = Math.max(0, this.handEquip - dt * 5);
-    // melee impact accent decays quickly (a short "thunk", not a wobble)
-    this.handKick *= Math.exp(-dt * 9);
-    // Vertical body motion, the way a hand-held viewmodel reads naturally: the model lags the body
-    // while rising/falling (so a jump lifts it) and the landing impulse dips it before it springs
-    // back. Both are small (max ~0.16 blocks) so it never turns into a roller-coaster.
-    const vy = this.player.body.vy;
-    const lag = Math.max(-0.09, Math.min(0.09, -vy * 0.012));
-    this.handVert += (lag - this.handVert) * Math.min(1, dt * 10);
-    this.handLand *= Math.exp(-dt * 6.5);
-    // the hand is lit like the block the player's head is in (dark in caves, warm next to torches)
-    this.handLightTimer -= dt;
-    if (this.handLightTimer <= 0 && this.world) {
-      this.handLightTimer = 0.2;
-      const [sky, blk] = this.world.getLight(Math.floor(p.body.x), Math.floor(p.eyeY), Math.floor(p.body.z));
-      const day = DIMENSIONS[this.dimension].ambient ?? this.env.daylight;
-      const skyL = Math.pow(sky / 15, 1.3) * day, blkL = Math.pow(blk / 15, 1.2);
-      const lum = 0.18 + 0.82 * Math.max(skyL, blkL);
-      const warm = Math.max(0, blkL - skyL);
-      // Textured materials (skin maps, item art) are white-based: the color is a pure light
-      // multiplier. Flat/palette materials remember their painted colour in userData.baseColor and
-      // are multiplied by the same light so they stay coloured in daylight and dim in caves.
-      const lr = lum, lg = lum * (1 - warm * 0.12), lb = lum * (1 - warm * 0.3);
-      for (const m of this.handMats) {
-        const bc = m.userData?.baseColor as number | undefined;
-        if (bc !== undefined) m.color.setRGB(((bc >> 16) & 255) / 255 * lr, ((bc >> 8) & 255) / 255 * lg, (bc & 255) / 255 * lb);
-        else m.color.setRGB(lr, lg, lb);
-      }
-    }
-    // Swing envelope - the actual curves Minecraft Java uses (decompiled 1.8.x ItemRenderer):
-    // over swing progress sp the strike amount is sin(pi*sqrt(sp)) (peaks at sp=0.25, returns to
-    // 0 at sp=1 = rest) and the wrist roll sin(pi*sp^2) peaks later on the return stroke.
-    const sp = this.swingP;
-    const s = Math.sin(Math.PI * Math.sqrt(sp));
-    const rollEnv = Math.sin(Math.PI * sp * sp);
-    const eat = this.eatTimer > 0 ? Math.min(1, this.eatTimer * 6) : 0;
-    const chew = eat > 0 ? Math.sin(this.eatTimer * 22) * 0.03 : 0;
-    const bow = this.bowCharge > 0 ? Math.min(1, this.bowCharge) : 0;
-    // walk bob + look sway (the hand lags a little behind the camera)
-    const bobAmt = settings.value.viewBobbing ? p.bobAmount : 0;
-    const bobX = Math.sin(p.bobPhase) * 0.03 * bobAmt, bobY = -Math.abs(Math.cos(p.bobPhase)) * 0.03 * bobAmt;
+    this.handKick *= Math.exp(-9 * dt);
+    this.vmVert += (Math.max(-0.09, Math.min(0.09, -p.body.vy * 0.012)) - this.vmVert) * (1 - Math.exp(-10 * dt));
+    this.vmLand *= Math.exp(-6 * dt);
     const dyaw = p.yaw - this.lastYaw, dpitch = p.pitch - this.lastPitch;
     this.lastYaw = p.yaw; this.lastPitch = p.pitch;
-    // The held item lags the camera slightly, which is what makes it feel attached to a body instead
-    // of glued to the screen. Damped at ~5/s rather than 12/s: at the old rate it caught up within a
-    // few frames and the effect was invisible. This is deliberately not frame-rate dependent - the
-    // 1-exp(-rate*dt) form gives the same motion at 30 and 240 fps, where `dt * rate` does not.
     const k = 1 - Math.exp(-5 * dt);
-    this.handSway.x += (Math.max(-0.08, Math.min(0.08, dyaw * 0.6)) - this.handSway.x) * k;
-    this.handSway.y += (Math.max(-0.08, Math.min(0.08, -dpitch * 0.6)) - this.handSway.y) * k;
-    const side = this.handSide;
-    if (this.handHeld === 'hand') {
-      // Empty-hand arm: Java 1.8 ItemRenderer.func_178095_a rendered through the hand pass, whose
-      // projection is a fixed vertical FOV of 70 no matter the world FOV setting. The world camera
-      // here runs at fovCurrent, so the whole arm (pose and size) is scaled by
-      // tan(35)/tan(fov/2) around the eye to reproduce exactly what Java draws on screen.
-      const fovK = Math.tan(Math.PI * 35 / 180) / Math.tan(this.fovCurrent * Math.PI / 360);
-      // the arm's swing envelope in Java: swingProgress runs 0 (rest/just started) -> ~5/6 over the
-      // swing and snaps back; our sp runs 0 -> 1 = rest, so the chain is evaluated at sp directly
-      // (same rest poses at both ends, Java's own sin curves in between).
-      this.buildHandChain(sp, side, this.handEquip);
-      const mv = this.mvChain;
-      this.hand.position.setFromMatrixPosition(mv).multiplyScalar(fovK);
-      this.hand.position.x += bobX + this.handSway.x;
-      this.hand.position.y += bobY + this.handSway.y + this.handVert - this.handLand;
-      this.qHand.setFromRotationMatrix(mv);
-      this.hand.quaternion.copy(this.qHand);
-      this.hand.scale.setScalar(fovK * 0.0625); // arm model px -> world, vanilla render(0.0625F)
-    } else {
-      // Held items are GRIPPED BY THE FIST, not floating next to it. The arm is posed first with
-      // the vanilla arm chain; the fist point of that posed arm is then computed in camera space
-      // and the item is anchored exactly there, so the two can never drift apart (they share the
-      // same swing, bob, sway and equip motion because they are derived from the same matrix).
-      const fovK = Math.tan(Math.PI * 35 / 180) / Math.tan(this.fovCurrent * Math.PI / 360);
-      const eating = eat > 0;
-      const eatProg = eating ? Math.max(0, Math.min(1, 1 - this.eatTimer / 1.6)) : 0;
-      // per-tool swing character: the held item's tool kind picks the swing shape (vanilla for
-      // everything that is not one of the five tools); mining re-chops use a shorter amplitude
-      const heldKind = held && itemDef(held.id)?.tool?.kind || '';
-      const style = TOOL_SWING[heldKind] ?? VANILLA_SWING;
-      // --- 1. pose the arm with the vanilla chain
-      this.buildHandChain(sp, side, this.handEquip);
-      const amv = this.mvChain;
-      const dx = bobX + this.handSway.x + side * HELD_ARM_OFFSET.x * fovK;
-      const dy = chew + bobY + this.handSway.y + this.handVert - this.handLand + HELD_ARM_OFFSET.y * fovK;
-      const dz = HELD_ARM_OFFSET.z * fovK;
-      this.handArm.position.setFromMatrixPosition(amv).multiplyScalar(fovK);
-      this.handArm.position.x += dx;
-      this.handArm.position.y += dy;
-      this.handArm.position.z += dz;
-      this.qHand.setFromRotationMatrix(amv);
-      this.handArm.quaternion.copy(this.qHand);
-      this.handArm.scale.setScalar(fovK * 0.0625);
-      // --- 2. pose the item with its own vanilla chain, in the same camera space as the arm.
-      // Both are driven by the same swing/bob/sway/equip inputs, so they move together without the
-      // item having to be parented to the fist.
-      const eq = this.handEquip * this.handEquip * (3 - 2 * this.handEquip);
-      // The item is posed by the FULL vanilla chain -- position, rotation AND scale taken from one
-      // matrix -- rather than being anchored at the fist with only a rotation layered on top.
-      //
-      // The old fist-anchored approach is what made tools look wrong: decomposing the chain and
-      // keeping just its rotation threw away the item model's own FIRST_PERSON display transform,
-      // so the sprite ended up small, nearly face-on and floating up by the crosshair instead of
-      // lying edge-on across the lower-right of the screen the way a held tool actually does.
-      // Feeding the display transform through intact restores the real grip: the tool is seen
-      // along its own thickness, big in frame, with the haft running down into the fist.
-      // the base scale now comes from the item's own hold pose, not one shared constant
-      const heldId = held?.id ?? null;
-      const ds = heldPoseFor(heldId, this.handHeld === 'block').s * (1 + 0.06 * eq);
-      this.buildItemChain(sp, this.handEquip, eatProg, eating ? 0 : bow, false, side, style, this.miningSwing, ds, false, this.handHeld === 'block', heldId);
-      this.mvChain.decompose(this.hand.position, this.hand.quaternion, this.hand.scale);
-      // the whole viewmodel lives in the fixed 70-degree hand projection, so it scales with fovK
-      // exactly like the arm does
-      this.hand.position.multiplyScalar(fovK);
-      // the item's own nudge, plus the shared bob / sway / equip motion so it stays locked to the arm
-      this.hand.position.x += bobX + this.handSway.x + side * HELD_ITEM_NUDGE.x * fovK;
-      this.hand.position.y += chew + bobY + this.handSway.y + this.handVert - this.handLand + (HELD_ITEM_NUDGE.y - eq * 0.5) * fovK;
-      this.hand.position.z += HELD_ITEM_NUDGE.z * fovK;
-      this.hand.scale.multiplyScalar(fovK);
-      // Seat the handle in the fist. The arm chain and the item chain swing on different
-      // curves, so without this the tool flies off the hand the moment you click. Translating
-      // after both poses keeps the edge-on display rotation and only moves the grip point
-      // onto the fist vertex the skin arm actually draws.
-      this.seatItemInFist(side, held?.id ?? null);
-    }
-    this.hand.visible = !!this.handContent && settings.value.showHand;
-    this.handArm.visible = !!this.handArmContent && this.handHeld !== 'hand' && settings.value.showHand && settings.value.heldArm;
+    this.vmSway.x += (Math.max(-0.08, Math.min(0.08, -dyaw * 0.6)) - this.vmSway.x) * k;
+    this.vmSway.y += (Math.max(-0.08, Math.min(0.08, dpitch * 0.6)) - this.vmSway.y) * k;
+    // the spyglass zooms the world while it is held to the eye, and lets go at once if it leaves the hand
+    if (this.spyTime > 0 && (!this.mouse[2] || p.inventory.held?.id !== 'spyglass')) this.spyTime = 0;
+    if (this.camMode !== 0) return;
+    // The hand is drawn through its own 70 degree projection, as Minecraft does, so it keeps its
+    // size when the world FOV changes (sprint zoom, bow zoom, the FOV slider). Looking through a
+    // spyglass zooms the hand's view too, so the spyglass comes up to fill the screen.
+    this.handRig.begin(dt, this.camera.aspect, 1 - 0.9 * Math.min(1, this.spyTime / 1.25));
+    this.handRig.update(dt);
   }
 
-  /**
-   * First-person content: a big blocky forearm (sleeve, cuff, skin, fist with knuckles + thumb) plus the held
-   * item — blocks as a textured cube in the palm, tools as a voxel-extruded icon gripped by the handle with the
-   * head pointing up towards the crosshair, other items held upright in front of the fist.
-   *
-   * Local frame of the returned group: +y runs shoulder -> fist, +z faces the camera, +x is "up-right" on screen.
-   */
-  /** Flat-shaded face material set for armour/bracer boxes (see buildHandContent's `mat`). */
-  private armFaceMats(main: number, side: number, top: number, dark: number): THREE.MeshBasicMaterial[] {
-    const face = (color: number): THREE.MeshBasicMaterial => {
-      const m = new THREE.MeshBasicMaterial({ color });
-      m.userData.baseColor = color;
-      this.handMats.push(m);
-      return m;
-    };
-    // face order +x, -x, +y, -y, +z, -z (main tone faces the camera)
-    return [face(side), face(side), face(top), face(dark), face(main), face(main)];
-  }
-
-  /**
-   * Build the first-person arm (uploaded skin net or palette art) with the chestplate armour
-   * layer, and add it to `g`. Used by the empty-hand pose and — smaller and angled — when an
-   * item is held, so the player sees their arm actually gripping the tool (the "hold in hands" look).
-   */
-  private addArmModel(g: THREE.Group): void {
-    const sk = settings.value.skin ?? { skin: '#d8a878', hair: '#5a3a22', shirt: '#3f6f9f', pants: '#3b3b5a' };
-    const hx = (h: string): number => (h.startsWith('#') ? parseInt(h.slice(1), 16) : Number(h));
-    let armCv: HTMLCanvasElement | null = null;
-    const slim = activeSkinSlim();
-    const texCv = activeSkinCanvas();
-    if (texCv) {
-      armCv = texCv; // uploaded skin OR built-in preset sheet: buildSkinArmMesh composites the right-arm net
-    } else {
-      if (settings.value.skinUrl) prepareSkinCanvas(settings.value.skinUrl); // uploaded decode in flight
-      armCv = paletteArmCanvas(hx(sk.shirt), hx(sk.skin), slim);
-    }
-    if (!armCv) return;
-    const { mesh, canvas } = buildSkinArmMesh(armCv, slim);
-    // equipped chestplate shows on the player: a vanilla-style armour layer (0.5 px inflate)
-    // over the forearm half of the held arm, tinted by tier (leather / iron / gold / crystal)
-    const chest = this.player.inventory.armor.items[1]?.id;
-    if (chest) {
-      const col = chest.startsWith('leather') ? 0x9a6a3e : chest.startsWith('gold') ? 0xf2d243 : chest.startsWith('crystal') ? 0x74e6dc : 0xdadada;
-      const dk = (f: number) => new THREE.Color(col).multiplyScalar(f).getHex();
-      const dx = slim ? 3 : 4, x0 = slim ? -7 : -8;
-      const bracer = new THREE.Mesh(new THREE.BoxGeometry(dx + 1, 6.5, 5), this.armFaceMats(col, dk(0.78), dk(1.18), dk(0.55)));
-      bracer.position.set(x0 + dx / 2, 9, 0);
-      mesh.add(bracer);
-    }
-    const tex = new THREE.CanvasTexture(canvas ?? armCv);
-    tex.magFilter = THREE.NearestFilter;
-    tex.minFilter = THREE.NearestFilter;
-    tex.colorSpace = THREE.SRGBColorSpace;
-    // Cut-out (alphaTest) not alpha blending: arm pixels are fully there or cleanly gone.
-    // Vanilla renders the first-person arm with face culling disabled (func_178095_a), so the
-    // arm never disappears at grazing angles; DoubleSide mirrors that.
-    const m = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide });
-    mesh.material = m;
-    this.handMats.push(m);
-    g.add(mesh);
-    // Note: no extra "fist" cube is bolted onto the wrist any more. The skin arm net already draws
-    // the hand on the last pixel rows of the model, so the old cube only produced a mismatched,
-    // oversized lump poking out of the sleeve (and it ignored the slim-arm width).
-  }
-
-  private buildHandContent(id: string, glint = false, artKey?: string): THREE.Object3D | null {
-    if (id === '__none') return null;
-    const g = new THREE.Group();
-    // orientation quaternions: local +y -> arm direction, local +z as camera-facing as possible
-    const dirRest = Game.FIST_REST.clone().sub(Game.SHOULDER_REST);
-    this.armLen = dirRest.length();
-    dirRest.normalize();
-    this.shoulderStrike.copy(Game.FIST_STRIKE).addScaledVector(Game.DIR_STRIKE, -this.armLen);
-    const basis = (dir: THREE.Vector3, q: THREE.Quaternion) => {
-      const y = dir.clone().normalize();
-      const x = new THREE.Vector3().crossVectors(y, AXIS_Z).normalize();
-      const z = new THREE.Vector3().crossVectors(x, y).normalize();
-      q.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
-    };
-    basis(dirRest, this.qRest);
-    basis(Game.DIR_STRIKE, this.qStrike);
-    const L = this.armLen;
-    const mat = (color: number): THREE.MeshBasicMaterial => {
-      const m = new THREE.MeshBasicMaterial({ color });
-      // Untextured (flat/palette) materials carry their painted colour here so the dynamic hand
-      // lighting can multiply it instead of replacing it (replacing turned the arm white at day).
-      m.userData.baseColor = color;
-      this.handMats.push(m);
-      return m;
-    };
-    // face order +x, -x, +y, -y, +z, -z: main tone faces the camera, the outer side (+x) is the
-    // darker side tone and +y the lighter top tone — the vanilla 3-face flat shading look
-    const faceMats = (main: number, side: number, top: number, dark: number): THREE.MeshBasicMaterial[] =>
-      [mat(side), mat(side), mat(top), mat(dark), mat(main), mat(main)];
-    // ---- the empty-hand arm: drawn only when nothing is held; held items float on their own, like
-    // the shipped held-item view. The arm always matches the player's avatar:
-    //  - a skin is uploaded  -> the arm is textured with that skin's own right-arm net art (base +
-    //    sleeve overlay), exactly like the figure shown in the previews;
-    //  - no skin uploaded    -> flat tunic/skin colours taken from the avatar palette, matching the
-    //    palette figure (tunic-coloured sleeve down to the wrist, skin-tone hand at the fist).
-    // The mesh is Java's own held-arm model in model px; updateHand drives it through Java 1.8's
-    // func_178095_a first-person chain, so what the camera sees matches Java (outer side + front of
-    // the sleeve and fist, drawn with culling off, scaled to Java's fixed 70-degree hand FOV).
-    if (id === '__hand') {
-      this.addArmModel(g);
-      this.handHeld = 'hand';
-      return g;
-    }
-    const def = itemDef(id);
-    if (!def) { this.handHeld = 'hand'; return g; }
-    this.handTinted = def.block !== undefined && BLOCKS[def.block].tint;
-    const bdef = def.block !== undefined ? BLOCKS[def.block] : undefined;
-    // thin blocks (torches, ladders, plants) are held flat like items; real cubes are held as cubes
-    const flatBlock = !!bdef && (bdef.shape === 'cross' || bdef.shape === 'liquid' || (bdef.shape === 'box' && !!bdef.box && (bdef.box[3] - bdef.box[0] < 0.5 || bdef.box[5] - bdef.box[2] < 0.5)));
-    if (bdef && !flatBlock) {
-      this.handHeld = 'block';
-      // Java renders the block's item model: the full 1x1x1 cube with the world's six face tiles,
-      // anchored at its (0,0,0) corner. transformFirstPersonItem + RY45 put that cube exactly where
-      // Minecraft holds it, so the mesh carries no extra rotation of its own.
-      const b = bdef;
-      const atlas = getAtlas();
-      const biome = BIOMES[this.handBiome] ?? BIOMES[3];
-      const tint: [number, number, number] | undefined = b.tint ? (b.name.endsWith('leaves') ? leafTint(b.name, biome.foliage) : biome.grass) : undefined;
-      // BoxGeometry material order: +x,-x,+y,-y,+z,-z. Block tile order: 0 top, 1 bottom, 2 +z, 3 -z,
-      // 4 +x, 5 -x (same order the chunk mesher paints), lit with the world's per-face shades.
-      const shades = [0.65, 0.65, 1, 0.5, 0.8, 0.8];
-      const mats = [4, 5, 0, 1, 2, 3].map((f, i) => {
-        const c = document.createElement('canvas'); c.width = 16; c.height = 16;
-        atlas.drawTile(c.getContext('2d')!, b.tiles[f], 0, 0, 16, tint, shades[i]); // the atlas marks tintable pixels (alpha < 200), so this is per-pixel safe
-        const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.colorSpace = THREE.SRGBColorSpace;
-        const m = new THREE.MeshBasicMaterial({ map: t, transparent: true, alphaTest: 0.5 });
-        this.handMats.push(m);
-        return m;
-      });
-      // centred on the grip point: updateHand anchors this group at the fist, so the cube must
-      // straddle the origin rather than hang off one corner
-      const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), mats);
-      g.add(m);
-      return g;
-    }
-    this.handHeld = 'item';
-    // Java flat item models (tools, food, plants): the generated model is the icon trimmed to a 1x1
-    // plate spanning the whole 0..1 block in x/y and sitting at z 7.5..8.5 (in 1/16 units). The
-    // voxel extrusion is built in that same 0..1 frame (icon up -> +y, bottom-left at the origin),
-    // so the FIRST_PERSON display transform in buildItemChain poses it exactly like vanilla.
-    const item = itemModelMesh(id, false, glint, artKey);
-    this.handMats.push(item.material as THREE.MeshBasicMaterial);
-    // The model spans the 0..1 unit square with its plate on z=0, which is exactly the frame the
-    // FIRST_PERSON display transform expects. updateHand applies that transform (including its own
-    // -0.5 centring), so the mesh is added untouched here -- pre-shifting it by a grip point would
-    // double-offset the item and is what used to drag tools away from the hand.
-    g.add(item);
-    return g;
-  }
-
-  /**
-   * Build the gripping arm shown next to a held item. It is posed independently of the item (see
-   * `handArm`) with the vanilla arm chain, so the forearm always enters from the bottom corner of
-   * the screen at a natural angle, with the fist just under the item's handle.
-   */
-  private buildHandArm(): THREE.Object3D {
-    const g = new THREE.Group();
-    this.addArmModel(g);
-    return g;
-  }
 
   // ------------------------------------------------------------------ raycast
   raycast(maxDist: number): RaycastHit | null {
@@ -1868,6 +1638,9 @@ export class Game {
         if (this.eatTimer > 1.6) this.finishEating();
       } else if (this.bowCharge >= 0) {
         this.bowCharge += dt;
+      } else if (p.inventory.held?.id === 'spyglass') {
+        // held to the eye for as long as the use button is down
+        this.spyTime += dt;
       } else if (this.placeCooldown <= 0 && this.useHold > 0.25) this.use(false);
     }
     this.updateFishing(dt);
@@ -1885,9 +1658,9 @@ export class Game {
       this.startSwing();
       return;
     }
-    if (def.hardness < 0) { this.crackMesh.visible = false; return; }
-    // the post-break pause: no progress accrues until it elapses
-    if (this.breakDelay > 0) { this.crackMesh.visible = false; return; }
+    if (def.hardness < 0) { this.crackMesh.visible = false; this.miningSwing = false; return; }
+    // the post-break pause: no progress accrues until it elapses (and the arm rests with it)
+    if (this.breakDelay > 0) { this.crackMesh.visible = false; this.miningSwing = false; return; }
     const time = this.mineTime(def);
     const firstBite = this.mineProgress === 0;
     this.mineProgress += dt / time;
@@ -1961,7 +1734,7 @@ export class Game {
     if (unb > 0 && Math.random() < unb / (unb + 1)) return;
     stack.durability -= amount;
     if (stack.durability <= 0) {
-      audio.play('break.glass', { volume: 0.6 });
+      audio.play('itembreak', { volume: 0.6 });
       this.player.inventory.setHeld(null);
     }
     store.bump();
@@ -2023,6 +1796,17 @@ export class Game {
     if ((above === B.SAND || above === B.GRAVEL || above === B.RED_SAND) && !BLOCKS[this.world.getBlock(x, y, z)].solid) this.fallBlock(x, y + 1, z);
   }
 
+  /** Where a clicked block would be placed: the clicked block itself if it can be replaced, else the face hit. */
+  private placePos(hit: RaycastHit): [number, number, number] | null {
+    const def = BLOCKS[hit.id];
+    if (def.replaceable) return [hit.x, hit.y, hit.z];
+    const x = hit.x + hit.nx, y = hit.y + hit.ny, z = hit.z + hit.nz;
+    if (y < 0 || y >= CHUNK_HEIGHT) return null;
+    const cur = this.world.getBlock(x, y, z);
+    if (cur !== B.AIR && !BLOCKS[cur].replaceable) return null;
+    return [x, y, z];
+  }
+
   private fallBlock(x: number, y: number, z: number): void {
     const id = this.world.getBlock(x, y, z);
     let ny = y;
@@ -2034,40 +1818,22 @@ export class Game {
     if (above === B.SAND || above === B.GRAVEL || above === B.RED_SAND) this.fallBlock(x, y + 1, z);
   }
 
-  private placePos(hit: RaycastHit): [number, number, number] | null {
-    const def = BLOCKS[hit.id];
-    if (def.replaceable) return [hit.x, hit.y, hit.z];
-    const x = hit.x + hit.nx, y = hit.y + hit.ny, z = hit.z + hit.nz;
-    if (y < 0 || y >= CHUNK_HEIGHT) return null;
-    const cur = this.world.getBlock(x, y, z);
-    if (cur !== B.AIR && !BLOCKS[cur].replaceable) return null;
-    return [x, y, z];
-  }
-
-  /**
-   * Move the held item so its grip point lands on the posed fist. Called after both chains
-   * (and bob) are applied, so a click cannot pull the tool off the hand.
-   */
-  private seatItemInFist(side: number, id: string | null): void {
-    const art = id && itemDef(id)?.icon && 'art' in itemDef(id)!.icon ? (itemDef(id)!.icon as { art: string }).art : '';
-    const grip = this.handHeld === 'block' ? GRIP_BLOCK : isHandledArt(art) ? GRIP_TOOL : GRIP_ITEM;
-    // where that mesh point is right now
-    this.handPosTmp.copy(grip).multiply(this.hand.scale).applyQuaternion(this.hand.quaternion).add(this.hand.position);
-    // fist vertex of the skin arm (model px). The mirror lives in the arm quaternion, so the
-    // mesh-space fist stays at x=-6 for both hands.
-    this.handScaleTmp.set(-6, 12, 0).multiplyScalar(Math.abs(this.handArm.scale.x)).applyQuaternion(this.handArm.quaternion).add(this.handArm.position);
-    this.hand.position.add(this.handScaleTmp.sub(this.handPosTmp));
-    // a hair toward the camera so the haft draws in the fist instead of inside the sleeve
-    this.hand.position.z += 0.035 * Math.abs(this.hand.scale.z);
-    // the chain's impact translation is undone by the snap (the grip has to stay in the fist);
-    // re-apply it here so a connected hit still digs the whole grip forward
-    if (this.handKick > 0.01) this.hand.position.z -= 0.1 * this.handKick;
-  }
-
   /** Start a first-person arm swing (Java only restarts a swing once the current one is half over). */
+  /**
+   * Start a first-person swing. The swing's shape follows what is held and what is under the
+   * crosshair, as in Minecraft: a quick chop while mining, a lunge when sprinting with a sword
+   * or spear, a flat slash for a weapon on a target, the plain swing for everything else.
+   */
   private startSwing(): void {
     if (this.swingP >= 0.5 || this.swingP >= 1) {
       this.swingP = 0;
+      const held = this.player.inventory.held;
+      const kind = held ? itemDef(held.id)?.tool?.kind : undefined;
+      const weapon = kind === 'sword' || kind === 'spear' || kind === 'trident';
+      this.swingKind = this.miningSwing ? 'chop'
+        : weapon && this.player.sprinting && !this.targetEntity ? 'stab'
+        : weapon && (this.targetEntity || kind === 'sword') ? 'slash'
+        : '';
       this.swingRate = 4.2; // ~240 ms: snappier than the old 300 ms, still a full arc not a flick
       this.handKick = Math.max(this.handKick, 0.55);
       if (settings.value.cameraShake) this.camShake = Math.max(this.camShake, 0.16);
@@ -2149,6 +1915,10 @@ export class Game {
     } else {
       audio.play('swing', { volume: 0.3 });
       this.attackCooldown = 0.25;
+      // a punch thrown with an empty main hand swings the off hand instead when it holds
+      // something that is not a shield (the shield has its own raised pose)
+      const off = p.inventory.offhandItem;
+      if (!p.inventory.held && off && itemDef(off.id)?.type !== 'shield') { this.swingP = 1; this.swingKind = ''; this.swingOffHand(); }
     }
   }
 
@@ -2302,13 +2072,15 @@ export class Game {
     }
     // food
     if (hdef.food && initial) {
-      if (p.hunger < 20 || p.mode === 'creative' || hdef.food.effect) { this.eatTimer = 0.001; }
+      if (p.hunger < 20 || p.mode === 'creative' || hdef.food.effect) { this.eatTimer = 0.001; this.eatSwing = this.swingP; }
       return;
     }
     if (hdef.type === 'bow' && initial) {
       if (p.mode === 'creative' || p.inventory.main.count('arrow') > 0) this.bowCharge = 0;
       return;
     }
+    // Spyglass: held to the eye for as long as the use button is down (the view zooms in).
+    if (held.id === 'spyglass' && initial) { this.spyTime = 0.001; return; }
     // Fishing Rod: cast / reel in / strike on the bite (see useFishingRod).
     if (held.id === 'fishing_rod' && initial) { this.useFishingRod(); return; }
     // Ice Ball: a short frost projectile that deals light damage and chills a struck creature.
@@ -2337,7 +2109,9 @@ export class Game {
     if (held?.id === 'throwing_disk' && initial) {
       const power = 26;
       const [dx, dy, dz] = p.lookDir();
-      this.entities.add(new Projectile('disk', p.body.x + dx * 0.5, p.eyeY - 0.1, p.body.z + dz * 0.5,
+      // thrown from the hand: it leaves the fist the player sees, not the middle of the screen
+      const fist = this.handOrigin(dx, dy, dz);
+      this.entities.add(new Projectile('disk', fist.x, fist.y, fist.z,
         dx * power, dy * power + 1.5, dz * power, true, 6));
       audio.play('bow', { volume: 0.45 });
       if (p.mode !== 'creative') { p.inventory.main.remove('throwing_disk', 1); store.bump(); p.exhaustion += 0.05; }
@@ -2389,7 +2163,7 @@ export class Game {
    * while drawing (vanilla swaps bow_pulling_0/1/2 by charge), and the cast fishing rod while
    * the bobber is out. Undefined = the item's normal sprite.
    */
-  private heldArtVariant(heldId: string | null): string | undefined {
+  heldArtVariant(heldId: string | null): string | undefined {
     if (!heldId) return undefined;
     if (this.bowCharge >= 0 && (heldId === 'bow' || heldId === 'crossbow')) {
       const stage = this.bowCharge < 0.3 ? 0 : this.bowCharge < 0.7 ? 1 : 2;
@@ -2515,6 +2289,7 @@ export class Game {
   }
 
   private releaseUse(): void {
+    this.spyTime = 0;
     if (this.bowCharge >= 0) {
       const charge = Math.min(1, this.bowCharge / 1.0);
       this.bowCharge = -1;
@@ -2529,7 +2304,8 @@ export class Game {
       const [dx, dy, dz] = p.lookDir();
       const sp = 12 + charge * 30;
       const dmg = Math.round((2 + charge * 7 + (held?.ench?.power ?? 0) * 1.5) * 2) / 2;
-      const a = new Projectile('arrow', p.body.x + dx * 0.5, p.eyeY - 0.1, p.body.z + dz * 0.5, dx * sp, dy * sp, dz * sp, true, dmg);
+      const fist = this.handOrigin(dx, dy, dz);
+      const a = new Projectile('arrow', fist.x, fist.y, fist.z, dx * sp, dy * sp, dz * sp, true, dmg);
       if ((held?.ench?.flame ?? 0) > 0) a.burnOnHit = true;
       const punch = held?.ench?.punch ?? 0;
       if (punch > 0) a.kbOnHit = punch;
@@ -2551,7 +2327,8 @@ export class Game {
     if (def.food.effect === 'regen') { p.effects.regen = 15; p.effects.resistance = 60; }
     if (def.food.effect === 'speed') p.effects.speed = 60;
     if (def.food.effect === 'strength') p.effects.strength = 60;
-    audio.play('eat', { volume: 0.7, pitch: 0.8 });
+    // the meal is done: vanilla answers a finished meal with a burp, not another chew
+    audio.play('burp', { volume: 0.5 });
     if (p.mode !== 'creative') { held.count--; if (held.count <= 0) p.inventory.setHeld(null); store.bump(); }
     if (held?.id === 'mushroom_stew' && p.mode !== 'creative') { /* bowl not modelled */ }
   }
@@ -2692,28 +2469,33 @@ export class Game {
       case B.SPARK_LEVER: case B.SPARK_LEVER_ON: {
         const on = id === B.SPARK_LEVER;
         this.world.setBlock(x, y, z, on ? B.SPARK_LEVER_ON : B.SPARK_LEVER);
-        audio.play('click', { pos: [x, y, z], pitch: on ? 1.1 : 0.9 });
+        // a lever throws, a button presses: vanilla keeps these apart from the interface click
+        audio.play(on ? 'lever' : 'button', { pos: [x, y, z] });
         this.updateSignal(x, y, z);
         return true;
       }
       // Fence gates and trapdoors toggle between their shut and open block ids, exactly like the
       // doors below: the open variant is a thin, non-solid box the player can walk/climb through.
       case B.OAK_GATE: case B.OAK_GATE_OPEN: {
-        this.world.setBlock(x, y, z, id === B.OAK_GATE ? B.OAK_GATE_OPEN : B.OAK_GATE);
-        audio.play('door', { pos: [x, y, z] });
+        const opening = id === B.OAK_GATE;
+        this.world.setBlock(x, y, z, opening ? B.OAK_GATE_OPEN : B.OAK_GATE);
+        audio.play(opening ? 'gate_open' : 'gate_close', { pos: [x, y, z] });
         return true;
       }
       case B.OAK_TRAPDOOR: case B.OAK_TRAPDOOR_OPEN: {
-        this.world.setBlock(x, y, z, id === B.OAK_TRAPDOOR ? B.OAK_TRAPDOOR_OPEN : B.OAK_TRAPDOOR);
-        audio.play('door', { pos: [x, y, z] });
+        const opening = id === B.OAK_TRAPDOOR;
+        this.world.setBlock(x, y, z, opening ? B.OAK_TRAPDOOR_OPEN : B.OAK_TRAPDOOR);
+        audio.play(opening ? 'trapdoor_open' : 'trapdoor_close', { pos: [x, y, z] });
         return true;
       }
       case B.DOOR_LOWER_Z: case B.DOOR_UPPER_Z: case B.DOOR_LOWER_X: case B.DOOR_UPPER_X: {
         const lowerY = id === B.DOOR_UPPER_Z || id === B.DOOR_UPPER_X ? y - 1 : y;
         const isZ = id === B.DOOR_LOWER_Z || id === B.DOOR_UPPER_Z;
+        // a shut door is DOOR_*_Z and an open one DOOR_*_X, so this toggle opens when it is shut
+        const opening = isZ;
         this.world.setBlock(x, lowerY, z, isZ ? B.DOOR_LOWER_X : B.DOOR_LOWER_Z);
         this.world.setBlock(x, lowerY + 1, z, isZ ? B.DOOR_UPPER_X : B.DOOR_UPPER_Z);
-        audio.play('door', { pos: [x, y, z] });
+        audio.play(opening ? 'door_open' : 'door_close', { pos: [x, y, z] });
         return true;
       }
       case B.BED: case B.STRAW_BED: {
@@ -3060,6 +2842,7 @@ export class Game {
     this.portalTimer = -4;
     this.running = true;
     this.lastTime = performance.now();
+    this.simulationAcc = 0;
     store.set({ screen: 'game' });
     this.raf = requestAnimationFrame(this.loop);
     this.message(dim === 'void' ? `${dimName('void')}. ${DIMENSIONS.void.flavour.split('. ').pop()}` : `Back in ${dimName('overworld')}.`);
@@ -3078,6 +2861,8 @@ export class Game {
     chime: (big) => audio.play('discover', { volume: big ? 0.9 : 0.55, pitch: big ? 0.9 : 1.3 }),
   });
   private discoveryTimer = 4;
+  private tutorialDone = new Set<string>();
+  private tutorialReady = false;
   /** Every couple of seconds, check the biome under the player and journal it if it is new. */
   private discoveryTick(dt: number): void {
     this.discoveryTimer -= dt;
@@ -3181,12 +2966,16 @@ export class Game {
   private dropHeldStack(s: ItemStack): void {
     const p = this.player;
     const [dx, dy, dz] = p.lookDir();
-    this.dropItem(p.body.x + dx * 0.5, p.eyeY - 0.3, p.body.z + dz * 0.5, s, dx * 6, dy * 6 + 2, dz * 6);
+    // dropped from the hand: the stack leaves the fist the player sees
+    const fist = this.handOrigin(dx, dy, dz);
+    this.dropItem(fist.x, fist.y, fist.z, s, dx * 6, dy * 6 + 2, dz * 6);
     const e = this.entities.entities[this.entities.entities.length - 1] as ItemEntity;
     e.pickupDelay = 1.5;
   }
   footstep(): void {
     const p = this.player;
+    // climbing a ladder: its own short wooden tick, quieter than a footstep (vanilla's ladder step)
+    if (p.body.onLadder) { audio.play('ladder', { volume: 0.4 }); return; }
     const id = this.world.getBlock(Math.floor(p.body.x), Math.floor(p.body.y - 0.2), Math.floor(p.body.z));
     if (id === B.AIR) return;
     if (p.body.inWater) { audio.play('swim', { volume: 0.4 }); return; }
@@ -3622,8 +3411,37 @@ export class Game {
 
   message(text: string): void { store.message(text); }
 
+  private getTutorialChecklist() {
+    const inventory = this.player.inventory;
+    const have = new Map<string, number>();
+    for (const stack of inventory.main.items) {
+      if (stack) have.set(stack.id, (have.get(stack.id) ?? 0) + stack.count);
+    }
+    return evaluateChecklist(have, inventory.seen);
+  }
+
+  /** Completing a new survival-guide objective gives a small XP reward; saved progress is baselined on load. */
+  private updateTutorialRewards(): void {
+    const states = this.getTutorialChecklist();
+    if (!this.tutorialReady) {
+      this.tutorialDone = new Set(states.filter((step) => step.done).map((step) => step.step.id));
+      this.tutorialReady = true;
+      return;
+    }
+    const completed = newlyCompletedChecklist(this.tutorialDone, states);
+    for (const state of states) if (state.done) this.tutorialDone.add(state.step.id);
+    if (!completed.length || !this.player.isSurvival || this.player.dead) return;
+
+    const reward = completed.length * 5;
+    this.player.addXp(reward);
+    const summary = completed.length === 1 ? `Goal complete: ${completed[0].label}` : `${completed.length} survival goals complete`;
+    this.message(`${summary} (+${reward} XP)`);
+    audio.play('discover', { volume: 0.65, pitch: 1.15 });
+  }
+
   // ------------------------------------------------------------------ HUD
   private updateHud(): void {
+    this.updateTutorialRewards();
     const p = this.player;
     const effects = Object.keys(p.effects);
     if (p.fireTicks > 0) effects.push('burning');

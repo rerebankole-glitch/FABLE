@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { store, useStore } from './store';
-import { Game } from '../game/core/Game';
+import type { Game } from '../game/core/Game';
 import { settings } from '../game/core/Settings';
 
 /**
@@ -14,6 +14,7 @@ export function MobileControls({ game }: { game: Game }) {
   const chatOpen = useStore((s) => s.chatOpen);
   const [knob, setKnob] = useState({ x: 0, y: 0, active: false });
   const [mining, setMining] = useState(false);
+  const miningRef = useRef(false);
   const lookId = useRef<number | null>(null);
   const lookLast = useRef({ x: 0, y: 0 });
   const joyId = useRef<number | null>(null);
@@ -22,7 +23,7 @@ export function MobileControls({ game }: { game: Game }) {
   const tapStart = useRef(0);
   const moved = useRef(false);
   const lookRef = useRef<HTMLDivElement>(null);
-  const hidden = !!overlay || paused || dead || chatOpen;
+  const hidden = !!overlay || paused || dead || chatOpen || !settings.value.touchEnabled;
 
   useEffect(() => {
     const el = lookRef.current;
@@ -34,7 +35,13 @@ export function MobileControls({ game }: { game: Game }) {
           lookLast.current = { x: t.clientX, y: t.clientY };
           tapStart.current = performance.now();
           moved.current = false;
-          holdTimer.current = window.setTimeout(() => { if (!moved.current) { game.mobileAction('mine', true); setMining(true); } }, settings.value.touchHoldMs);
+          holdTimer.current = window.setTimeout(() => {
+            if (!moved.current) {
+              game.mobileAction('mine', true);
+              miningRef.current = true;
+              setMining(true);
+            }
+          }, settings.value.touchHoldMs);
         }
       }
       e.preventDefault();
@@ -43,7 +50,7 @@ export function MobileControls({ game }: { game: Game }) {
       for (const t of Array.from(e.changedTouches)) {
         if (t.identifier === lookId.current) {
           const dx = t.clientX - lookLast.current.x, dy = t.clientY - lookLast.current.y;
-          if (Math.abs(dx) + Math.abs(dy) > 8 && !mining) moved.current = true;
+          if (Math.abs(dx) + Math.abs(dy) > 8 && !miningRef.current) moved.current = true;
           lookLast.current = { x: t.clientX, y: t.clientY };
           const ls = 2.2 * settings.value.touchLookSensitivity;
           game.look(dx * ls, dy * ls, 'touch');
@@ -59,6 +66,7 @@ export function MobileControls({ game }: { game: Game }) {
           const dt = performance.now() - tapStart.current;
           if (!moved.current && dt < settings.value.touchHoldMs) { game.mobileAction('use', true); setTimeout(() => game.mobileAction('use', false), 50); }
           game.mobileAction('mine', false);
+          miningRef.current = false;
           setMining(false);
         }
       }
@@ -70,14 +78,40 @@ export function MobileControls({ game }: { game: Game }) {
     return () => {
       el.removeEventListener('touchstart', down); el.removeEventListener('touchmove', move); el.removeEventListener('touchend', up); el.removeEventListener('touchcancel', up);
       game.mobileAction('mine', false);
+      miningRef.current = false;
     };
-  }, [game, hidden, mining]);
+  }, [game, hidden]);
 
-  useEffect(() => () => { game.setMobileMove(0, 0); }, [game]);
+  // Releasing a menu/pause while a finger is held must not leave stale gameplay input behind.
+  useEffect(() => {
+    if (!hidden) return;
+    if (holdTimer.current !== null) { clearTimeout(holdTimer.current); holdTimer.current = null; }
+    lookId.current = null;
+    joyId.current = null;
+    miningRef.current = false;
+    setMining(false);
+    setKnob({ x: 0, y: 0, active: false });
+    game.setMobileMove(0, 0);
+    game.mobileAction('jump', false);
+    game.mobileAction('sneak', false);
+    game.mobileAction('sprint', false);
+    game.mobileAction('mine', false);
+    game.mobileAction('use', false);
+  }, [game, hidden]);
+
+  useEffect(() => () => {
+    game.setMobileMove(0, 0);
+    game.mobileAction('jump', false);
+    game.mobileAction('sneak', false);
+    game.mobileAction('sprint', false);
+    game.mobileAction('mine', false);
+    game.mobileAction('use', false);
+  }, [game]);
 
   if (hidden || !settings.value.touchEnabled) return null;
 
   const joyStart = (e: React.TouchEvent) => {
+    if (joyId.current !== null || e.changedTouches.length === 0) return;
     const t = e.changedTouches[0];
     joyId.current = t.identifier;
     joyOrigin.current = { x: t.clientX, y: t.clientY };
