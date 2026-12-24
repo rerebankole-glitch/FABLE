@@ -277,7 +277,9 @@ export function SettingsScreen({ initialPage = 'main' }: { initialPage?: Setting
         {page === 'interface' && (
           <div className="settings-grid">
             <Toggle label="Show Hand" value={s.showHand} onChange={(v) => set('showHand', v)} on={t('on')} off={t('off')} />
-            <Toggle label="Arm Holds Items" value={s.heldArm} onChange={(v) => set('heldArm', v)} on={t('on')} off={t('off')} />
+            <Toggle label="Show Hand" value={s.showHand} onChange={(v) => set('showHand', v)} on={t('on')} off={t('off')} />
+            <Toggle label="Show Arm" value={s.heldArm} onChange={(v) => set('heldArm', v)} on={t('on')} off={t('off')} />
+            <Toggle label="Main Hand" value={s.mainHand === 'left'} onChange={(v) => set('mainHand', v ? 'left' : 'right')} on="Left" off="Right" />
             <Toggle label="Main Hand" value={s.mainHand === 'left'} onChange={(v) => set('mainHand', v ? 'left' : 'right')} on="Left" off="Right" />
             <Cycle label="Crosshair" value={s.crosshairStyle} options={['cross', 'dot', 'circle'] as const} labels={{ cross: 'Cross', dot: 'Dot', circle: 'Circle' }} onChange={(v) => set('crosshairStyle', v)} />
             <Slider label="Crosshair Size" value={s.crosshairSize} min={0.5} max={2} step={0.1} onChange={(v) => set('crosshairSize', v)} format={(v) => v.toFixed(1) + 'x'} />
@@ -305,10 +307,12 @@ export function SettingsScreen({ initialPage = 'main' }: { initialPage?: Setting
                 const on = !s.skinUrl && s.skinPreset === sp.id;
                 return (
                   <button key={sp.id} type="button" className={'skin-preset-card' + (on ? ' on' : '')}
-                    onClick={() => pickPreset(sp)} aria-pressed={on} title={sp.name}>
-                    <PresetFigure preset={sp} height={104} />
+                    onClick={() => pickPreset(sp)} aria-pressed={on} title={`${sp.name} · ${sp.vibe ?? 'Original'}`}
+                    style={{ '--skin-accent': sp.accent ?? sp.shirt, '--skin-shirt': sp.shirt, '--skin-pants': sp.pants } as React.CSSProperties}>
+                    <PresetFigure preset={sp} height={124} className="skin-preset-figure" />
+                    <span className="skin-preset-vibe">{sp.vibe ?? 'Original'}</span>
                     <span className="skin-preset-name">{sp.name}</span>
-                    {on && <span className="skin-preset-check">Equipped</span>}
+                    <span className="skin-preset-check" aria-hidden={!on} style={!on ? { visibility: 'hidden' } : undefined}>Equipped</span>
                   </button>
                 );
               })}

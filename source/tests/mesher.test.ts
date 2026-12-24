@@ -3,10 +3,56 @@
 // mesher. These checks compare the two meshers face-by-face over real generated terrain.
 import { Generator } from '../src/game/world/Generator';
 import { Region, meshChunk } from '../src/game/world/Mesher';
+import { B, BLOCKS } from '../src/game/blocks/Blocks';
+import { blockIndex, CHUNK_HEIGHT, CHUNK_SIZE } from '../src/game/core/types';
 import { ATLAS_COLS, ATLAS_ROWS } from '../src/game/blocks/Tiles';
 
 let pass = 0, fail = 0;
 const ok = (c: boolean, m: string): void => { if (c) pass++; else { fail++; console.error('FAIL: ' + m); } };
+
+// A reused lighting region can see multiple sources improve the same voxel. The bounded queue
+// must propagate the stronger result rather than dropping work after the initial source traversal.
+const regionIndex = (x: number, y: number, z: number) => ((x + 16) * 48 + (z + 16)) * 128 + y;
+const litRegion = new Region();
+litRegion.blocks.fill(B.AIR);
+litRegion.blocks[regionIndex(0, 64, 0)] = B.TORCH;
+litRegion.blocks[regionIndex(10, 64, 0)] = B.LANTERN;
+litRegion.computeLight();
+ok(litRegion.blk[regionIndex(0, 64, 0)] === 14, 'block light preserves the torch source level');
+ok(litRegion.blk[regionIndex(1, 64, 0)] === 13 && litRegion.blk[regionIndex(2, 64, 0)] === 12, 'block light attenuates one level per air voxel');
+ok(litRegion.blk[regionIndex(7, 64, 0)] === 12, 'overlapping light uses the stronger lantern after a weaker source spreads');
+const blockedRegion = new Region();
+blockedRegion.blocks.fill(B.AIR);
+for (let y = 0; y < 128; y++) for (let z = -16; z < 32; z++) blockedRegion.blocks[regionIndex(1, y, z)] = B.STONE;
+blockedRegion.blocks[regionIndex(0, 64, 0)] = B.TORCH;
+blockedRegion.computeLight();
+ok(blockedRegion.blk[regionIndex(2, 64, 0)] === 0, 'opaque walls stop block light propagation');
+
+// Transparent materials must not be baked into the opaque/depth-writing geometry buffer.
+const passRegion = new Region();
+passRegion.blocks.fill(B.AIR);
+passRegion.blocks[regionIndex(0, 64, 0)] = B.GLASS;
+passRegion.blocks[regionIndex(1, 64, 0)] = B.ICE;
+passRegion.blocks[regionIndex(3, 64, 0)] = B.PACKED_ICE;
+passRegion.blocks[regionIndex(5, 64, 0)] = B.BRITTLE_ICE;
+passRegion.blocks[regionIndex(7, 64, 0)] = B.BLUE_ICE;
+passRegion.blocks[regionIndex(2, 64, 0)] = B.OAK_LEAVES;
+passRegion.blocks[regionIndex(4, 64, 0)] = B.FLOWER_RED;
+passRegion.blocks[regionIndex(6, 64, 0)] = B.STONE;
+passRegion.blocks[regionIndex(8, 64, 0)] = B.WATER;
+passRegion.blocks[regionIndex(10, 64, 0)] = B.FROSTED_ICE;
+passRegion.computeLight();
+const passes = meshChunk(passRegion, 0, 0, true, true);
+ok(passes.opaque.index.length > 0, 'opaque full cubes use their depth-writing pass');
+ok(passes.cutout.index.length > 0, 'leaves and cross-plants use the alpha-tested cutout pass');
+ok(passes.translucent.index.length > 0, 'glass and ice use the alpha-blended translucent pass');
+ok(passes.water.index.length > 0, 'water retains its dedicated ripple/reflection pass');
+const translucentAlphas = passes.translucent.alpha;
+const alphaIsPresent = (id: number) => translucentAlphas.some((a) => Math.abs(a - BLOCKS[id].renderAlpha) < 1e-6);
+ok(translucentAlphas.length === passes.translucent.pos.length / 3 &&
+  [B.GLASS, B.ICE, B.PACKED_ICE, B.BRITTLE_ICE, B.BLUE_ICE, B.FROSTED_ICE].every(alphaIsPresent),
+  'glass and every ice state carry per-block opacity in the translucent pass');
+ok(passes.cutout.alpha.length === passes.cutout.pos.length / 3 && passes.cutout.alpha.every((a) => a === 1), 'cutout geometry remains fully opaque after alpha testing');
 
 const gen = new Generator({ seed: 4242, structures: true, worldType: 'normal', dimension: 'overworld' } as never);
 const cache = new Map<string, { data: Uint8Array; biomes: Uint8Array }>();
@@ -29,6 +75,37 @@ function quadArea(buf: { pos: Float32Array; index: Uint32Array }): number {
   return area;
 }
 
+function seamSource(centerId: number, eastId: number = B.AIR) {
+  return {
+    get(cx: number, cz: number) {
+      const data = new Uint8Array(CHUNK_SIZE * CHUNK_SIZE * CHUNK_HEIGHT);
+      if (cz === 0 && cx === 0) data[blockIndex(CHUNK_SIZE - 1, 64, 0)] = centerId;
+      if (cz === 0 && cx === 1) data[blockIndex(0, 64, 0)] = eastId;
+      return { data, biomes: new Uint8Array(CHUNK_SIZE * CHUNK_SIZE) };
+    },
+  };
+}
+const isolatedEdge = new Region();
+isolatedEdge.load(seamSource(B.STONE), 0, 0); isolatedEdge.computeLight();
+const isolatedFaces = meshChunk(isolatedEdge, 0, 0, false, false).opaque.index.length / 6;
+const joinedEdge = new Region();
+joinedEdge.load(seamSource(B.STONE, B.STONE), 0, 0); joinedEdge.computeLight();
+const joinedFaces = meshChunk(joinedEdge, 0, 0, false, false).opaque.index.length / 6;
+ok(isolatedFaces === 6 && joinedFaces === 5, 'neighbor chunk culls only the shared opaque boundary face');
+const boundaryLight = new Region();
+boundaryLight.load(seamSource(B.TORCH), 0, 0); boundaryLight.computeLight();
+ok(boundaryLight.blk[regionIndex(CHUNK_SIZE, 64, 0)] === 13, 'block light propagates across a loaded chunk boundary');
+const roofedNeighbor = new Region();
+roofedNeighbor.load({
+  get(cx: number, cz: number) {
+    const data = new Uint8Array(CHUNK_SIZE * CHUNK_SIZE * CHUNK_HEIGHT);
+    if (cx === 1 && cz === 0) for (let y = 65; y < CHUNK_HEIGHT; y++) data[blockIndex(0, y, 0)] = B.STONE;
+    return { data, biomes: new Uint8Array(CHUNK_SIZE * CHUNK_SIZE) };
+  },
+}, 0, 0);
+roofedNeighbor.computeLight();
+ok(roofedNeighbor.sky[regionIndex(CHUNK_SIZE, 64, 0)] === 14, 'sky light enters a roofed neighboring chunk across the boundary');
+
 for (const smooth of [true, false]) {
   let greedyArea = 0, plainArea = 0, greedyTris = 0, plainTris = 0;
   for (let cx = -2; cx <= 2; cx++) for (let cz = -2; cz <= 2; cz++) {
@@ -38,7 +115,9 @@ for (const smooth of [true, false]) {
     const p = meshChunk(region, cx, cz, smooth, false);
     greedyArea += quadArea(g.opaque); plainArea += quadArea(p.opaque);
     greedyTris += g.opaque.index.length / 3; plainTris += p.opaque.index.length / 3;
-    // water is untouched by the greedy pass
+    // Non-opaque passes are not fed through the greedy opaque-face merger.
+    ok(g.cutout.index.length === p.cutout.index.length, `cutout pass must be unchanged (smooth=${smooth})`);
+    ok(g.translucent.index.length === p.translucent.index.length, `translucent pass must be unchanged (smooth=${smooth})`);
     ok(g.water.index.length === p.water.index.length, `water pass must be unchanged (smooth=${smooth})`);
   }
   const drop = 100 * (1 - greedyTris / plainTris);
@@ -67,6 +146,8 @@ function checkTileCells(label: string, buf: { pos: Float32Array; uv: Float32Arra
   ok(buf.tile.length / 4 === buf.pos.length / 3, `${label}: one atlas cell per vertex`);
 }
 checkTileCells('opaque mesh', m.opaque);
+checkTileCells('cutout mesh', m.cutout);
+checkTileCells('translucent mesh', m.translucent);
 checkTileCells('water mesh', m.water);
 
 console.log(`\n${pass} passed, ${fail} failed`);

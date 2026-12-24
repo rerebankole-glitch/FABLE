@@ -14,23 +14,25 @@ export interface SkinPreset {
   pants: string;
   /** optional accent hint shown on the picker card (eyes/trim tone) */
   accent?: string;
+  /** short visual identity used in the skin pickers */
+  vibe?: string;
   /** slim (3px) arm layout, like the classic "Alex" body */
   slim?: boolean;
 }
 
 export const SKIN_PRESETS: SkinPreset[] = [
-  { id: 'steve', name: 'Classic', skin: '#c68e5c', hair: '#5a3a22', shirt: '#3f6f9f', pants: '#3b3b5a', accent: '#d8a878' },
-  { id: 'alex', name: 'Sunny', skin: '#e0ac69', hair: '#8a5a30', shirt: '#2e8f5e', pants: '#5a4632', accent: '#0a7f5a', slim: true },
-  { id: 'digger', name: 'Miner', skin: '#b07040', hair: '#4a3a28', shirt: '#9aa0a8', pants: '#3c4350', accent: '#c9a06a' },
-  { id: 'knight', name: 'Knight', skin: '#d8a878', hair: '#6a4a2a', shirt: '#cfd6df', pants: '#2a2f3a', accent: '#e8c060' },
-  { id: 'ember', name: 'Ember', skin: '#f0b060', hair: '#5a2a10', shirt: '#d8502f', pants: '#4a2010', accent: '#ffd080' },
-  { id: 'arbor', name: 'Arbor', skin: '#8a6a42', hair: '#2f3a1f', shirt: '#3f7f3f', pants: '#4a3a28', accent: '#7fd06f' },
-  { id: 'frost', name: 'Frost', skin: '#d8c8b0', hair: '#e8f0f8', shirt: '#4f8fbf', pants: '#274060', accent: '#cfe8ff' },
-  { id: 'rose', name: 'Rose', skin: '#f0c8a0', hair: '#55202f', shirt: '#c0557f', pants: '#552040', accent: '#ffb0c8', slim: true },
-  { id: 'stargazer', name: 'Stargazer', skin: '#b98867', hair: '#202847', shirt: '#384e9a', pants: '#27335f', accent: '#f5cf7f', slim: true },
-  { id: 'tinkerer', name: 'Tinkerer', skin: '#c99163', hair: '#633d2e', shirt: '#bf7843', pants: '#394c52', accent: '#89d5c6' },
-  { id: 'nightfall', name: 'Nightfall', skin: '#c99a83', hair: '#241c28', shirt: '#282c3b', pants: '#202330', accent: '#c4a4e0', slim: true },
-  { id: 'cinder', name: 'Cinder Scout', skin: '#bb8064', hair: '#30222a', shirt: '#303035', pants: '#24262b', accent: '#f3a659' },
+  { id: 'steve', name: 'Classic', skin: '#c68e5c', hair: '#2d231d', shirt: '#418539', pants: '#245bb0', accent: '#f0c46c', vibe: 'Wayfinder' },
+  { id: 'alex', name: 'Sunny', skin: '#e0ac69', hair: '#e1c68e', shirt: '#45285f', pants: '#211b2a', accent: '#82d66e', vibe: 'Trailblazer', slim: true },
+  { id: 'digger', name: 'Miner', skin: '#b8794f', hair: '#3d291f', shirt: '#50616d', pants: '#303d4b', accent: '#ffd34f', vibe: 'Deep Delver' },
+  { id: 'knight', name: 'Knight', skin: '#d8a878', hair: '#54351f', shirt: '#8191a3', pants: '#253148', accent: '#f3c35d', vibe: 'Oathbound' },
+  { id: 'ember', name: 'Ember', skin: '#edaa66', hair: '#69251b', shirt: '#8d3328', pants: '#302629', accent: '#ffb34f', vibe: 'Firebrand' },
+  { id: 'arbor', name: 'Arbor', skin: '#9b754f', hair: '#293822', shirt: '#36704b', pants: '#4b392b', accent: '#a5d653', vibe: 'Grove Warden' },
+  { id: 'frost', name: 'Frost', skin: '#d9c9b6', hair: '#eef5ff', shirt: '#397d9d', pants: '#263a57', accent: '#75d7e8', vibe: 'Glacier Scout' },
+  { id: 'rose', name: 'Rose', skin: '#efc2a2', hair: '#572437', shirt: '#b94d72', pants: '#463047', accent: '#ffd0e3', vibe: 'Bloom Keeper', slim: true },
+  { id: 'stargazer', name: 'Stargazer', skin: '#bb8968', hair: '#222544', shirt: '#34448d', pants: '#22264a', accent: '#f7d36b', vibe: 'Star Seeker', slim: true },
+  { id: 'tinkerer', name: 'Tinkerer', skin: '#c99163', hair: '#57372b', shirt: '#b56c39', pants: '#344b50', accent: '#57d6c4', vibe: 'Gearsmith' },
+  { id: 'nightfall', name: 'Nightfall', skin: '#c99a83', hair: '#211e2d', shirt: '#353046', pants: '#191d2c', accent: '#c9a8ff', vibe: 'Night Runner', slim: true },
+  { id: 'cinder', name: 'Cinder Scout', skin: '#bb8064', hair: '#2e2025', shirt: '#373035', pants: '#21232b', accent: '#ff944b', vibe: 'Ashlands' },
 ];
 
 export function presetById(id: string): SkinPreset {
@@ -220,6 +222,15 @@ export function builtinSkinPixels(preset: SkinPreset): Uint8ClampedArray {
     // tunic: hem + shoulder shading
     const bf = netRects(BODY).front; for (let x = bf[0]; x < bf[2]; x++) b.px(x, bf[3] - 1, tone(SHIRT, 0.7));
     for (const net of [RSLEEVE, LSLEEVE]) { for (const k of ['front', 'back', 'left', 'right'] as const) { const r = netRects(net)[k]; const full = k === 'front' || k === 'back'; const c = full ? SHIRT : tone(SHIRT, 0.88); const rr = [r[0], r[1], r[2], r[1] + 8] as Rect; b.rect(rr, c); b.rect([r[0], r[3] - 4, r[2], r[3]], tone(SKIN, k === 'front' || k === 'back' ? 1 : 0.9)); } }
+    // A worn leather map strap and brass clasp give the original explorer a signature silhouette.
+    const jf = netRects(JACKET).front;
+    const leather = hexRgb('#74452c'), leatherLight = hexRgb('#d39a4f');
+    for (let y = 1; y < 10; y++) {
+      const x = Math.max(0, 7 - y);
+      b.px(jf[0] + x, jf[1] + y, leather);
+      if (y === 5) b.px(jf[0] + x + 1, jf[1] + y, leatherLight);
+    }
+    b.px(jf[0] + 2, jf[1] + 6, leatherLight); b.px(jf[0] + 3, jf[1] + 6, leather);
   } else if (preset.id === 'alex') {
     // shoulder-length hair with bangs, bright tee with short sleeves, slim
     fRect(0, 0, 8, 2, HAIR);
@@ -248,6 +259,9 @@ export function builtinSkinPixels(preset: SkinPreset): Uint8ClampedArray {
       else if (k === 'front') { b.rect([r[0], r[1], r[2], r[1] + 2], hexRgb('#e8b820')); b.rect([r[0], r[1] + 2, r[2], r[1] + 3], tone(hexRgb('#e8b820'), 0.7)); }
       else b.rect([r[0], r[1], r[2], r[1] + 2], tone(hexRgb('#e8b820'), 0.9));
     }
+    const helmetFront = netRects(HAT).front;
+    b.rect([helmetFront[0] + 3, helmetFront[1] + 1, helmetFront[0] + 5, helmetFront[1] + 2], hexRgb('#fff2b0'));
+    b.rect([helmetFront[0] + 2, helmetFront[1] + 2, helmetFront[0] + 6, helmetFront[1] + 3], hexRgb('#9a6720'));
     fRect(0, 3, 8, 5, tone(SKIN, 0.8)); // stubble band under the brim
     eyes([1, 5], 3, EYE, 2, 1);
     mouth();
@@ -462,6 +476,52 @@ export function builtinSkinPixels(preset: SkinPreset): Uint8ClampedArray {
     eyes([1, 5], 3, EYE, 2, 2); mouth();
   }
 
+  // Finish every preset with the same deliberate light pass: broad pixel bands, not random noise.
+  // This gives the tiny 8x12 torso/limbs readable volume in both the game model and the flat cards.
+  const shadeRect = (r: Rect, top: number, bottom: number, edge: number): void => {
+    const h = Math.max(1, r[3] - r[1] - 1);
+    for (let y = r[1]; y < r[3]; y++) for (let x = r[0]; x < r[2]; x++) {
+      const i = (y * SKIN_SHEET + x) * 4;
+      if (buf[i + 3] < 128) continue;
+      const vertical = top + (bottom - top) * ((y - r[1]) / h);
+      const factor = vertical * ((x === r[0] || x === r[2] - 1) ? edge : 1);
+      buf[i] = Math.round(buf[i] * factor);
+      buf[i + 1] = Math.round(buf[i + 1] * factor);
+      buf[i + 2] = Math.round(buf[i + 2] * factor);
+    }
+  };
+  shadeRect(netRects(BODY).front, 1.08, 0.82, 0.9);
+  for (const net of [RLEG, LLEG]) shadeRect(netRects(net).front, 1.04, 0.76, 0.9);
+  for (const net of [RARM, LARM]) shadeRect(netRects(net).front, 1.04, 0.84, 0.94);
+  for (const net of [JACKET, RLEGOV, LLEGOV, RSLEEVE, LSLEEVE]) shadeRect(netRects(net).front, 1.06, 0.83, 0.92);
+
+  // A couple of deliberate emblems add character without stamping the same badge over every
+  // bespoke jacket, zipper, reflective stripe, or apron.
+  const emblems: Record<string, { pixels: string[]; x: number; y: number }> = {
+    alex: { pixels: ['..#..', '.##..', '###..', '.##..', '..#..'], x: 1, y: 4 }, // trail leaf
+    knight: { pixels: ['..+..', '.+#+.', '+###+', '.###.', '..#..'], x: 1, y: 3 }, // shield crest
+  };
+  const emblem = emblems[preset.id];
+  if (emblem) {
+    const bodyFront = netRects(BODY).front;
+    const highlight = tone(ACC, 1.28);
+    for (let y = 0; y < emblem.pixels.length; y++) for (let x = 0; x < emblem.pixels[y].length; x++) {
+      const mark = emblem.pixels[y][x];
+      if (mark === '.') continue;
+      b.px(bodyFront[0] + emblem.x + x, bodyFront[1] + emblem.y + y, mark === '+' ? highlight : ACC);
+    }
+  }
+
+  // A few clean hair highlights break up solid caps without changing the hair silhouette or eyes.
+  // Only brighten pixels already belonging to the hair, so helmets, flowers and goggles stay intact.
+  if (!['digger', 'knight'].includes(preset.id)) {
+    const hairLight = tone(HAIR, 1.34) as RGB;
+    for (const [lx, ly] of [[2, 0], [3, 1], [5, 1], [6, 2]] as const) {
+      const x = 8 + lx, y = 8 + ly, i = (y * SKIN_SHEET + x) * 4;
+      if (buf[i + 3] > 128 && Math.abs(buf[i] - HAIR[0]) < 36 && Math.abs(buf[i + 1] - HAIR[1]) < 36 && Math.abs(buf[i + 2] - HAIR[2]) < 36) b.px(x, y, hairLight);
+    }
+  }
+
   // Minecraft eyes. Painted last so hair, stubble, bangs and goggles cannot replace them.
   // The shape is the one every default skin uses: a 2x2 eye, white sclera on top, coloured
   // iris below, darker pupil toward the nose, sitting on rows 4-5 of the 8x8 face with a
@@ -510,27 +570,8 @@ export function builtinSkinPixels(preset: SkinPreset): Uint8ClampedArray {
     const i = (fr[1] * SKIN_SHEET + fr[0]) * 4;
     if (buf[i + 3] > 128) b.rect(netRects(net).top, [buf[i], buf[i + 1], buf[i + 2]]);
   }
-  // High-quality universal pixel noise. Applies a slight +/- luminance variation to every pixel
-  // to give the procedural skins a classic Minecraft Bedrock texture quality.
-  for (let i = 0; i < buf.length; i += 4) {
-    if (buf[i + 3] === 0) continue; // skip transparent
-    // Skip absolute white (eyes) and pitch black
-    if ((buf[i] === 255 && buf[i + 1] === 255 && buf[i + 2] === 255) || (buf[i] === 0 && buf[i + 1] === 0 && buf[i + 2] === 0)) continue;
-    
-    // Hash coordinates to get a stable noise value
-    const x = (i / 4) % SKIN_SHEET;
-    const y = Math.floor((i / 4) / SKIN_SHEET);
-    
-    // A simple hash function
-    let h = Math.sin((x * 12.9898 + y * 78.233 + preset.id.length * 137.54)) * 43758.5453;
-    h = h - Math.floor(h); // 0.0 to 1.0
-    
-    // -6% to +6% brightness variation
-    const noise = 0.94 + h * 0.12; 
-    buf[i] = Math.min(255, buf[i] * noise);
-    buf[i + 1] = Math.min(255, buf[i + 1] * noise);
-    buf[i + 2] = Math.min(255, buf[i + 2] * noise);
-  }
+  // Keep the sheet's palette blocks perfectly clean. Pixel-level noise looks like compression on
+  // a 64x64 skin; Minecraft-style detail comes from deliberate one-pixel seams and shade bands.
   return buf;
 }
 
@@ -608,15 +649,19 @@ export function builtinPortraitPixels(preset: SkinPreset): Uint8ClampedArray {
   return out;
 }
 
-/** Pure RGBA pixel builder for a customized avatar palette with optional headwear. */
-export function customAvatarSkinPixels(skin: string, hair: string, shirt: string, pants: string, slim: boolean, headwear = 'none'): Uint8ClampedArray {
+/** Pure RGBA pixel builder for a customized palette layered over a built-in pixel-art style. */
+export function customAvatarSkinPixels(
+  skin: string, hair: string, shirt: string, pants: string, slim: boolean, headwear = 'none', styleId = 'steve',
+): Uint8ClampedArray {
+  const style = presetById(styleId);
   const p: SkinPreset = {
-    id: 'custom',
+    id: style.id,
     name: 'Custom',
     skin,
     hair,
     shirt,
     pants,
+    accent: style.accent,
     slim,
   };
   const buf = builtinSkinPixels(p);
@@ -627,12 +672,15 @@ export function customAvatarSkinPixels(skin: string, hair: string, shirt: string
 }
 
 const customAvatarCache = new Map<string, HTMLCanvasElement>();
-/** Cached 64x64 canvas for customized avatar palette and headwear. */
-export function customAvatarSkinCanvas(skin: string, hair: string, shirt: string, pants: string, slim: boolean, headwear = 'none'): HTMLCanvasElement {
-  const key = `${skin}|${hair}|${shirt}|${pants}|${slim ? 's' : 'c'}|${headwear}`;
+/** Cached 64x64 canvas for a customized preset style, palette and headwear. */
+export function customAvatarSkinCanvas(
+  skin: string, hair: string, shirt: string, pants: string, slim: boolean, headwear = 'none', styleId = 'steve',
+): HTMLCanvasElement {
+  const style = presetById(styleId).id;
+  const key = `${style}|${skin}|${hair}|${shirt}|${pants}|${slim ? 's' : 'c'}|${headwear}`;
   let c = customAvatarCache.get(key);
   if (!c) {
-    const pix = customAvatarSkinPixels(skin, hair, shirt, pants, slim, headwear);
+    const pix = customAvatarSkinPixels(skin, hair, shirt, pants, slim, headwear, style);
     c = document.createElement('canvas');
     c.width = SKIN_SHEET; c.height = SKIN_SHEET;
     const g = c.getContext('2d');

@@ -1,10 +1,16 @@
 import { settings } from '../core/Settings';
+import {
+  SOUND_RANGE, UNDERWATER_CUTOFF, UNDERWATER_GAIN, VoiceLimiter,
+  caveMoodStep, linearAttenuation, occlusion, soundRangeFor, vanillaPitch,
+} from './Soundscape';
 
 type Bus = 'music' | 'env' | 'weather' | 'mobs' | 'blocks' | 'ui' | 'player' | 'friendly' | 'hostile' | 'steps' | 'water' | 'cave' | 'wind';
+/** The buses that carry the world (everything but the interface and the music). */
+const WORLD_BUSES: Bus[] = ['env', 'weather', 'mobs', 'blocks', 'friendly', 'hostile', 'steps', 'water', 'cave', 'wind'];
 /** Sound kinds that belong to the player's own actions (routed to the 'player' mixer bus). */
 const PLAYER_CUES = new Set(['hurt', 'death', 'eat', 'levelup', 'orb', 'pickup', 'drop', 'select', 'inv', 'jump', 'land', 'swing', 'splash', 'swim', 'shield', 'bow']);
 
-interface PlayOpts { pos?: [number, number, number]; volume?: number; pitch?: number; bus?: Bus }
+interface PlayOpts { pos?: [number, number, number]; volume?: number; pitch?: number; bus?: Bus; name?: string; range?: number; occlude?: boolean }
 
 export const JUKEBOX_TRACKS = ['FABLE', 'FABLE (1)', 'FABLE (2)', 'Driftwood Valleys', 'Driftwood Valleys (1)'] as const;
 export const JUKEBOX_PLAYLISTS = [
@@ -72,6 +78,30 @@ export class AudioEngine {
   private caveTimer = 10;
   private windPhase = 0;
   private duckLevel = 1;
+  /** Refuses a fourth identical sound inside one frame, and caps the total in the air (see VoiceLimiter). */
+  private limiter = new VoiceLimiter({ perName: 3, window: 0.05, maxVoices: 28 });
+  /** Seconds: the engine's own clock, advanced by update(), used by the voice limiter. */
+  private clock = 0;
+  /** Cave-sound mood, 0..1 -- see caveMoodStep (this is how Minecraft times its cavern noise). */
+  private moodLevel = 0;
+  /** Last values written to the ambience AudioParams, so update() only touches them when they really change. */
+  private appliedWind = -1;
+  private appliedWindFreq = -1;
+  private appliedRain = -1;
+  private appliedWater = -1;
+  private appliedUnderwater: boolean | null = null;
+  /** Low-pass on the world buses while the eye is under water (vanilla muffles the world, not just its level). */
+  private worldFilter: BiquadFilterNode | null = null;
+  private worldFilterGain: GainNode | null = null;
+  /** How much of a world sound is sent to the cave reverb, 0..1 (0 on the surface, more underground). */
+  private caveSend: GainNode | null = null;
+  private appliedCaveSend = -1;
+  /** Set by the game: how many solid blocks lie between the listener and a world position (0 = clear). */
+  occlusionAt: ((x: number, y: number, z: number) => number) | null = null;
+  /** True when the listener's eye is in water (set every frame by update()). */
+  private underwaterNow = false;
+  /** The nodes built for the sound currently being started (see out()). */
+  private chain: { dest: AudioNode; nodes: AudioNode[]; live: number } | null = null;
 
   /** Duck world-action buses underwater; UI and music are unaffected. */
   private duck(level: number): void {
@@ -99,11 +129,26 @@ export class AudioEngine {
     const ctx = this.ctx;
     this.master = ctx.createGain();
     this.master.connect(ctx.destination);
+    // The world's sounds share one low-pass, so a head under water muffles all of them at once
+    // (Minecraft does this; ducking the gains alone just made the game go quiet). The interface
+    // and the music stay out of it, which is why this sits between the world buses and the master
+    // rather than on the master itself.
+    this.worldFilter = ctx.createBiquadFilter();
+    this.worldFilter.type = 'lowpass';
+    this.worldFilter.frequency.value = 20000;
+    this.worldFilter.Q.value = 0.0001;
+    this.worldFilterGain = ctx.createGain();
+    this.worldFilterGain.gain.value = 1;
+    this.worldFilter.connect(this.worldFilterGain);
+    this.worldFilterGain.connect(this.master);
     this.buses = {
       music: ctx.createGain(), env: ctx.createGain(), weather: ctx.createGain(), mobs: ctx.createGain(), blocks: ctx.createGain(), ui: ctx.createGain(), player: ctx.createGain(),
       friendly: ctx.createGain(), hostile: ctx.createGain(), steps: ctx.createGain(), water: ctx.createGain(), cave: ctx.createGain(), wind: ctx.createGain(),
     };
-    for (const b of Object.values(this.buses)) b.connect(this.master);
+    for (const [name, b] of Object.entries(this.buses)) {
+      if (WORLD_BUSES.includes(name as Bus)) b.connect(this.worldFilter);
+      else b.connect(this.master);
+    }
     // noise buffer
     this.noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const d = this.noiseBuf.getChannelData(0);
@@ -119,6 +164,15 @@ export class AudioEngine {
     this.reverb.buffer = ir;
     const rg = ctx.createGain(); rg.gain.value = 0.35;
     this.reverb.connect(rg); rg.connect(this.buses.music);
+    // The same impulse answers the world when the player is underground: a second send whose
+    // gain is 0 on the surface and comes up in a cave, so a placed block or a footstep down a
+    // mineshaft has a short stone tail. (Vanilla gained reverb in 1.19; before that caves were
+    // dry. It is kept low -- 0 on the surface, at most 0.22 underground -- so the overworld is
+    // untouched and only the places that ought to echo do.)
+    this.caveSend = ctx.createGain();
+    this.caveSend.gain.value = 0;
+    for (const name of WORLD_BUSES) this.buses[name].connect(this.caveSend);
+    this.caveSend.connect(this.reverb);
     this.applyVolumes();
     this.enabled = true;
     if (settings.value.audioDeviceId) void this.setOutputDevice(settings.value.audioDeviceId).catch(() => { /* unsupported device id: keep system default */ });
@@ -186,20 +240,87 @@ export class AudioEngine {
     }
   }
 
+  /**
+   * Build the destination one play() call writes into: its own gain, plus -- for a sound with a
+   * place in the world -- a panner, and a low-pass when there are blocks in the way.
+   *
+   * Level follows Minecraft: a straight line to silence at the sound's own range (16 blocks for
+   * most things, see soundRangeFor), not the inverse roll-off to 40 blocks this used to use,
+   * which is why mobs two chunks away used to be plainly audible through the terrain.
+   *
+   * The nodes built here are remembered on `this.chain` so they can be disconnected once the last
+   * source playing into them has finished. Before this, every sound ever played left a gain node
+   * wired to its bus -- and a node connected towards the destination is retained by the browser
+   * -- so the audio graph grew for the whole session. In an hour of play that is tens of
+   * thousands of nodes, and it is a large part of why the game got slower the longer it was left
+   * running.
+   */
   private out(opts: PlayOpts, bus: Bus): AudioNode | null {
     const ctx = this.ctx!;
+    let level = opts.volume ?? 1;
+    let cutoff = 20000;
+    let positional = false;
+    // How far off is it, and should it be heard at all? This is asked BEFORE anything is built, so
+    // a sound that is out of earshot costs one square root and not an audio graph -- which matters
+    // because the game asks for far more distant sounds every frame than it ever plays.
+    const at = opts.pos && settings.value.positionalAudio ? opts.pos : null;
+    if (at) {
+      const dx = at[0] - this.listenerPos[0], dy = at[1] - this.listenerPos[1], dz = at[2] - this.listenerPos[2];
+      const distance = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      const range = opts.range ?? soundRangeFor(opts.name ?? '');
+      const fall = linearAttenuation(distance, range);
+      if (fall <= 0) { this.chain = null; return null; } // out of earshot: the caller skips synthesis
+      level *= fall;
+      positional = true;
+    }
     const g = ctx.createGain();
-    g.gain.value = opts.volume ?? 1;
-    if (opts.pos && settings.value.positionalAudio) {
-      const dx = opts.pos[0] - this.listenerPos[0], dy = opts.pos[1] - this.listenerPos[1], dz = opts.pos[2] - this.listenerPos[2];
-      if (dx * dx + dy * dy + dz * dz > 40 * 40) return null; // out of earshot: caller skips synthesis
+    const chain: { dest: AudioNode; nodes: AudioNode[]; live: number } = { dest: g, nodes: [g], live: 0 };
+    this.chain = chain;
+    if (positional) {
+      // a wall in the way takes a little off the top (subtle on purpose -- see occlusion())
+      if (this.occlusionAt && opts.occlude !== false) {
+        const o = occlusion(this.occlusionAt(at![0], at![1], at![2]));
+        level *= o.gain;
+        cutoff = Math.min(cutoff, o.cutoff);
+      }
       const p = ctx.createPanner();
-      p.panningModel = 'equalpower'; p.distanceModel = 'inverse'; p.refDistance = 3; p.maxDistance = 40; p.rolloffFactor = 1.2;
-      if (p.positionX) { p.positionX.value = opts.pos[0]; p.positionY.value = opts.pos[1]; p.positionZ.value = opts.pos[2]; }
-      else (p as any).setPosition(opts.pos[0], opts.pos[1], opts.pos[2]);
-      g.connect(p); p.connect(this.buses[opts.bus ?? bus]);
+      p.panningModel = 'equalpower';
+      // Distances are already applied above exactly the way Minecraft applies them, so the
+      // panner is left to do direction only: refDistance/maxDistance wide open, no roll-off.
+      p.distanceModel = 'inverse'; p.refDistance = 10000; p.maxDistance = 10000; p.rolloffFactor = 0;
+      if (p.positionX) { p.positionX.value = at![0]; p.positionY.value = at![1]; p.positionZ.value = at![2]; }
+      else (p as any).setPosition(at![0], at![1], at![2]);
+      chain.nodes.push(p);
+      let tail: AudioNode = p;
+      if (cutoff < 19000) {
+        const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = cutoff; f.Q.value = 0.0001;
+        f.connect(p); tail = f; chain.nodes.push(f);
+      }
+      g.connect(tail); p.connect(this.buses[opts.bus ?? bus]);
     } else g.connect(this.buses[opts.bus ?? bus]);
+    // under water the world itself is muffled (the low-pass on the world buses does that), and
+    // pulled down a little further than the ducking alone does
+    if (this.underwaterNow && WORLD_BUSES.includes(opts.bus ?? bus)) level *= UNDERWATER_GAIN;
+    g.gain.value = level;
     return g;
+  }
+
+  /**
+   * Remember a source that has just been created for the sound being built, so the whole chain
+   * can be torn down when the last one finishes (see out()). Also releases the voice limiter.
+   */
+  private trackSource(src: AudioScheduledSourceNode): void {
+    const chain = this.chain;
+    if (!chain) return;
+    chain.live++;
+    const done = () => {
+      chain.live--;
+      if (chain.live > 0) return;
+      for (const n of chain.nodes) { try { n.disconnect(); } catch { /* already torn down */ } }
+      if (this.chain === chain) this.chain = null;
+      this.limiter.release();
+    };
+    try { src.onended = done; } catch { /* exotic node: fall back to the timer below */ }
   }
 
   private noise(dest: AudioNode, t: number, dur: number, type: BiquadFilterType, freq: number, q: number, gain: number, attack = 0.005, freqEnd?: number): void {
@@ -212,6 +333,7 @@ export class AudioEngine {
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + attack); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     src.connect(f); f.connect(g); g.connect(dest);
     src.start(t); src.stop(t + dur + 0.05);
+    this.trackSource(src);
   }
 
   private tone(dest: AudioNode, t: number, dur: number, type: OscillatorType, f0: number, f1: number, gain: number, attack = 0.005): void {
@@ -222,12 +344,19 @@ export class AudioEngine {
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + attack); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
     o.connect(g); g.connect(dest);
     o.start(t); o.stop(t + dur + 0.05);
+    this.trackSource(o);
   }
 
   play(name: string, opts: PlayOpts = {}): void {
     if (!this.ctx || !this.enabled) return;
     if (this.ctx.state === 'suspended') this.ctx.resume();
     const t = this.ctx.currentTime;
+    // The same sound asked for many times in one frame (a wall of gravel coming down, a hail of
+    // arrows) is refused after the third copy, and there is a ceiling on how many sounds are in
+    // the air at once. Without this, one explosion or one efficiency-V mine could queue forty
+    // copies of the same synthesised sample in a single frame: loud, clipped, and the single most
+    // expensive thing this engine can ask a weak CPU to do.
+    if (!this.limiter.request(name, t, opts.volume ?? 1)) return;
     const p = opts.pitch ?? 1;
     const [kind, mat] = name.split('.');
     // player action cues get their own mixer channel; weather loops (rain/wind) hang off the weather bus
@@ -235,9 +364,12 @@ export class AudioEngine {
       : kind === 'step' ? 'steps' : kind === 'splash' || kind === 'swim' ? 'water'
         : PLAYER_CUES.has(kind) ? 'player' : 'blocks');
     if (settings.value.soundCaptions && this.onCaption && kind !== 'ui' && kind !== 'click' && kind !== 'inv') this.onCaption(soundCaption(name));
-    const d = this.out(opts, bus);
-    if (!d) return;
-    const r = () => 0.9 + Math.random() * 0.2;
+    const d = this.out({ ...opts, name }, bus);
+    if (!d) { this.limiter.release(); return; }
+    // Minecraft varies the pitch of nearly every world sound by (rand - rand) * 0.4 -- a
+    // triangular spread around 1, so a run of footsteps never sounds like one sample being
+    // retriggered. Interface sounds keep their exact pitch, as they do there.
+    const r = kind === 'ui' || kind === 'click' || kind === 'select' || kind === 'inv' ? () => 1 : () => vanillaPitch();
     switch (kind) {
       case 'step': this.stepSound(d, t, mat, p * r()); break;
       case 'dig': this.digSound(d, t, mat, p * r(), 0.5); break;
@@ -275,6 +407,35 @@ export class AudioEngine {
       case 'explosion': this.noise(d, t, 1.2, 'lowpass', 400, 0.5, 1.2, 0.01, 60); this.tone(d, t, 0.6, 'sine', 90, 30, 0.8); break;
       case 'thunder': this.noise(d, t + Math.random() * 0.5, 2.5, 'lowpass', 300 + Math.random() * 200, 0.5, 0.9, 0.05, 60); this.noise(d, t, 0.3, 'lowpass', 1200, 0.5, 0.6); break;
       case 'door': this.noise(d, t, 0.12, 'bandpass', 500, 2, 0.35); this.tone(d, t, 0.1, 'square', 180, 220, 0.12); break;
+      // Vanilla has a different sound for a door opening and for it shutting: the creak up and
+      // the thunk down. One sound for both made every door in the game sound like the same clunk.
+      case 'door_open': this.noise(d, t, 0.16, 'bandpass', 620, 2.4, 0.3, 0.01, 1100); this.tone(d, t, 0.12, 'square', 200 * p, 300 * p, 0.14, 0.01); break;
+      case 'door_close': this.noise(d, t, 0.14, 'lowpass', 900, 1.4, 0.4, 0.002, 300); this.tone(d, t, 0.1, 'square', 240 * p, 150 * p, 0.2, 0.002); break;
+      // A trapdoor is shorter and higher than a door; a fence gate is a wooden clack.
+      case 'trapdoor_open': this.noise(d, t, 0.1, 'bandpass', 900, 2.6, 0.26, 0.004, 1500); this.tone(d, t, 0.06, 'square', 320 * p, 420 * p, 0.1); break;
+      case 'trapdoor_close': this.noise(d, t, 0.09, 'lowpass', 1200, 1.6, 0.3, 0.002, 400); this.tone(d, t, 0.07, 'square', 360 * p, 220 * p, 0.14, 0.002); break;
+      case 'gate_open': this.noise(d, t, 0.11, 'bandpass', 1400, 2.2, 0.24, 0.003); this.tone(d, t + 0.03, 0.06, 'square', 520 * p, 700 * p, 0.1); break;
+      case 'gate_close': this.noise(d, t, 0.11, 'bandpass', 1100, 2.2, 0.3, 0.002); this.tone(d, t, 0.07, 'square', 600 * p, 380 * p, 0.13, 0.002); break;
+      // Buttons and levers are their own sounds in vanilla, not the interface click this used to play.
+      case 'button': this.noise(d, t, 0.04, 'bandpass', 1800 * p, 3, 0.3, 0.001); this.tone(d, t, 0.05, 'square', 700 * p, 520 * p, 0.12, 0.001); break;
+      case 'lever': this.noise(d, t, 0.07, 'bandpass', 1100 * p, 2.5, 0.28, 0.002); this.tone(d, t, 0.08, 'square', 420 * p, 300 * p, 0.14, 0.002); break;
+      // Climbing: a short wooden tick per rung, quieter than a footstep (vanilla's ladder step).
+      case 'ladder': this.noise(d, t, 0.16, 'bandpass', 1500 * p, 1.6, 0.16, 0.004); this.tone(d, t, 0.08, 'triangle', 260 * p, 200 * p, 0.08); break;
+      // Fall damage comes in two sizes in vanilla -- a small one and a bone-breaking one -- and
+      // neither is the soft 'land' thud this used to play for every drop.
+      case 'fall_small': this.noise(d, t, 0.12, 'lowpass', 700 * p, 1, 0.3, 0.002, 200); this.tone(d, t, 0.1, 'sine', 150 * p, 90 * p, 0.22, 0.002); break;
+      case 'fall_big': this.noise(d, t, 0.3, 'lowpass', 900 * p, 0.8, 0.5, 0.002, 150); this.tone(d, t, 0.22, 'sine', 120 * p, 55 * p, 0.4, 0.002); this.noise(d, t + 0.02, 0.1, 'bandpass', 2200, 2, 0.16); break;
+      // A tool wearing out: a dry crack, not the glass break this used to borrow.
+      case 'itembreak': this.noise(d, t, 0.09, 'highpass', 2600 * p, 1.2, 0.4, 0.001); this.tone(d, t, 0.1, 'square', 900 * p, 260 * p, 0.16, 0.001); this.noise(d, t + 0.05, 0.12, 'bandpass', 1400, 2, 0.18); break;
+      // Fire on the player: the hiss while burning, and the puff when it goes out.
+      case 'burn': this.noise(d, t, 0.35, 'highpass', 2200 * p, 0.8, 0.2, 0.05); this.noise(d, t, 0.25, 'bandpass', 900, 1, 0.1, 0.05); break;
+      case 'extinguish': this.noise(d, t, 0.4, 'highpass', 3000 * p, 0.7, 0.28, 0.01, 1200); this.tone(d, t + 0.02, 0.25, 'sine', 400 * p, 180 * p, 0.1, 0.01); break;
+      // Buckets: filling is a rising gulp, emptying is a pour.
+      case 'bucket_fill': this.noise(d, t, 0.2, 'lowpass', 1400 * p, 0.8, 0.32, 0.01, 300); this.tone(d, t + 0.04, 0.16, 'sine', 320 * p, 700 * p, 0.16, 0.02); break;
+      case 'bucket_empty': this.noise(d, t, 0.3, 'lowpass', 1800 * p, 0.6, 0.34, 0.02, 500); this.tone(d, t, 0.22, 'sine', 620 * p, 260 * p, 0.12, 0.02); break;
+      // The burp that finishes a meal (vanilla's entity.player.burp) -- the one sound that says
+      // "you are full now", which this game simply did not have.
+      case 'burp': this.tone(d, t, 0.3, 'sawtooth', 150 * p, 78 * p, 0.22, 0.02); this.tone(d, t, 0.26, 'triangle', 220 * p, 110 * p, 0.1, 0.02); this.noise(d, t, 0.18, 'bandpass', 500, 1.4, 0.07, 0.03); break;
       case 'chest': this.noise(d, t, 0.2, 'lowpass', 700, 1, 0.3); this.tone(d, t + 0.05, 0.15, 'triangle', 200, 260, 0.12); break;
       case 'craft': this.noise(d, t, 0.1, 'bandpass', 1200, 1.5, 0.3); this.noise(d, t + 0.1, 0.1, 'bandpass', 900, 1.5, 0.3); break;
       case 'furnace': this.noise(d, t, 0.3, 'bandpass', 500 + Math.random() * 1500, 4, 0.12); break;
@@ -396,6 +557,7 @@ export class AudioEngine {
       const g = ctx.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(gain, t + 0.04); g.gain.setValueAtTime(gain, t + dur * 0.6); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
       if (vRate) vib(o, vRate, vDepth, dur);
       o.connect(f); f.connect(g); g.connect(d); o.start(t); o.stop(t + dur + 0.05);
+      this.trackSource(o);
     };
     switch (mat) {
       case 'bovin': voice('sawtooth', 120, 90, 0.7, 0.35, 5, 6, 700); voice('sawtooth', 181, 135, 0.7, 0.15, 5, 6, 700); break;
@@ -455,14 +617,22 @@ export class AudioEngine {
     }
   }
 
-  /** Per-frame update: ambience loops & music scheduling */
   /**
-   * Per-frame ambience. `wind` 0..1 (storm strength / altitude), `underwater` toggles the muffled water loop.
-   * All loops are created once and only their gains are automated, so this is allocation-free after warm-up.
+   * Per-frame ambience. `wind` 0..1 (storm strength / altitude), `underwater` puts the eye in water,
+   * and `darkness` / `enclosed` (0..1) drive the cave-sound mood the way Minecraft's own does (see
+   * caveMoodStep); both default from `underground` and `night`, so older callers keep working.
+   *
+   * The loops are created once. Their gains and filters are written only when the value has really
+   * moved: this used to call setTargetAtTime on five AudioParams every fixed tick -- three hundred
+   * automation events a second, every one of them kept by the audio thread -- for numbers that
+   * change a few times a minute. That is real main-thread and audio-thread work on a slow machine
+   * and none of it was ever audible.
    */
-  update(dt: number, rainIntensity: number, underground: boolean, night: boolean, inVoid: boolean, wind = 0, underwater = false): void {
+  update(dt: number, rainIntensity: number, underground: boolean, night: boolean, inVoid: boolean, wind = 0, underwater = false, darkness?: number, enclosed?: number): void {
     if (!this.ctx || !this.enabled) return;
     const ctx = this.ctx;
+    this.clock += dt;
+    this.underwaterNow = underwater;
     const level = this.jukeboxPlaying && this.jukeboxPosition
       ? jukeboxAttenuation(Math.hypot(
         this.jukeboxPosition[0] - this.listenerPos[0],
@@ -475,6 +645,20 @@ export class AudioEngine {
       if (this.fileEl) this.fileEl.volume = AudioEngine.FILE_VOLUME * settings.value.musicVolume * settings.value.masterVolume * level;
       if (this.generatedGain) this.generatedGain.gain.setTargetAtTime(level, ctx.currentTime, 0.12);
     }
+    // Under water the whole world is muffled by one low-pass and pulled down a little with it.
+    // (Vanilla does this. Ducking the bus gains on their own only made the game go quiet, which
+    // is a different thing to hear -- the interface and the music stay out of the filter.)
+    if (this.worldFilter && this.worldFilterGain && this.appliedUnderwater !== underwater) {
+      this.appliedUnderwater = underwater;
+      this.worldFilter.frequency.setTargetAtTime(underwater ? UNDERWATER_CUTOFF : 20000, ctx.currentTime, 0.12);
+      this.worldFilterGain.gain.setTargetAtTime(underwater ? UNDERWATER_GAIN : 1, ctx.currentTime, 0.12);
+    }
+    // Underground the world is sent a little way into the reverb built in init(): a placed block
+    // or a footstep down a mineshaft gets a short stone tail, and the surface is left dry.
+    if (this.caveSend) {
+      const send = inVoid ? 0 : underground ? 0.22 : 0;
+      if (Math.abs(send - this.appliedCaveSend) > 0.01) { this.appliedCaveSend = send; this.caveSend.gain.setTargetAtTime(send, ctx.currentTime, 0.8); }
+    }
     // wind bed: filtered noise whose cutoff wanders slowly; silent underground, swells with storms
     if (!this.windGain) {
       const src = ctx.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true; src.playbackRate.value = 0.5;
@@ -484,9 +668,16 @@ export class AudioEngine {
       src.start();
     }
     const windTarget = underground || inVoid || underwater ? 0 : 0.03 + wind * 0.22 + rainIntensity * 0.06;
-    this.windGain.gain.setTargetAtTime(windTarget, ctx.currentTime, 1.2);
+    if (Math.abs(windTarget - this.appliedWind) > 0.004) {
+      this.appliedWind = windTarget;
+      this.windGain.gain.setTargetAtTime(windTarget, ctx.currentTime, 1.2);
+    }
     this.windPhase += dt * (0.15 + wind * 0.6);
-    this.windFilter!.frequency.setTargetAtTime(300 + Math.sin(this.windPhase) * 120 + wind * 250, ctx.currentTime, 0.5);
+    const windFreq = 300 + Math.sin(this.windPhase) * 120 + wind * 250;
+    if (Math.abs(windFreq - this.appliedWindFreq) > 4) {
+      this.appliedWindFreq = windFreq;
+      this.windFilter!.frequency.setTargetAtTime(windFreq, ctx.currentTime, 0.5);
+    }
     // underwater: low rumble with a slow wobble, everything else ducks
     if (!this.waterGain) {
       const src = ctx.createBufferSource(); src.buffer = this.noiseBuf; src.loop = true; src.playbackRate.value = 0.25;
@@ -497,7 +688,8 @@ export class AudioEngine {
       src.connect(f); f.connect(this.waterGain); this.waterGain.connect(this.buses.water);
       src.start();
     }
-    this.waterGain.gain.setTargetAtTime(underwater ? 0.5 : 0, ctx.currentTime, 0.3);
+    const waterTarget = underwater ? 0.5 : 0;
+    if (waterTarget !== this.appliedWater) { this.appliedWater = waterTarget; this.waterGain.gain.setTargetAtTime(waterTarget, ctx.currentTime, 0.3); }
     this.duck(underwater ? 0.35 : 1);
     // rain loop
     if (rainIntensity > 0.02) {
@@ -507,24 +699,38 @@ export class AudioEngine {
         this.rainGain = ctx.createGain(); this.rainGain.gain.value = 0;
         this.rainSrc.connect(f); f.connect(this.rainGain); this.rainGain.connect(this.buses.weather);
         this.rainSrc.start();
+        this.appliedRain = -1;
       }
-      this.rainGain!.gain.setTargetAtTime(rainIntensity * (underground ? 0.08 : 0.35), ctx.currentTime, 0.5);
+      const rainTarget = rainIntensity * (underground ? 0.08 : 0.35);
+      if (Math.abs(rainTarget - this.appliedRain) > 0.004) { this.appliedRain = rainTarget; this.rainGain!.gain.setTargetAtTime(rainTarget, ctx.currentTime, 0.5); }
     } else if (this.rainSrc) {
       this.rainGain!.gain.setTargetAtTime(0, ctx.currentTime, 0.5);
+      this.appliedRain = -1;
       const src = this.rainSrc; this.rainSrc = null;
       setTimeout(() => { try { src.stop(); } catch { /* */ } }, 1500);
     }
-    // cave / ambient one-shots
+    // ---- ambience one-shots
+    // The cavern sound is Minecraft's own: a mood counter that only fills in dark, enclosed places
+    // and plays when it is full (caveMoodStep). It used to fire on a flat random timer whether or
+    // not the player was anywhere that ought to be spooky; tying it to darkness and enclosure is
+    // what keeps it rare, which is the whole reason it is startling.
+    const dark = darkness ?? (underground || inVoid ? 0.9 : night ? 0.6 : 0);
+    const shut = enclosed ?? (underground || inVoid ? 1 : 0);
+    const moodStep = caveMoodStep(this.moodLevel, dark, shut, dt);
+    this.moodLevel = moodStep.mood;
+    if (moodStep.play && !underwater) this.play('env.cave', { volume: 0.85, bus: 'cave' });
+    // Birds, crickets, gusts and the plain wind bed are weather and time-of-day colour rather than
+    // mood, so they keep a slower timer of their own.
     this.caveTimer -= dt;
     if (this.caveTimer <= 0) {
-      this.caveTimer = 12 + Math.random() * 25;
+      this.caveTimer = 22 + Math.random() * 40;
       if (underwater) { /* muffled: no surface one-shots */ }
-      else if (underground || inVoid) this.play(Math.random() < 0.6 ? 'env.cave' : 'env.drip', { volume: 0.8, bus: 'cave' });
+      else if (underground || inVoid) { if (Math.random() < 0.5) this.play('env.drip', { volume: 0.7, bus: 'cave' }); }
       else if (rainIntensity > 0.5 || wind > 0.5) this.play('env.gust', { volume: 0.7, bus: 'wind' });
       else if (night) this.play(Math.random() < 0.7 ? 'env.cricket' : 'env.owl', { volume: 0.6, bus: 'env' });
       else if (Math.random() < 0.6) this.play('env.bird', { volume: 0.5, bus: 'env' });
       else this.play('env.wind', { volume: 0.5, bus: 'wind' });
-      if (underground) this.caveTimer *= 0.7; // caves are busier
+      if (underground) this.caveTimer *= 0.8;
     }
     this.mood = inVoid ? 'void' : underground ? 'cave' : night ? 'night' : 'day';
     // music
@@ -558,6 +764,8 @@ export class AudioEngine {
   stopMusic(): void {
     if (this.fileEl) { try { this.fileEl.pause(); } catch { /* ignore */ } this.fileEl = null; }
     this.fadeGeneratedMusic();
+    this.limiter.reset();
+    this.moodLevel = 0;
     this.fileReady = false;
     this.musicPlaying = false;
     this.jukeboxPlaying = false;

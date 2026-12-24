@@ -1,6 +1,6 @@
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { FriendsScreen, MainMenu, Multiplayer, RealmsScreen } from '../src/ui/Menus';
+import { FriendsScreen, MainMenu, Multiplayer } from '../src/ui/Menus';
 import { SettingsScreen } from '../src/ui/SettingsScreen';
 import { settings } from '../src/game/core/Settings';
 import { store } from '../src/ui/store';
@@ -45,13 +45,15 @@ export async function run(doc: Document): Promise<void> {
 
   ok('title menu exposes Singleplayer', !!findButton('Single Player'));
   ok('title menu exposes Multiplayer', !!findButton('Multiplayer'));
-  ok('title menu exposes Minecraft Realms', !!findButton('Minecraft Realms'));
+  ok('title menu removes the Minecraft Realms button', !findButton('Minecraft Realms'));
   ok('title menu keeps Marketplace reachable', !!findButton('Marketplace'));
   ok('title menu exposes Options and Quit Game', !!findButton('Options...') && !!findButton('Quit Game'));
 
   ok('Singleplayer opens the saved-world screen', clickText('Single Player') && store.state.screen === 'singleplayer'); resetMenu();
-  ok('Multiplayer opens the server connection screen', clickText('Multiplayer') && store.state.screen === 'multiplayer'); resetMenu();
-  ok('Minecraft Realms opens its menu', clickText('Minecraft Realms') && store.state.screen === 'realms'); resetMenu();
+  ok('Multiplayer opens the server connection screen', clickText('Multiplayer') && store.state.screen === 'multiplayer');
+  act(() => root.render(<Multiplayer />));
+  ok('Multiplayer Back returns to the title screen', clickText('Back') && store.state.screen === 'menu');
+  act(() => root.render(<MainMenu />));
   ok('Marketplace remains functional', clickText('Marketplace') && store.state.screen === 'marketplace'); resetMenu();
   ok('Options opens main settings', clickText('Options...') && store.state.screen === 'settings' && store.state.settingsEntryPage === 'main'); resetMenu();
 
@@ -66,6 +68,9 @@ export async function run(doc: Document): Promise<void> {
   ok('More Options keeps secondary settings accessible', clickText('More Options...') &&
     ['Gameplay...', 'Mouse...', 'Touch Controls...', 'Interface & HUD...', 'Storage...', 'Advanced...', 'Credits...'].every((label) => !!findButton(label)));
   ok('Credits opens its content from the options hub', clickText('Credits...') && (host.textContent ?? '').includes('Created by'));
+  const creditsText = host.textContent ?? '';
+  ok('Credits explains mining, placing, hotbar, perspective, and hand swapping',
+    creditsText.includes('LMB mine/attack') && creditsText.includes('RMB use/place') && creditsText.includes('hotbar') && creditsText.includes('F5 perspective') && creditsText.includes('G swap hands'));
   clickText('Done');
   ok('Video Settings exposes the Improved Fog control', clickText('Video Settings...') && !!findButton('Improved Fog: ON'));
   ok('Improved Fog toggle updates the saved setting', clickText('Improved Fog: ON') && settings.value.improvedFog === false && !!findButton('Improved Fog: OFF'));
@@ -90,17 +95,6 @@ export async function run(doc: Document): Promise<void> {
   ok('Quit Game requests the browser to close the game tab', clickText('Quit Game') && closeCalls === 1);
   await act(async () => { await new Promise((resolve) => doc.defaultView!.setTimeout(resolve, 170)); });
   ok('blocked browser close explains how to quit', store.state.error?.includes('Close the tab') === true);
-
-  // Realms is a real page with clear, honest choices rather than a dead button or a fake account flow.
-  act(() => { store.goto('realms'); root.render(<RealmsScreen />); });
-  ok('Realms menu explains official account support and offers multiplayer',
-    (host.textContent ?? '').includes('not connected to FABLE') && !!findButton('Multiplayer'));
-  ok('Realms menu links to Friends', clickText('Friends') && store.state.screen === 'friends');
-  act(() => store.back());
-  ok('Friends returns to the Realms menu', store.state.screen === 'realms');
-  ok('Realms menu can open Multiplayer', clickText('Multiplayer') && store.state.screen === 'multiplayer');
-  act(() => root.render(<Multiplayer />));
-  ok('Multiplayer Back returns to Realms', clickText('Back') && store.state.screen === 'realms');
 
   // Saved contacts are browser-local and removable. This test does not attempt a network join.
   doc.defaultView!.localStorage.clear();

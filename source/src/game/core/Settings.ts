@@ -59,6 +59,8 @@ export interface Settings {
   migratedAutoJump: boolean;
   /** one-time marker: weak devices were offered the performance preset automatically */
   migratedPerf: boolean;
+  /** one-time marker: profiles still on the old 1.5x supersampling default were moved to native */
+  migratedResolution: boolean;
   /** one-time marker: the old untouched 60 fps cap was raised to 120 */
   migratedFps120: boolean;
   /** dynamically step render scale / distance / effects down (and back up) to hold the target fps */
@@ -139,7 +141,11 @@ export interface Settings {
   resourcePack: string;
   /** sprint/bow FOV zoom effect */
   sprintFov: boolean;
-  /** first-person arm shown gripping held items */
+  /**
+   * "Show Arm" in the first person, Minecraft's own "Hide Hand": off takes away the arm of an empty
+   * hand and the arm under a held block, and leaves a held sprite item (a sword, a pickaxe, a torch)
+   * in the arm that holds it, as Minecraft draws it even with the hand hidden.
+   */
   heldArm: boolean;
   /** skin-sheet overlay toggles, applied to the live avatar and previews */
   skinHat: boolean;
@@ -159,6 +165,8 @@ export interface Settings {
   skinSlim: boolean;
   /** which built-in skin preset is equipped ('custom' when a file was uploaded) */
   skinPreset: string;
+  /** built-in pixel-art outfit style retained when a palette is customized in the dressing room */
+  skinStyle: string;
   /** equipped headwear cosmetic ('none' | 'crown' | 'miner' | ...) */
   headwear: string;
   // ---- extended options (Minecraft-style categories) ----
@@ -310,7 +318,7 @@ export const DEFAULT_SETTINGS: Settings = {
   musicFrequency: 50, positionalAudio: true, speechVolume: 0.8, audioDeviceId: '',
   sensitivity: 0.3, invertMouse: false, rawMouseInput: false, mouseAcceleration: 0, wheelSensitivity: 1, toggleSprint: false, uiScale: 1, cameraShake: true, motionEffects: true,
   crosshairSize: 1, crosshairColor: '#ffffff', language: 'en', keys: { ...DEFAULT_KEYS }, playerName: 'Player', flyKey: 'KeyF',
-  autoJump: true, migratedAutoJump: true, migratedShaderDefault: true, migratedSensitivity: true, migratedPerf: false, migratedFps120: false, autoPerformance: true, maxFps: 120, renderScale: 1.5, showCoordinates: false, weather: true, entityDistance: 64, quality: 'medium', textScale: 1,
+  autoJump: true, migratedAutoJump: true, migratedShaderDefault: true, migratedSensitivity: true, migratedPerf: false, migratedFps120: false, migratedResolution: false, autoPerformance: true, maxFps: 120, renderScale: 1, showCoordinates: false, weather: true, entityDistance: 64, quality: 'medium', textScale: 1,
   reducedFlashing: false, highContrastOutline: false, highContrastUI: false, colorblindUI: false,
   narrator: false, narratorSpeed: 1, narrateChat: true, narrateMenus: false, soundCaptions: false, menuBlur: 0,
   showHud: true, showStatusEffects: true, showHitMarkers: true, sneakToggle: false, hideChecklist: false,
@@ -319,7 +327,7 @@ export const DEFAULT_SETTINGS: Settings = {
   skinHat: true, skinJacket: true, skinSleeves: true, skinPants: true, capeEnabled: false, shaderColorTemp: 0,
   shaderSunshafts: false, shaderContactAO: true, shaderVolumetrics: true, shaderGrade2: false,
   resourcePack: '', resourcePackEnabled: true, sprintFov: true, heldArm: true, timeSpeed: 1, crosshairOpacity: 1,
-  skin: { skin: '#d8a878', hair: '#5a3a22', shirt: '#3f6f9f', pants: '#3b3b5a' }, skinUrl: '', skinSlim: false, skinPreset: 'steve', headwear: 'none',
+  skin: { skin: '#d8a878', hair: '#5a3a22', shirt: '#3f6f9f', pants: '#3b3b5a' }, skinUrl: '', skinSlim: false, skinPreset: 'steve', skinStyle: 'steve', headwear: 'none',
   // Extended options. Defaults reproduce the previous behaviour exactly: sim radius 8 chunks maps to
   // the old 64-block Manhattan AI-tick radius, entity distance 50% matches the old 64-block draw
   // radius at the default 8-chunk render distance, biome blend 2 is the old
@@ -401,6 +409,7 @@ export function migrateStoredSettings(base: Settings, parsed: Partial<Settings>)
   value.musicFrequency = clampNum(value.musicFrequency, 0, 100);
   value.speechVolume = clampNum(value.speechVolume, 0, 1);
   value.audioDeviceId = typeof value.audioDeviceId === 'string' ? value.audioDeviceId.slice(0, 256) : '';
+  value.skinStyle = typeof value.skinStyle === 'string' ? value.skinStyle.slice(0, 32) : base.skinStyle;
   value.friendlyCreatureVolume = clampNum(value.friendlyCreatureVolume, 0, 1);
   value.hostileCreatureVolume = clampNum(value.hostileCreatureVolume, 0, 1);
   value.footstepVolume = clampNum(value.footstepVolume, 0, 1);
@@ -440,6 +449,14 @@ export function migrateStoredSettings(base: Settings, parsed: Partial<Settings>)
   // who deliberately set 60 keeps it (and can set it again after this one-time move).
   if (!parsed.migratedFps120) {
     value = { ...value, migratedFps120: true, ...(parsed.maxFps === 60 ? { maxFps: 120 } : {}) };
+  }
+  // The old default drew the world at 1.5x the screen's own resolution -- 2.25x the pixels of
+  // native, every frame, for a voxel game -- while the 'medium' preset it claimed to be has always
+  // said native. It is the single largest cost in a frame, and it was on for everyone who never
+  // opened the video settings. New profiles are native; a profile still sitting on the untouched
+  // old default moves down once. Anyone who deliberately chose 1.5 (or anything else) keeps it.
+  if (!parsed.migratedResolution) {
+    value = { ...value, migratedResolution: true, ...(parsed.renderScale === 1.5 && parsed.quality !== 'custom' ? { renderScale: 1 } : {}) };
   }
   // Extended options: older profiles predate these fields, so derive the primaries from the legacy
   // fields they do have (once — a profile that has the new fields keeps exactly what it saved).
@@ -640,7 +657,7 @@ export function keyName(code: string): string {
 type Dict = Record<string, string>;
 const en: Dict = {
   options: 'Options...', quit: 'Quit Game', game_menu: 'Game Menu', play_selected: 'Play Selected World', more_options: 'More World Options...', disconnect: 'Disconnect', video: 'Video Settings...', music_sounds: 'Music & Sounds...', controls_btn: 'Controls...', language_btn: 'Language...', accessibility_btn: 'Accessibility Settings...', fov: 'FOV', difficulty_label: 'Difficulty', saving: 'Saving world', saved: 'Saved!',
-  play: 'Play', singleplayer: 'Single Player', multiplayer: 'Multiplayer', realms: 'Minecraft Realms', friends: 'Friends', settings: 'Settings', language: 'Language', credits: 'Credits',
+  play: 'Play', singleplayer: 'Single Player', multiplayer: 'Multiplayer', friends: 'Friends', settings: 'Settings', language: 'Language', credits: 'Credits',
   back: 'Back', done: 'Done', cancel: 'Cancel', create_world: 'Create New World', world_name: 'World Name', seed: 'Seed',
   game_mode: 'Game Mode', difficulty: 'Difficulty', world_type: 'World Type', structures: 'Generate Structures', bonus_items: 'Bonus Starting Items',
   keep_inventory: 'Keep Inventory', cheats: 'Allow Cheats', generate: 'Generate World', select_world: 'Select World', delete: 'Delete', rename: 'Rename',

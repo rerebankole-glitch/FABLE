@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { store, useStore } from './store';
 import { getAtlas } from '../game/blocks/TextureAtlas';
 import { T, TILE_PX } from '../game/blocks/Tiles';
@@ -10,6 +10,7 @@ import { settings, t, postFxActive } from '../game/core/Settings';
 import { Game } from '../game/core/Game';
 import { deleteWorldAndQuit } from './session';
 import { ENCHANTMENTS } from '../game/structures/Loot';
+import { CHECKLIST, checklistProgress, evaluateChecklist } from '../game/crafting/Checklist';
 import { slotDragDown, slotDragHover, slotDragLeave, slotDragUp, registerSlot, unregisterSlot, cursorCanDrop, pointerMoved } from './slotDrag';
 
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'];
@@ -53,6 +54,17 @@ function renderChatLine(text: string, colors: boolean): React.ReactNode {
   }
   flush();
   return parts.length ? parts : text;
+}
+
+/**
+ * The level of the main enchantment of an enchanted tool or weapon in hand, written in the bottom
+ * corner of the crosshair, where Minecraft shows it (Sharpness V -> "V").
+ */
+function EnchantLevel({ game }: { game: Game }) {
+  const level = game.handRig.enchantmentLevel();
+  if (!level) return null;
+  const left = settings.value.mainHand === 'left';
+  return <div className={'ench-level' + (left ? ' ench-level-left' : '')} aria-label={game.handRig.enchantmentName() + ' ' + level}>{level}</div>;
 }
 
 export function Slot({ stack, selected, onClick, onContext, size = 40, dim, highlight, className, onHover, ghost, drag }: {
@@ -390,8 +402,10 @@ function Air({ air }: { air: number }) {
 function Hotbar({ game, selected }: { game: Game; selected: number }) {
   useStore((s) => s.inv);
   const main = game.player.inventory.main;
+  // Minecraft puts the off-hand slot on the side of the hotbar your main hand is NOT on
+  const leftHand = settings.value.mainHand === 'left';
   return (
-    <div className="hotbar">
+    <div className={'hotbar' + (leftHand ? ' hotbar-left' : '')}>
       <div className="offhand-wrap"><Slot stack={game.player.inventory.offhandItem} size={40} /></div>
       {Array.from({ length: 9 }, (_, i) => <Slot key={i} stack={main.get(i)} selected={i === selected} size={40} onClick={() => game.selectSlot(i)} />)}
     </div>
@@ -431,6 +445,16 @@ export function HUD({ game }: { game: Game }) {
   const mobile = useStore((s) => s.mobile);
   const inv = useStore((s) => s.inv);
   const popups = useStore((s) => s.popups);
+  const [checklistHidden, setChecklistHidden] = useState(settings.value.hideChecklist);
+  const checklist = useMemo(() => {
+    const have = new Map<string, number>();
+    for (const stack of game.player.inventory.main.items) {
+      if (stack) have.set(stack.id, (have.get(stack.id) ?? 0) + stack.count);
+    }
+    return evaluateChecklist(have, game.player.inventory.seen);
+  }, [game, inv]);
+  const checklistDone = checklistProgress(checklist);
+  const activeQuest = checklist.find((step) => step.current);
   const [chatText, setChatText] = useState('');
   const chatRef = useRef<HTMLInputElement>(null);
   const now = useClock(200);
@@ -447,8 +471,16 @@ export function HUD({ game }: { game: Game }) {
     }, 10);
     return () => window.clearTimeout(focus);
   }, [chatOpen, chatDraft]);
+  // the name shown over the hotbar: a newly selected hotbar item, or an item just put in the off hand
   const heldId = game.player.inventory.main.get(hud.selected)?.id ?? '';
+  const offId = game.player.inventory.offhandItem?.id ?? '';
+  const offNote = game.handRig.offhandName();
   useEffect(() => { setHeldName({ text: heldId ? itemName(heldId) : '', at: performance.now() }); }, [heldId, hud.selected, inv]);
+  useEffect(() => {
+    // "Off hand: Shield" for a moment after something goes into the off-hand slot, like a selected item
+    if (offNote.text) setHeldName({ text: offNote.text, at: offNote.at });
+  }, [offNote.text, offNote.at, offId]);
+  useEffect(() => settings.subscribe(() => setChecklistHidden(settings.value.hideChecklist)), []);
 
   const lastMsgId = messages.length ? messages[messages.length - 1].id : -1;
   const chatDelayMs = settings.value.chatDelaySeconds * 1000;
@@ -488,6 +520,28 @@ export function HUD({ game }: { game: Game }) {
       {settings.value.showHud && debug && <div className="debug">{debug.split('\n').map((l, i) => <div key={i}>{l}</div>)}</div>}
       {settings.value.showHud && !debug && hud.coords && <div className="coords">{hud.coords}</div>}
       {settings.value.showHud && <SaveIndicator saving={hud.saving} savedAt={hud.savedAt} now={now} />}
+      {settings.value.showHud && survival && !checklistHidden && activeQuest && !overlay && !chatOpen && !paused && (
+        <aside className="quest-tracker" aria-label="Survival quest tracker" aria-live="polite">
+          <div className="quest-tracker-head">
+            <span className="quest-tracker-mark" aria-hidden="true">✦</span>
+            <span>FIELD JOURNAL</span>
+            <button className="quest-tracker-close" type="button" aria-label="Hide survival guide" title="Hide survival guide" onClick={() => { setChecklistHidden(true); settings.set('hideChecklist', true); }}>×</button>
+          </div>
+          <div className="quest-tracker-progress-row">
+            <span>Getting started</span>
+            <span>{checklistDone}/{CHECKLIST.length}</span>
+          </div>
+          <div className="quest-tracker-track" role="progressbar" aria-label="Getting started progress" aria-valuemin={0} aria-valuemax={CHECKLIST.length} aria-valuenow={checklistDone}>
+            <div className="quest-tracker-fill" style={{ width: `${checklistDone / CHECKLIST.length * 100}%` }} />
+          </div>
+          <div className="quest-tracker-objective">
+            <span className="quest-tracker-index">{String(checklist.indexOf(activeQuest) + 1).padStart(2, '0')}</span>
+            <span>{activeQuest.step.label}</span>
+          </div>
+          <div className="quest-tracker-hint">{activeQuest.step.hint}</div>
+          <div className="quest-tracker-foot">Full checklist in the recipe book</div>
+        </aside>
+      )}
       {settings.value.showHud && !overlay && !paused && <TargetPlate target={hud.target} />}
       {settings.value.showHud && popups.map((p, i) => <div key={i} className={'dmg-popup' + (p.text.startsWith('*') ? ' crit' : '')} style={{ left: p.x, top: p.y, opacity: p.a }}>{p.text.replace('*', '')}</div>)}
       {settings.value.showHud && settings.value.showStatusEffects && hud.effects.length > 0 && (
@@ -518,6 +572,7 @@ export function HUD({ game }: { game: Game }) {
       {settings.value.showHud && <div className="hud-bottom" style={{ opacity: settings.value.hudOpacity, ['--hud-scale' as any]: settings.value.hudScale }}>
         {settings.value.showHud && showMsg && <div className="action-text">{renderChatLine(visibleChatText(msg!.text), settings.value.chatColors)}</div>}
         {showHeld && <div className="held-name">{heldName.text}</div>}
+        <EnchantLevel game={game} />
         {survival && (
           <div className="status-bars">
             <div className="status-left">

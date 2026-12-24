@@ -1,18 +1,18 @@
 /// <reference lib="webworker" />
 import { Generator, type GenOptions } from './Generator';
 import { Region, meshChunk, type MeshParams } from './Mesher';
-import { CHUNK_SIZE, blockIndex, chunkKey } from '../core/types';
+import { CHUNK_SIZE, blockIndex, chunkIndex } from '../core/types';
 
 interface StoredChunk { data: Uint8Array; biomes: Uint8Array; heights: Uint8Array }
 
 let gen: Generator | null = null;
 let smooth = true;
 let meshParams: Partial<MeshParams> | undefined;
-const chunks = new Map<string, StoredChunk>();
+const chunks = new Map<number, StoredChunk>();
 const region = new Region();
-const pendingEdits = new Map<string, Map<number, number>>();
+const pendingEdits = new Map<number, Map<number, number>>();
 
-const source = { get: (cx: number, cz: number) => chunks.get(chunkKey(cx, cz)) };
+const source = { get: (cx: number, cz: number) => chunks.get(chunkIndex(cx, cz)) };
 
 self.onmessage = (e: MessageEvent) => {
   const m = e.data;
@@ -30,7 +30,7 @@ self.onmessage = (e: MessageEvent) => {
     }
     case 'gen': {
       if (!gen) return;
-      const key = chunkKey(m.cx, m.cz);
+      const key = chunkIndex(m.cx, m.cz);
       let stored = chunks.get(key);
       let spawns: any[] = [], loot: any[] = [];
       if (!stored) {
@@ -52,22 +52,21 @@ self.onmessage = (e: MessageEvent) => {
       break;
     }
     case 'mesh': {
-      const key = chunkKey(m.cx, m.cz);
+      const key = chunkIndex(m.cx, m.cz);
       if (!chunks.has(key)) return;
       region.load(source, m.cx, m.cz);
       region.computeLight();
       const res = meshChunk(region, m.cx, m.cz, smooth, true, meshParams);
-      const transfer = [
-        res.opaque.pos.buffer, res.opaque.uv.buffer, res.opaque.light.buffer, res.opaque.color.buffer, res.opaque.flags.buffer, res.opaque.tile.buffer, res.opaque.index.buffer,
-        res.water.pos.buffer, res.water.uv.buffer, res.water.light.buffer, res.water.color.buffer, res.water.flags.buffer, res.water.tile.buffer, res.water.index.buffer,
-        res.light.buffer,
-      ];
-      (self as any).postMessage({ type: 'mesh', cx: m.cx, cz: m.cz, id: m.id, opaque: res.opaque, water: res.water, light: res.light }, transfer);
+      const meshTransfer = [res.opaque, res.cutout, res.translucent, res.water].flatMap((mesh) => [
+        mesh.pos.buffer, mesh.uv.buffer, mesh.light.buffer, mesh.color.buffer, mesh.flags.buffer, mesh.alpha.buffer, mesh.tile.buffer, mesh.index.buffer,
+      ]);
+      const transfer = [...meshTransfer, res.light.buffer];
+      (self as any).postMessage({ type: 'mesh', cx: m.cx, cz: m.cz, id: m.id, opaque: res.opaque, cutout: res.cutout, translucent: res.translucent, water: res.water, light: res.light }, transfer);
       break;
     }
     case 'set': {
       const cx = Math.floor(m.x / CHUNK_SIZE), cz = Math.floor(m.z / CHUNK_SIZE);
-      const key = chunkKey(cx, cz);
+      const key = chunkIndex(cx, cz);
       const c = chunks.get(key);
       const idx = blockIndex(m.x, m.y, m.z); // must match the main thread's layout exactly
       if (c) c.data[idx] = m.id;
@@ -79,7 +78,7 @@ self.onmessage = (e: MessageEvent) => {
       break;
     }
     case 'unload': {
-      chunks.delete(chunkKey(m.cx, m.cz));
+      chunks.delete(chunkIndex(m.cx, m.cz));
       break;
     }
   }

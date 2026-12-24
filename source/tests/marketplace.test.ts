@@ -1,7 +1,7 @@
 import { market, DAILY_COINS, STARTER_COINS, DAILY_COOLDOWN_MS } from '../src/game/core/Marketplace';
 import { CLIENT_MODS, mods, modOn, getModById } from '../src/game/core/ClientMods';
 import { FREE_PACKS, getFreePack, freePackFile } from '../src/game/core/FreePacks';
-import { builtinSkinPixels, SKIN_PRESETS, SKIN_SHEET } from '../src/game/core/Skins';
+import { builtinSkinPixels, customAvatarSkinPixels, SKIN_PRESETS, SKIN_SHEET } from '../src/game/core/Skins';
 
 let pass = 0, fail = 0;
 const ok = (n: string, c: boolean, x = '') => {
@@ -39,9 +39,8 @@ const sheet = builtinSkinPixels(steve);
 const E = (lx: number, ly: number) => px(sheet, 8 + lx, 8 + ly);
 const SKIN: [number, number, number] = [0xc6, 0x8e, 0x5c];
 const isWhite = (c: number[]) => c[0] === 255 && c[1] === 255 && c[2] === 255;
-// The finished skin sheet intentionally receives deterministic ±6% texture grain, so don't
-// require exact byte equality when checking the bare skin row around the eyes.
-const isSkin = (c: number[]) => c[3] === 255 && Math.abs(c[0] - SKIN[0]) + Math.abs(c[1] - SKIN[1]) + Math.abs(c[2] - SKIN[2]) <= 32;
+// Pixel-art palettes stay exact: decorative texture comes from authored shade bands, not per-pixel noise.
+const isSkin = (c: number[]) => c[3] === 255 && c[0] === SKIN[0] && c[1] === SKIN[1] && c[2] === SKIN[2];
 ok('eyes: whites sit on the OUTER columns of one row', isWhite(E(1, 4)) && isWhite(E(6, 4)));
 ok('eyes: irises sit on the INNER columns of the same row', !isWhite(E(2, 4)) && !isSkin(E(2, 4)) && !isWhite(E(5, 4)) && !isSkin(E(5, 4)));
 ok('eyes: row above the eyes is skin (no dark bar)', isSkin(E(1, 3)) && isSkin(E(2, 3)) && isSkin(E(5, 3)) && isSkin(E(6, 3)));
@@ -51,6 +50,20 @@ for (const p of SKIN_PRESETS) {
   const q = (lx: number, ly: number) => px(s, 8 + lx, 8 + ly);
   ok(`eyes ${p.id}: horizontal whites+iris present`, isWhite(q(1, 4)) && isWhite(q(6, 4)) && !isWhite(q(2, 4)) && !isWhite(q(5, 4)));
 }
+const signatures = SKIN_PRESETS.map((p) => {
+  let hash = 2166136261;
+  for (const value of builtinSkinPixels(p)) hash = Math.imul(hash ^ value, 16777619);
+  return hash >>> 0;
+});
+ok('skins: every preset has a distinct authored sheet', new Set(signatures).size === SKIN_PRESETS.length);
+ok('skins: every preset has its own picker identity', SKIN_PRESETS.every((p) => !!p.vibe) && new Set(SKIN_PRESETS.map((p) => p.vibe)).size === SKIN_PRESETS.length);
+const customSteve = customAvatarSkinPixels('#c68e5c', '#5a3a22', '#3f6f9f', '#3b3b5a', false, 'none', 'steve');
+const customStargazer = customAvatarSkinPixels('#c68e5c', '#5a3a22', '#3f6f9f', '#3b3b5a', false, 'none', 'stargazer');
+let stylePixels = 0;
+for (let i = 0; i < customSteve.length; i += 4) {
+  if (customSteve[i] !== customStargazer[i] || customSteve[i + 1] !== customStargazer[i + 1] || customSteve[i + 2] !== customStargazer[i + 2] || customSteve[i + 3] !== customStargazer[i + 3]) stylePixels++;
+}
+ok('custom editor: changing style keeps distinct outfit pixel art', stylePixels >= 24, `${stylePixels} pixels differ`);
 
 // ---------------------------------------------------------------- sleeve overlays
 // every painted sleeve pixel is fully opaque (solid cutout, never semi-transparent),

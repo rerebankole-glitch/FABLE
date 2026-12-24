@@ -1,4 +1,5 @@
 import type { WorldSave } from '../core/types';
+import { sanitizeChunkEdits } from '../world/ChunkEdits';
 
 const DB_NAME = 'fable-saves';
 const STORE = 'worlds';
@@ -196,12 +197,9 @@ export class SaveManager {
       if (!['survival', 'creative', 'spectator', 'hardcore'].includes(p.mode)) p.mode = 'survival';
       p.flying = !!p.flying;
     } else s.player = null;
-    // Malformed edit pairs can poison chunk meshes or crash workers; ignore invalid chunks.
-    for (const k of Object.keys(s.edits)) {
-      const v = (s.edits as Record<string, unknown>)[k];
-      if (!Array.isArray(v) || v.length % 2 !== 0 || !v.every((n: unknown) => typeof n === 'number' && Number.isInteger(n) && n >= 0))
-        delete (s.edits as Record<string, unknown>)[k];
-    }
+    // The shared sanitizer rejects malformed keys, out-of-range local voxel indices, and block ids
+    // absent from the canonical registry, while retaining valid edits from partially damaged data.
+    s.edits = sanitizeChunkEdits(s.edits);
     s.entities = s.entities.filter((e) => e && typeof e.type === 'string' && Array.isArray(e.pos) &&
       e.pos.length === 3 && e.pos.every((n) => typeof n === 'number' && Number.isFinite(n)));
     for (const k of Object.keys(s.blockEntities)) {

@@ -1,5 +1,8 @@
 /**
- * Sun visibility for terrain, baked at mesh time.
+ * Sun visibility for terrain, baked at mesh time with a coarse live daylight direction.
+ *
+ * The game only asks workers to rebuild meshes after the sun turns by about fourteen degrees. That
+ * makes the shadows follow the day without a ray march per fragment or a full terrain re-mesh per frame.
  *
  * Reference Minecraft lights a face by `dot(normal, sun)` and nothing else, so a wall facing away
  * from the sun is dark but a block standing in a taller block's shadow is not. Vibrant Visuals adds
@@ -33,8 +36,10 @@
  * along the ray, which is past the point where a shadow is distinguishable.
  */
 
-/** Sun direction in world space, normalised. Matches `uSunDir`'s heading in `Shaders.ts`. */
-export const SUN_DIR = (() => {
+export interface SunDirection { x: number; y: number; z: number }
+
+/** Default direction for standalone mesher/tests; the game supplies a coarse live direction. */
+export const SUN_DIR: Readonly<SunDirection> = (() => {
   const v = { x: 0.55, y: 0.78, z: 0.3 };
   const l = Math.hypot(v.x, v.y, v.z);
   return { x: v.x / l, y: v.y / l, z: v.z / l };
@@ -73,15 +78,17 @@ const SKY_HEIGHT = 160;
 export class SunHeightMap {
   private top: Int16Array;
   private size: number;
+  private sunDir: Readonly<SunDirection>;
   /** World coordinate of pad cell (0, 0). */
   private minX = 0;
   private minZ = 0;
   /** Baked sun visibility per pad column: 1 full sun, 0 full shadow. Filled by `bake()`. */
   private vis: Float32Array | null = null;
 
-  constructor(size: number) {
+  constructor(size: number, sunDir: Readonly<SunDirection> = SUN_DIR) {
     this.top = new Int16Array(size * size).fill(-1);
     this.size = size;
+    this.sunDir = sunDir;
   }
 
   /**
@@ -214,8 +221,8 @@ export class SunHeightMap {
       // the sunlight comes FROM, a few blocks up-sun of it. Sampling there is what makes the field
       // do any work at all; without it the whole feature measured 0.2% darkening.
       const up = SUN_SAMPLE_DISTANCE;
-      const sx = Math.round(x0 + SUN_DIR.x * up) - this.minX;
-      const sz = Math.round(z0 + SUN_DIR.z * up) - this.minZ;
+      const sx = Math.round(x0 + this.sunDir.x * up) - this.minX;
+      const sz = Math.round(z0 + this.sunDir.z * up) - this.minZ;
       if (sx >= 0 && sz >= 0 && sx < this.size && sz < this.size) return this.vis[sx * this.size + sz];
       return this.vis[px0 * this.size + pz0];
     }
@@ -235,19 +242,19 @@ export class SunHeightMap {
     // step the rounded cell repeats or skips, so a shadow edge came out as a diagonal comb of
     // isolated shadowed pixels instead of a solid band.
     let cx = Math.floor(x0), cz = Math.floor(z0);
-    const stepX = SUN_DIR.x > 0 ? 1 : -1;
-    const stepZ = SUN_DIR.z > 0 ? 1 : -1;
-    const tDeltaX = Math.abs(1 / SUN_DIR.x);
-    const tDeltaZ = Math.abs(1 / SUN_DIR.z);
-    let tMaxX = (stepX > 0 ? (cx + 1 - x0) : (x0 - cx)) / Math.abs(SUN_DIR.x);
-    let tMaxZ = (stepZ > 0 ? (cz + 1 - z0) : (z0 - cz)) / Math.abs(SUN_DIR.z);
+    const stepX = this.sunDir.x > 0 ? 1 : -1;
+    const stepZ = this.sunDir.z > 0 ? 1 : -1;
+    const tDeltaX = Math.abs(1 / this.sunDir.x);
+    const tDeltaZ = Math.abs(1 / this.sunDir.z);
+    let tMaxX = (stepX > 0 ? (cx + 1 - x0) : (x0 - cx)) / Math.abs(this.sunDir.x);
+    let tMaxZ = (stepZ > 0 ? (cz + 1 - z0) : (z0 - cz)) / Math.abs(this.sunDir.z);
     let travelled = 0;
     for (let i = 0; i < SUN_STEPS; i++) {
       const advance = Math.min(tMaxX, tMaxZ);
       if (tMaxX < tMaxZ) { cx += stepX; tMaxX += tDeltaX; } else { cz += stepZ; tMaxZ += tDeltaZ; }
       travelled += advance;
       if (travelled > SUN_REACH) return true;
-      const ry = y0 + SUN_DIR.y * travelled;
+      const ry = y0 + this.sunDir.y * travelled;
       if (ry > SKY_HEIGHT) return true;
       const px = cx - this.minX, pz = cz - this.minZ;
       if (px < 0 || pz < 0 || px >= this.size || pz >= this.size) return true;

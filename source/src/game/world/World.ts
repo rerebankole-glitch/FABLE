@@ -1,11 +1,15 @@
 import * as THREE from 'three';
 import GenWorker from './worker?worker&inline';
 import { B, BLOCKS, LIGHT } from '../blocks/Blocks';
-import { CHUNK_HEIGHT, CHUNK_SIZE, Emitter, blockIndex, chunkKey, type ItemStack } from '../core/types';
+import { CHUNK_HEIGHT, CHUNK_SIZE, Emitter, blockIndex, chunkIndex, chunkKey, type ItemStack } from '../core/types';
 import type { GenOptions, LootHint, SpawnHint } from './Generator';
 import { DEFAULT_MESH_PARAMS, type MeshBuffers, type MeshParams } from './Mesher';
 import { createChunkMaterial, setShaderFeatures, type ShaderFeatures } from '../renderer/Shaders';
+import { markWaterSurface } from '../renderer/RenderLayers';
 import { getAtlas } from '../blocks/TextureAtlas';
+import { shouldScanChunks } from './Streaming';
+import { sanitizeChunkEdits } from './ChunkEdits';
+import { SUN_DIR } from './SunShadow';
 
 export interface Chunk {
   cx: number; cz: number;
@@ -14,6 +18,8 @@ export interface Chunk {
   heights: Uint8Array;
   light: Uint8Array | null;
   opaque: THREE.Mesh | null;
+  cutout: THREE.Mesh | null;
+  translucent: THREE.Mesh | null;
   water: THREE.Mesh | null;
   meshState: 'none' | 'pending' | 'ready';
   /** True from the moment a mesh request is posted until its reply lands. `meshState` cannot
@@ -46,13 +52,15 @@ type WorldEvents = {
 const S = CHUNK_SIZE;
 
 export class World {
-  chunks = new Map<string, Chunk>();
+  chunks = new Map<number, Chunk>();
   edits = new Map<string, Map<number, number>>();
   blockEntities = new Map<string, BlockEntity>();
   visited = new Set<string>();
   group = new THREE.Group();
   events = new Emitter<WorldEvents>();
   opaqueMat: THREE.ShaderMaterial;
+  cutoutMat: THREE.ShaderMaterial;
+  translucentMat: THREE.ShaderMaterial;
   waterMat: THREE.ShaderMaterial;
   private worker: Worker;
   private genInFlight = new Set<string>();
@@ -70,11 +78,15 @@ export class World {
   dimension: 'overworld' | 'void';
 
   mesherParams: MeshParams;
+  /** Last sun direction baked into the worker meshes; small changes are ignored to avoid remesh churn. */
+  private shadowSunDir = { ...SUN_DIR };
 
   constructor(public opts: GenOptions, smooth: boolean | number = true, mesher?: Partial<MeshParams>) {
     this.dimension = opts.dimension;
     const atlas = getAtlas();
     this.opaqueMat = createChunkMaterial(atlas.texture, false);
+    this.cutoutMat = createChunkMaterial(atlas.texture, false);
+    this.translucentMat = createChunkMaterial(atlas.texture, false, undefined, true);
     this.waterMat = createChunkMaterial(atlas.texture, true);
     this.mesherParams = { ...DEFAULT_MESH_PARAMS, ...mesher, smoothLevel: typeof smooth === 'number' ? smooth : smooth ? 2 : 0 };
     if (mesher?.smoothLevel !== undefined) this.mesherParams.smoothLevel = mesher.smoothLevel;
@@ -101,10 +113,27 @@ export class World {
     this.anyDirty = true;
   }
 
+  /**
+   * Re-bake terrain shadows after the sun moves a noticeable amount. The renderer's chunk queue
+   * spreads the resulting work across worker replies, so no full-world remesh happens on a frame.
+   */
+  setSunDirection(direction: THREE.Vector3): void {
+    if (this.mesherParams.shadowMul <= 0) return;
+    const length = direction.length();
+    if (!(length > 1e-6)) return;
+    const x = direction.x / length, y = direction.y / length, z = direction.z / length;
+    if (y <= 0.05) return; // below the horizon there is no direct-sun shadow to re-bake
+    const dot = this.shadowSunDir.x * x + this.shadowSunDir.y * y + this.shadowSunDir.z * z;
+    if (dot >= Math.cos(14 * Math.PI / 180)) return;
+    const next = { x, y, z };
+    this.shadowSunDir = next;
+    this.setMesherParams({ sunDir: next });
+  }
+
   /** Rebind the (possibly rebuilt) atlas texture after a mipmap/resolution change. */
   applyAtlasTexture(): void {
     const atlas = getAtlas();
-    for (const m of [this.opaqueMat, this.waterMat]) {
+    for (const m of [this.opaqueMat, this.cutoutMat, this.translucentMat, this.waterMat]) {
       m.uniforms.uAtlas.value = atlas.texture;
       (m.uniforms.uTexelInset.value as THREE.Vector2).set(0.5 / atlas.effTilePx, 0.5 / atlas.effTilePx);
       m.needsUpdate = true;
@@ -120,34 +149,36 @@ export class World {
   /** Keep per-block tone variation subtle on composed vistas without changing gameplay materials. */
   setBlockToneStrength(value: number): void {
     const strength = Math.max(0, Math.min(0.2, value));
-    this.opaqueMat.uniforms.uBlockToneStrength.value = strength;
-    this.waterMat.uniforms.uBlockToneStrength.value = strength;
+    for (const m of [this.opaqueMat, this.cutoutMat, this.translucentMat, this.waterMat]) m.uniforms.uBlockToneStrength.value = strength;
   }
 
   /** Dynamic lighting: block light on/off in the chunk shader (both materials share the uniform). */
   setDynamicLighting(on: boolean): void {
-    this.opaqueMat.uniforms.uDynLight.value = on ? 1 : 0;
-    this.waterMat.uniforms.uDynLight.value = on ? 1 : 0;
+    const value = on ? 1 : 0;
+    for (const m of [this.opaqueMat, this.cutoutMat, this.translucentMat, this.waterMat]) m.uniforms.uDynLight.value = value;
   }
 
   private onWorkerMessage(m: any): void {
     if (m.type === 'chunk') {
       const key = chunkKey(m.cx, m.cz);
+      const ck = chunkIndex(m.cx, m.cz);
       this.genInFlight.delete(key);
-      if (this.chunks.has(key)) return;
-      const chunk: Chunk = { cx: m.cx, cz: m.cz, data: m.data, biomes: m.biomes, heights: m.heights, light: null, opaque: null, water: null, meshState: 'none', meshPending: false, dirty: false, remeshQueued: false, meshId: 0 };
-      this.chunks.set(key, chunk);
+      this.anyDirty = true; // free generation capacity; schedule the next nearest chunk
+      if (this.chunks.has(ck)) return;
+      const chunk: Chunk = { cx: m.cx, cz: m.cz, data: m.data, biomes: m.biomes, heights: m.heights, light: null, opaque: null, cutout: null, translucent: null, water: null, meshState: 'none', meshPending: false, dirty: false, remeshQueued: false, meshId: 0 };
+      this.chunks.set(ck, chunk);
       this.anyDirty = true; // neighbours may now be meshable
       const first = !this.visited.has(key);
       this.visited.add(key);
       this.events.emit('chunkLoaded', chunk, m.spawns, m.loot, first);
     } else if (m.type === 'mesh') {
       this.meshInFlight = Math.max(0, this.meshInFlight - 1);
-      const chunk = this.chunks.get(chunkKey(m.cx, m.cz));
+      this.anyDirty = true; // a worker slot opened; refill the prioritized mesh queue
+      const chunk = this.chunks.get(chunkIndex(m.cx, m.cz));
       if (!chunk) return;
       if (m.id !== chunk.meshId) return; // stale: a newer request supersedes this reply
       chunk.meshPending = false;
-      this.applyMesh(chunk, m.opaque, m.water, m.light);
+      this.applyMesh(chunk, m.opaque, m.cutout, m.translucent, m.water, m.light);
       if (chunk.remeshQueued) { chunk.remeshQueued = false; chunk.dirty = true; this.anyDirty = true; }
     }
   }
@@ -160,74 +191,80 @@ export class World {
     g.setAttribute('aLight', new THREE.BufferAttribute(buf.light, 3));
     g.setAttribute('aColor', new THREE.BufferAttribute(buf.color, 3));
     g.setAttribute('aFlags', new THREE.BufferAttribute(buf.flags, 1));
+    g.setAttribute('aAlpha', new THREE.BufferAttribute(buf.alpha, 1));
     g.setAttribute('aTile', new THREE.BufferAttribute(buf.tile, 4));
     g.setIndex(new THREE.BufferAttribute(buf.index, 1));
     g.computeBoundingSphere();
     return g;
   }
 
-  private applyMesh(chunk: Chunk, opaque: MeshBuffers, water: MeshBuffers, light: Uint8Array): void {
+  private applyMesh(chunk: Chunk, opaque: MeshBuffers, cutout: MeshBuffers, translucent: MeshBuffers, water: MeshBuffers, light: Uint8Array): void {
     this.disposeMeshes(chunk);
     chunk.light = light;
-    const og = this.buildGeometry(opaque);
-    if (og) {
-      const m = new THREE.Mesh(og, this.opaqueMat);
-      m.position.set(chunk.cx * S, 0, chunk.cz * S);
-      m.matrixAutoUpdate = false; m.updateMatrix();
-      this.group.add(m);
-      chunk.opaque = m;
-    }
-    const wg = this.buildGeometry(water);
-    if (wg) {
-      const m = new THREE.Mesh(wg, this.waterMat);
-      m.position.set(chunk.cx * S, 0, chunk.cz * S);
-      m.matrixAutoUpdate = false; m.updateMatrix();
-      m.renderOrder = 5;
-      this.group.add(m);
-      chunk.water = m;
-    }
+    const attach = (buffers: MeshBuffers, material: THREE.ShaderMaterial, transparent = false, waterSurface = false): THREE.Mesh | null => {
+      const geometry = this.buildGeometry(buffers);
+      if (!geometry) return null;
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.set(chunk.cx * S, 0, chunk.cz * S);
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+      // Transparent chunk objects share a renderOrder so Three.js can sort their bounds back-to-front.
+      if (transparent) mesh.renderOrder = 1;
+      if (waterSurface) markWaterSurface(mesh);
+      this.group.add(mesh);
+      return mesh;
+    };
+    chunk.opaque = attach(opaque, this.opaqueMat);
+    chunk.cutout = attach(cutout, this.cutoutMat);
+    chunk.translucent = attach(translucent, this.translucentMat, true);
+    chunk.water = attach(water, this.waterMat, true, true);
     chunk.meshState = 'ready';
   }
 
   private disposeMeshes(chunk: Chunk): void {
-    if (chunk.opaque) { this.group.remove(chunk.opaque); chunk.opaque.geometry.dispose(); chunk.opaque = null; }
-    if (chunk.water) { this.group.remove(chunk.water); chunk.water.geometry.dispose(); chunk.water = null; }
+    for (const key of ['opaque', 'cutout', 'translucent', 'water'] as const) {
+      const mesh = chunk[key];
+      if (!mesh) continue;
+      this.group.remove(mesh);
+      mesh.geometry.dispose();
+      chunk[key] = null;
+    }
   }
 
   getChunk(cx: number, cz: number): Chunk | undefined {
-    return this.chunks.get(chunkKey(cx, cz));
+    return this.chunks.get(chunkIndex(cx, cz));
   }
 
   getBlock(x: number, y: number, z: number): number {
     if (y < 0 || y >= CHUNK_HEIGHT) return B.AIR;
-    const c = this.chunks.get(chunkKey(Math.floor(x / S), Math.floor(z / S)));
+    const c = this.chunks.get(chunkIndex(Math.floor(x / S), Math.floor(z / S)));
     if (!c) return B.AIR;
     return c.data[blockIndex(x, y, z)];
   }
 
   isLoaded(x: number, z: number): boolean {
-    return this.chunks.has(chunkKey(Math.floor(x / S), Math.floor(z / S)));
+    return this.chunks.has(chunkIndex(Math.floor(x / S), Math.floor(z / S)));
   }
 
   /** Returns [skyLight, blockLight] 0..15 */
   getLight(x: number, y: number, z: number): [number, number] {
     if (y < 0) return [0, 0];
     if (y >= CHUNK_HEIGHT) return [15, 0];
-    const c = this.chunks.get(chunkKey(Math.floor(x / S), Math.floor(z / S)));
+    const c = this.chunks.get(chunkIndex(Math.floor(x / S), Math.floor(z / S)));
     if (!c || !c.light) return [15, 0];
     const v = c.light[blockIndex(x, y, z)];
     return [v >> 4, v & 15];
   }
 
   getTop(x: number, z: number): number {
-    const c = this.chunks.get(chunkKey(Math.floor(x / S), Math.floor(z / S)));
+    const c = this.chunks.get(chunkIndex(Math.floor(x / S), Math.floor(z / S)));
     if (!c) return 0;
     return c.heights[(x & 15) * S + (z & 15)];
   }
 
   /** Highest non-air block at column (searching down from top). */
   surfaceY(x: number, z: number): number {
-    const c = this.chunks.get(chunkKey(Math.floor(x / S), Math.floor(z / S)));
+    const c = this.chunks.get(chunkIndex(Math.floor(x / S), Math.floor(z / S)));
     if (!c) return 64;
     const base = blockIndex(x, 0, z);
     for (let y = CHUNK_HEIGHT - 1; y > 0; y--) {
@@ -238,16 +275,16 @@ export class World {
   }
 
   getBiome(x: number, z: number): number {
-    const c = this.chunks.get(chunkKey(Math.floor(x / S), Math.floor(z / S)));
+    const c = this.chunks.get(chunkIndex(Math.floor(x / S), Math.floor(z / S)));
     if (!c) return 3;
     return c.biomes[(x & 15) * S + (z & 15)];
   }
 
   setBlock(x: number, y: number, z: number, id: number, record = true): boolean {
-    if (y < 0 || y >= CHUNK_HEIGHT) return false;
+    if (!Number.isInteger(x) || !Number.isInteger(y) || !Number.isInteger(z) || y < 0 || y >= CHUNK_HEIGHT || !Number.isInteger(id) || !BLOCKS[id]) return false;
     const cx = Math.floor(x / S), cz = Math.floor(z / S);
-    const key = chunkKey(cx, cz);
-    const c = this.chunks.get(key);
+    const key = chunkKey(cx, cz); // saved edits keep the string form: it is the on-disk format
+    const c = this.chunks.get(chunkIndex(cx, cz));
     if (!c) return false;
     const idx = blockIndex(x, y, z);
     const old = c.data[idx];
@@ -281,7 +318,7 @@ export class World {
       // across the corner into this one. Without the diagonal case that chunk keeps an old light
       // buffer and shows a hard seam in the shading at the corner.
       if (range || border) {
-        const n = this.chunks.get(chunkKey(cx + dx, cz + dz));
+        const n = this.chunks.get(chunkIndex(cx + dx, cz + dz));
         // border  -> the edit touches this chunk's face, so its culling/geometry changes
         // range   -> light propagates up to 15 blocks, so every neighbour (diagonals included)
         //            may need to recompute. A corner light change otherwise leaves a seam.
@@ -327,11 +364,11 @@ export class World {
     const R = this.renderDistance;
     this.ensureOffsets(R + 1);
     const pcx = Math.floor(px / S), pcz = Math.floor(pz / S);
-    // The full scan is only needed when the player changes chunk, when something is dirty or in flight,
-    // or every ~10 frames as a fallback; otherwise skip it (dirty flag) to keep the per-frame cost near zero.
+    // Worker jobs can take many frames. Rescanning the full ring on every one of those frames
+    // wastes CPU at large render distances; replies mark anyDirty and refill the queue once a slot
+    // opens, with an idle scan every few frames as a recovery safety net.
     const moved = pcx !== this.lastUpdateCx || pcz !== this.lastUpdateCz;
-    const busy = this.genInFlight.size > 0 || this.meshInFlight > 0 || this.anyDirty;
-    if (!moved && !busy && this.updateSkip++ < 10) return;
+    if (!shouldScanChunks(moved, this.anyDirty, this.updateSkip)) { this.updateSkip++; return; }
     this.updateSkip = 0;
     this.lastUpdateCx = pcx; this.lastUpdateCz = pcz;
     this.anyDirty = false;
@@ -340,7 +377,7 @@ export class World {
     // dirty chunks first (player edits)
     if (this.meshInFlight < meshLimit + 2) {
       for (const c of this.chunks.values()) {
-        if (c.dirty && Math.abs(c.cx - pcx) <= R && Math.abs(c.cz - pcz) <= R && this.neighborsLoaded(c.cx, c.cz)) {
+        if (c.dirty && !c.meshPending && Math.abs(c.cx - pcx) <= R && Math.abs(c.cz - pcz) <= R && this.neighborsLoaded(c.cx, c.cz)) {
           this.requestMesh(c);
           if (this.meshInFlight >= meshLimit + 2) break;
         }
@@ -353,7 +390,7 @@ export class World {
         if ((pass === 0) !== inFront) continue;
         const cx = pcx + dx, cz = pcz + dz;
         const key = chunkKey(cx, cz);
-        const c = this.chunks.get(key);
+        const c = this.chunks.get(chunkIndex(cx, cz));
         if (!c) {
           if (this.genInFlight.size < genLimit && !this.genInFlight.has(key)) {
             this.genInFlight.add(key);
@@ -364,14 +401,14 @@ export class World {
           }
           continue;
         }
-        if (d <= R && c.meshState === 'none' && this.meshInFlight < meshLimit && this.neighborsLoaded(cx, cz)) this.requestMesh(c);
+        if (d <= R && c.meshState === 'none' && !c.meshPending && this.meshInFlight < meshLimit && this.neighborsLoaded(cx, cz)) this.requestMesh(c);
       }
     }
     // unload
     for (const c of this.chunks.values()) {
       if (Math.abs(c.cx - pcx) > R + 2 || Math.abs(c.cz - pcz) > R + 2) {
         this.disposeMeshes(c);
-        this.chunks.delete(chunkKey(c.cx, c.cz));
+        this.chunks.delete(chunkIndex(c.cx, c.cz));
         this.worker.postMessage({ type: 'unload', cx: c.cx, cz: c.cz });
       } else if (c.meshState === 'ready' && (Math.abs(c.cx - pcx) > R || Math.abs(c.cz - pcz) > R)) {
         this.disposeMeshes(c);
@@ -383,11 +420,14 @@ export class World {
   }
 
   private neighborsLoaded(cx: number, cz: number): boolean {
-    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) if (!this.chunks.has(chunkKey(cx + dx, cz + dz))) return false;
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) if (!this.chunks.has(chunkIndex(cx + dx, cz + dz))) return false;
     return true;
   }
 
   private requestMesh(c: Chunk): void {
+    // A dirty chunk can be edited again while a worker mesh is in flight. Keep the dirty bit until
+    // that reply opens the slot; posting a second job here wastes worker time and makes its reply stale.
+    if (c.meshPending) return;
     c.dirty = false;
     c.meshState = c.meshState === 'ready' ? 'ready' : 'pending';
     c.meshPending = true;
@@ -402,7 +442,7 @@ export class World {
     let total = 0, ready = 0;
     for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
       total++;
-      const c = this.chunks.get(chunkKey(pcx + dx, pcz + dz));
+      const c = this.chunks.get(chunkIndex(pcx + dx, pcz + dz));
       if (c && c.meshState === 'ready') ready++;
     }
     return ready / total;
@@ -420,17 +460,15 @@ export class World {
 
   loadEdits(e: Record<string, number[]>): void {
     this.edits.clear();
-    for (const k in e) {
+    for (const [key, pairs] of Object.entries(sanitizeChunkEdits(e))) {
       const m = new Map<number, number>();
-      const arr = e[k];
-      for (let i = 0; i < arr.length; i += 2) m.set(arr[i], arr[i + 1]);
-      this.edits.set(k, m);
+      for (let i = 0; i < pairs.length; i += 2) m.set(pairs[i], pairs[i + 1]);
+      this.edits.set(key, m);
     }
   }
 
   setTime(t: number): void {
-    this.opaqueMat.uniforms.uTime.value = t;
-    this.waterMat.uniforms.uTime.value = t;
+    for (const m of [this.opaqueMat, this.cutoutMat, this.translucentMat, this.waterMat]) m.uniforms.uTime.value = t;
   }
 
   setLighting(
@@ -438,7 +476,7 @@ export class World {
     sunDir?: THREE.Vector3, sunStrength = 1, wind = 0,
     improvedFog = false, skyTop: THREE.Color = fog, skyHorizon: THREE.Color = fog,
   ): void {
-    for (const m of [this.opaqueMat, this.waterMat]) {
+    for (const m of [this.opaqueMat, this.cutoutMat, this.translucentMat, this.waterMat]) {
       m.uniforms.uDaylight.value = daylight;
       (m.uniforms.uFogColor.value as THREE.Color).copy(fog);
       (m.uniforms.uFogSkyTop.value as THREE.Color).copy(skyTop);
@@ -455,13 +493,14 @@ export class World {
 
   /** Brightness / gamma setting (0 = authored look, 1 = lifted shadows). */
   setBrightness(v: number): void {
-    this.opaqueMat.uniforms.uBrightness.value = v;
-    this.waterMat.uniforms.uBrightness.value = v;
+    for (const m of [this.opaqueMat, this.cutoutMat, this.translucentMat, this.waterMat]) m.uniforms.uBrightness.value = v;
   }
 
   /** Switch the shader-pack features on the chunk materials (recompiles the two shaders once). */
   setShaderFeatures(f: ShaderFeatures): void {
     setShaderFeatures(this.opaqueMat, f);
+    setShaderFeatures(this.cutoutMat, f);
+    setShaderFeatures(this.translucentMat, f);
     setShaderFeatures(this.waterMat, f);
   }
 
@@ -470,6 +509,8 @@ export class World {
     this.chunks.clear();
     this.worker.terminate();
     this.opaqueMat.dispose();
+    this.cutoutMat.dispose();
+    this.translucentMat.dispose();
     this.waterMat.dispose();
   }
 }

@@ -201,6 +201,7 @@ export class Generator {
 
   generateChunk(cx: number, cz: number): GenResult {
     if (this.opts.dimension === 'void') return this.generateVoid(cx, cz);
+    const flatWorld = this.opts.worldType === 'flat';
     const data = new Uint8Array(S * S * H);
     const biomes = new Uint8Array(S * S);
     const heights = new Uint8Array(S * S);
@@ -222,23 +223,27 @@ export class Generator {
     const sp1 = new Float32Array(GX * GY * GX);
     const sp2 = new Float32Array(GX * GY * GX);
     const cham = new Float32Array(GX * GY * GX);
-    for (let gx = 0; gx < GX; gx++) for (let gz = 0; gz < GX; gz++) for (let gy = 0; gy < GY; gy++) {
-      const wx = ox + gx * 4, wy = gy * 4, wz = oz + gz * 4;
-      const i = (gx * GY + gy) * GX + gz;
-      cheese[i] = this.cave1.noise3D(wx / 95, wy / 55, wz / 95);
-      sp1[i] = this.cave2.noise3D(wx / 42, wy / 26, wz / 42);
-      sp2[i] = this.cave3.noise3D(wx / 42 + 100, wy / 26, wz / 42 + 100);
-      // large chambers: low-frequency, flattened vertically so they read as halls rather than spheres
-      cham[i] = this.chamber.noise3D(wx / 120, wy / 30, wz / 120) + this.cave1.noise3D(wx / 30, wy / 18, wz / 30) * 0.18; // detail breaks up flat ceilings
-    }
+    // Superflat keeps its continuous build layers: there is no reason to sample hundreds of 3D
+    // cave points or carve ravines under it, and avoiding those fields speeds up flat-world loads.
     // 2D fields per column: ravines (thin ridged canyons) and vertical shafts (rare narrow wells)
     const ravineF = new Float32Array(S * S), ravineGate = new Float32Array(S * S), shaftF = new Float32Array(S * S), lakeF = new Float32Array(S * S);
-    for (let lx = 0; lx < S; lx++) for (let lz = 0; lz < S; lz++) {
-      const wx = ox + lx, wz = oz + lz;
-      ravineF[lx * S + lz] = Math.abs(this.ravine.fbm2(wx / 210, wz / 210, 2));
-      ravineGate[lx * S + lz] = this.mush.fbm2(wx / 340 + 900, wz / 340 + 900, 1);
-      shaftF[lx * S + lz] = this.shaft.fbm2(wx / 26, wz / 26, 1);
-      lakeF[lx * S + lz] = this.mush.fbm2(wx / 70 + 500, wz / 70 + 500, 2);
+    if (!flatWorld) {
+      for (let gx = 0; gx < GX; gx++) for (let gz = 0; gz < GX; gz++) for (let gy = 0; gy < GY; gy++) {
+        const wx = ox + gx * 4, wy = gy * 4, wz = oz + gz * 4;
+        const i = (gx * GY + gy) * GX + gz;
+        cheese[i] = this.cave1.noise3D(wx / 95, wy / 55, wz / 95);
+        sp1[i] = this.cave2.noise3D(wx / 42, wy / 26, wz / 42);
+        sp2[i] = this.cave3.noise3D(wx / 42 + 100, wy / 26, wz / 42 + 100);
+        // large chambers: low-frequency, flattened vertically so they read as halls rather than spheres
+        cham[i] = this.chamber.noise3D(wx / 120, wy / 30, wz / 120) + this.cave1.noise3D(wx / 30, wy / 18, wz / 30) * 0.18; // detail breaks up flat ceilings
+      }
+      for (let lx = 0; lx < S; lx++) for (let lz = 0; lz < S; lz++) {
+        const wx = ox + lx, wz = oz + lz;
+        ravineF[lx * S + lz] = Math.abs(this.ravine.fbm2(wx / 210, wz / 210, 2));
+        ravineGate[lx * S + lz] = this.mush.fbm2(wx / 340 + 900, wz / 340 + 900, 1);
+        shaftF[lx * S + lz] = this.shaft.fbm2(wx / 26, wz / 26, 1);
+        lakeF[lx * S + lz] = this.mush.fbm2(wx / 70 + 500, wz / 70 + 500, 2);
+      }
     }
     const tri = (arr: Float32Array, x: number, y: number, z: number) => {
       const gx = x >> 2, gy = y >> 2, gz = z >> 2;
@@ -289,7 +294,7 @@ export class Generator {
             if (y === SEA_LEVEL && col.temp < 0.16) id = B.ICE;
           }
           // Caves: tunnels (two tube fields), cheese pockets, large chambers, vertical shafts and ravines
-          if (id !== B.AIR && id !== B.BEDROCK && id !== B.WATER && id !== B.ICE && y > 2) {
+          if (!flatWorld && id !== B.AIR && id !== B.BEDROCK && id !== B.WATER && id !== B.ICE && y > 2) {
             const depth = h - y;
             const nearSurface = depth < 6;
             const keepFloor = underwater && depth < 8;
@@ -386,7 +391,7 @@ export class Generator {
     // stalactite/stalagmite clusters, while the original thin shelves remain in ordinary cold
     // tunnels. Sulfur chambers keep their warm yellow deposits. Every choice is keyed to world
     // coordinates, so generation order and chunk borders cannot change the layout.
-    for (let lx = 1; lx < S - 1; lx++) for (let lz = 1; lz < S - 1; lz++) {
+    if (!flatWorld) for (let lx = 1; lx < S - 1; lx++) for (let lz = 1; lz < S - 1; lz++) {
       const col = colAt(lx, lz);
       const wx = ox + lx, wz = oz + lz;
       for (let y = 8; y < 46; y++) {

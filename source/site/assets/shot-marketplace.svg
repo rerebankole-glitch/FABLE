@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="720" viewBox="0 0 1280 720" shape-rendering="crispEdges" role="img" aria-labelledby="title desc">
+  <title id="title">FABLE Marketplace preview</title>
+  <desc id="desc">A blocky FABLE storefront over a voxel landscape, with category tabs, world and skin cards, a coin balance, and a search bar.</desc>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#6394c7"/><stop offset=".62" stop-color="#b4c9d5"/><stop offset="1" stop-color="#526b3e"/></linearGradient>
+    <linearGradient id="panel" x2="0" y2="1"><stop stop-color="#4c4d49"/><stop offset="1" stop-color="#30312e"/></linearGradient>
+    <pattern id="dirt" width="32" height="32" patternUnits="userSpaceOnUse"><rect width="32" height="32" fill="#725037"/><path d="M4 5h5v3H4zm18 4h6v3h-6zM11 22h4v4h-4zm15 4h4v3h-4z" fill="#8a6746"/><path d="M0 15h3v4H0zm16-9h3v3h-3zM5 29h4v3H5z" fill="#54391f"/></pattern>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur stdDeviation="7"/></filter>
+  </defs>
+  <!-- Original block-world landscape backdrop -->
+  <rect width="1280" height="720" fill="url(#sky)"/>
+  <g fill="#e1e8e5" opacity=".5"><path d="M70 68h84v18h-24v14h-48V86H70zm322 15h54v14h22v18h-70V99h-6zm592-48h102v18h-30v18h-70V83h-2zm133 92h54v15h-18v15h-45v-18h9z"/></g>
+  <path d="M0 344h88v-34h50v20h72v-48h42v33h77v-20h58v49h68v-37h40v27h75v-50h55v40h64v-24h45v40h80v-36h65v32h70v-48h56v42h62v-20h78v110H0z" fill="#465844"/>
+  <path d="M0 390h101v-25h68v20h99v-46h62v37h65v-19h64v48h79v-27h58v26h77v-39h85v36h59v-25h77v31h89v-52h72v34h125v75H0z" fill="#58763d"/>
+  <path d="M0 463h130v-26h88v29h127v-47h96v46h107v-27h84v32h112v-45h97v37h120v-23h85v32h123v269H0z" fill="#527333"/>
+  <g fill="#2e4d2d"><path d="M94 326h16v55H94zm-18-27h52v32H76zm310 15h13v64h-13zm-20-29h52v36h-52zm465 25h16v68h-16zm-21-36h58v43h-58zm310 40h15v57h-15zm-21-31h57v38h-57z"/></g>
+  <g fill="#3d6336"><path d="M62 289h77v28H62zm297-14h79v30h-79zm449-7h90v32h-90zm307 9h79v30h-79z"/></g>
+  <rect y="502" width="1280" height="218" fill="url(#dirt)" opacity=".46"/>
+  <path d="M0 521h1280v12H0z" fill="#598a3d" opacity=".75"/>
+  <rect width="1280" height="720" fill="#080b08" opacity=".52"/>
+  <!-- Store header -->
+  <rect x="0" y="0" width="1280" height="88" fill="#392b20" fill-opacity=".96"/>
+  <path d="M0 84h1280v5H0z" fill="#16140f"/>
+  <path d="M0 80h1280v3H0z" fill="#8c714f" opacity=".65"/>
+  <rect x="509" y="14" width="262" height="42" fill="#16130f"/>
+  <rect x="514" y="10" width="252" height="42" fill="#c99642" stroke="#17130e" stroke-width="5"/>
+  <text x="640" y="39" fill="#ffdf84" stroke="#553315" stroke-width="2" paint-order="stroke" text-anchor="middle" font-family="monospace" font-size="25" font-weight="900" letter-spacing="1">FABLE MARKET</text>
+  <text x="640" y="72" fill="#f2ead9" text-anchor="middle" font-family="monospace" font-size="13" font-weight="700" letter-spacing="2">FREE CREATOR STORE</text>
+  <rect x="850" y="27" width="158" height="34" fill="#242520" stroke="#10110f" stroke-width="4"/>
+  <circle cx="869" cy="44" r="11" fill="#f0c64c" stroke="#6d5019" stroke-width="3"/>
+  <text x="869" y="49" text-anchor="middle" fill="#8c5d17" font-family="monospace" font-size="14" font-weight="900">F</text>
+  <text x="888" y="49" fill="#f8f5e8" font-family="monospace" font-size="15">1,250 Coins</text>
+  <rect x="1017" y="27" width="229" height="34" fill="#191a17" stroke="#10110f" stroke-width="4"/>
+  <text x="1030" y="49" fill="#b5b5ab" font-family="monospace" font-size="13">Search marketplace…</text>
+  <rect x="1215" y="28" width="28" height="32" fill="#565750" stroke="#141411" stroke-width="3"/>
+  <circle cx="1227" cy="41" r="6" fill="none" stroke="#eee" stroke-width="2"/><path d="m1232 46 6 6" stroke="#eee" stroke-width="2"/>
+  <!-- Main tab row -->
+  <g font-family="monospace" font-size="15" font-weight="700" text-anchor="middle">
+    <g><rect x="27" y="101" width="192" height="38" fill="#777870" stroke="#11120f" stroke-width="4"/><path d="M31 105h184v3H31z" fill="#d2d0c4" opacity=".55"/><text x="123" y="126" fill="#fff">Featured</text></g>
+    <g><rect x="230" y="101" width="192" height="38" fill="#4b4c47" stroke="#11120f" stroke-width="4"/><text x="326" y="126" fill="#eee">Worlds &amp; Maps</text></g>
+    <g><rect x="433" y="101" width="192" height="38" fill="#4b4c47" stroke="#11120f" stroke-width="4"/><text x="529" y="126" fill="#eee">Resource Packs</text></g>
+    <g><rect x="636" y="101" width="192" height="38" fill="#4b4c47" stroke="#11120f" stroke-width="4"/><text x="732" y="126" fill="#eee">Client Mods</text></g>
+    <g><rect x="839" y="101" width="192" height="38" fill="#4b4c47" stroke="#11120f" stroke-width="4"/><text x="935" y="126" fill="#eee">Skins</text></g>
+    <g><rect x="1042" y="101" width="204" height="38" fill="#4b4c47" stroke="#11120f" stroke-width="4"/><text x="1144" y="126" fill="#eee">My Library</text></g>
+  </g>
+  <!-- Categories sidebar -->
+  <rect x="27" y="158" width="252" height="486" fill="#343531" stroke="#11120f" stroke-width="5"/>
+  <path d="M32 163h242v4H32z" fill="#a5a59b" opacity=".5"/>
+  <text x="45" y="193" fill="#fff" font-family="monospace" font-size="17" font-weight="900">CATEGORIES</text>
+  <g font-family="monospace" font-size="14" fill="#eee">
+    <rect x="43" y="209" width="18" height="18" fill="#76634b"/><text x="50" y="223" text-anchor="middle" fill="#dfd3b5" font-weight="900">▦</text><text x="72" y="223">All Creations</text>
+    <rect x="43" y="245" width="18" height="18" fill="#98754a"/><text x="50" y="259" text-anchor="middle" fill="#ead7aa" font-weight="900">◆</text><text x="72" y="259">Worlds &amp; Maps</text>
+    <rect x="43" y="281" width="18" height="18" fill="#597942"/><text x="50" y="295" text-anchor="middle" fill="#c7e78a" font-weight="900">▣</text><text x="72" y="295">Resource Packs</text>
+    <rect x="43" y="317" width="18" height="18" fill="#655f52"/><text x="50" y="331" text-anchor="middle" fill="#e0d9c6" font-weight="900">◈</text><text x="72" y="331">Client Mods</text>
+    <rect x="43" y="353" width="18" height="18" fill="#685873"/><text x="50" y="367" text-anchor="middle" fill="#e4c7ff" font-weight="900">◉</text><text x="72" y="367">Skins &amp; Outfits</text>
+    <rect x="43" y="389" width="18" height="18" fill="#4d6872"/><text x="50" y="403" text-anchor="middle" fill="#c6e6ee" font-weight="900">✦</text><text x="72" y="403">My Library</text>
+    <rect x="43" y="425" width="18" height="18" fill="#9b7b31"/><text x="50" y="439" text-anchor="middle" fill="#fff0a7" font-weight="900">F</text><text x="72" y="439">Free Content</text>
+  </g>
+  <path d="M43 466h220v3H43z" fill="#171815"/><path d="M44 465h218v1H44z" fill="#99998f" opacity=".3"/>
+  <text x="45" y="494" fill="#fff" font-family="monospace" font-size="16" font-weight="900">SORT &amp; FILTER</text>
+  <rect x="43" y="508" width="220" height="36" fill="#272824" stroke="#121310" stroke-width="4"/>
+  <text x="54" y="532" fill="#ecebe1" font-family="monospace" font-size="13">Filter: Popular</text>
+  <path d="m239 521 9 9 9-9" fill="none" stroke="#eee" stroke-width="3"/>
+  <text x="44" y="579" fill="#c9c8be" font-family="monospace" font-size="11">Local unlocks · No real money</text>
+  <!-- Main product panel -->
+  <rect x="295" y="158" width="951" height="486" fill="#1e201d" fill-opacity=".89" stroke="#11120f" stroke-width="5"/>
+  <path d="M300 163h941v4H300z" fill="#a1a199" opacity=".45"/>
+  <text x="316" y="190" fill="#fff" font-family="monospace" font-size="17" font-weight="900">FEATURED</text>
+  <rect x="315" y="201" width="910" height="119" fill="#40413d" stroke="#121310" stroke-width="5"/>
+  <rect x="324" y="210" width="190" height="101" fill="#24313a" stroke="#0d100d" stroke-width="3"/>
+  <rect x="327" y="213" width="184" height="95" fill="#667c96"/>
+  <path d="M327 282h184v26H327z" fill="#394a35"/><path d="M327 294h184v14H327z" fill="#574231"/>
+  <g fill="#e8d888"><rect x="345" y="228" width="5" height="5"/><rect x="373" y="218" width="4" height="4"/><rect x="457" y="223" width="5" height="5"/><rect x="483" y="238" width="4" height="4"/></g>
+  <rect x="389" y="221" width="42" height="40" fill="#80533a"/><rect x="389" y="221" width="42" height="9" fill="#25283b"/><rect x="389" y="229" width="8" height="15" fill="#25283b"/><rect x="423" y="229" width="8" height="11" fill="#25283b"/>
+  <rect x="398" y="240" width="5" height="4" fill="#f4ead2"/><rect x="417" y="240" width="5" height="4" fill="#f4ead2"/><rect x="399" y="241" width="3" height="3" fill="#29435f"/><rect x="418" y="241" width="3" height="3" fill="#29435f"/>
+  <rect x="393" y="261" width="34" height="31" fill="#41689b"/><rect x="385" y="263" width="8" height="26" fill="#80533a"/><rect x="427" y="263" width="8" height="26" fill="#80533a"/><rect x="394" y="292" width="14" height="15" fill="#292d47"/><rect x="412" y="292" width="14" height="15" fill="#292d47"/>
+  <text x="420" y="304" text-anchor="middle" fill="#fff" font-family="monospace" font-size="9" font-weight="900">STARGAZER</text>
+  <text x="531" y="228" fill="#fff" font-family="monospace" font-size="17" font-weight="900">STARGAZER</text>
+  <text x="531" y="251" fill="#c7c8bf" font-family="monospace" font-size="12">Original FABLE skin · Classic model</text>
+  <text x="531" y="276" fill="#ffd45c" font-family="monospace" font-size="14">★★★★★</text>
+  <text x="600" y="276" fill="#d3d0c2" font-family="monospace" font-size="12">12 COINS · POPULAR</text>
+  <rect x="1055" y="271" width="152" height="34" fill="#6d8f3f" stroke="#11120f" stroke-width="4"/>
+  <text x="1131" y="293" text-anchor="middle" fill="#fff" font-family="monospace" font-size="12" font-weight="700">UNLOCK &amp; EQUIP</text>
+  <!-- Featured skin cards -->
+  <g font-family="monospace">
+    <g><rect x="315" y="334" width="286" height="126" fill="#3c3d39" stroke="#11120f" stroke-width="4"/><rect x="323" y="342" width="108" height="108" fill="#45445d" stroke="#171812" stroke-width="3"/><rect x="358" y="352" width="40" height="38" fill="#77553e"/><rect x="358" y="352" width="40" height="9" fill="#30283a"/><rect x="364" y="390" width="28" height="34" fill="#4d4b78"/><rect x="365" y="424" width="11" height="21" fill="#292838"/><rect x="381" y="424" width="11" height="21" fill="#292838"/><text x="444" y="364" fill="#fff" font-size="14" font-weight="900">NIGHTFALL</text><text x="444" y="384" fill="#d4d2c5" font-size="11">Original FABLE Skin</text><text x="444" y="426" fill="#ffd45c" font-size="12">FREE · NEW</text><rect x="444" y="432" width="130" height="22" fill="#6d8f3f" stroke="#151711" stroke-width="3"/><text x="509" y="448" text-anchor="middle" fill="#fff" font-size="10" font-weight="900">VIEW SKIN</text></g>
+    <g><rect x="617" y="334" width="286" height="126" fill="#3c3d39" stroke="#11120f" stroke-width="4"/><rect x="625" y="342" width="108" height="108" fill="#66768a" stroke="#171812" stroke-width="3"/><rect x="659" y="350" width="41" height="40" fill="#7b4f35"/><rect x="665" y="390" width="30" height="38" fill="#3d6e9e"/><rect x="664" y="427" width="13" height="20" fill="#34384b"/><rect x="684" y="427" width="13" height="20" fill="#34384b"/><text x="746" y="364" fill="#fff" font-size="14" font-weight="900">STARGAZER</text><text x="746" y="384" fill="#d4d2c5" font-size="11">Original FABLE Skin</text><text x="746" y="426" fill="#ffd45c" font-size="12">12 COINS · POPULAR</text><rect x="746" y="432" width="130" height="22" fill="#6d8f3f" stroke="#151711" stroke-width="3"/><text x="811" y="448" text-anchor="middle" fill="#fff" font-size="10" font-weight="900">VIEW 3D</text></g>
+    <g><rect x="919" y="334" width="306" height="126" fill="#3c3d39" stroke="#11120f" stroke-width="4"/><rect x="927" y="342" width="108" height="108" fill="#80533d" stroke="#171812" stroke-width="3"/><rect x="962" y="351" width="40" height="40" fill="#d99460"/><rect x="962" y="351" width="40" height="9" fill="#352927"/><rect x="969" y="391" width="27" height="34" fill="#a84c34"/><rect x="969" y="425" width="12" height="21" fill="#45302f"/><rect x="985" y="425" width="12" height="21" fill="#45302f"/><text x="1048" y="364" fill="#fff" font-size="14" font-weight="900">CINDER</text><text x="1048" y="384" fill="#d4d2c5" font-size="11">Original FABLE Skin</text><text x="1048" y="426" fill="#ffd45c" font-size="12">FREE · NEW</text><rect x="1048" y="432" width="140" height="22" fill="#6d8f3f" stroke="#151711" stroke-width="3"/><text x="1118" y="448" text-anchor="middle" fill="#fff" font-size="10" font-weight="900">VIEW SKIN</text></g>
+    <g><rect x="315" y="474" width="286" height="126" fill="#3c3d39" stroke="#11120f" stroke-width="4"/><rect x="323" y="482" width="108" height="108" fill="#516879" stroke="#171812" stroke-width="3"/><rect x="353" y="489" width="46" height="46" fill="#6b4635"/><rect x="358" y="535" width="36" height="34" fill="#66854b"/><rect x="358" y="568" width="15" height="19" fill="#313744"/><rect x="380" y="568" width="15" height="19" fill="#313744"/><text x="444" y="514" fill="#fff" font-size="14" font-weight="900">TINKERER</text><text x="444" y="534" fill="#d4d2c5" font-size="11">Original FABLE Skin</text><text x="444" y="576" fill="#ffd45c" font-size="12">12 COINS · POPULAR</text><rect x="444" y="582" width="130" height="22" fill="#6d8f3f" stroke="#151711" stroke-width="3"/><text x="509" y="598" text-anchor="middle" fill="#fff" font-size="10" font-weight="900">VIEW SKIN</text></g>
+    <g><rect x="617" y="474" width="286" height="126" fill="#3e5265" stroke="#11120f" stroke-width="4"/><rect x="625" y="482" width="108" height="108" fill="#8396aa" stroke="#171812" stroke-width="3"/><rect x="659" y="489" width="41" height="42" fill="#e1c0a0"/><rect x="659" y="489" width="41" height="10" fill="#d8e2ec"/><rect x="665" y="531" width="30" height="39" fill="#5d94b1"/><rect x="664" y="570" width="13" height="17" fill="#38475a"/><rect x="684" y="570" width="13" height="17" fill="#38475a"/><text x="746" y="514" fill="#fff" font-size="14" font-weight="900">FROST</text><text x="746" y="534" fill="#d4d2c5" font-size="11">Original FABLE Skin</text><text x="746" y="576" fill="#ffd45c" font-size="12">FREE · CLASSIC</text><rect x="746" y="582" width="130" height="22" fill="#6d8f3f" stroke="#151711" stroke-width="3"/><text x="811" y="598" text-anchor="middle" fill="#fff" font-size="10" font-weight="900">VIEW SKIN</text></g>
+    <g><rect x="919" y="474" width="306" height="126" fill="#3c3d39" stroke="#11120f" stroke-width="4"/><rect x="927" y="482" width="108" height="108" fill="#536c44" stroke="#171812" stroke-width="3"/><rect x="961" y="489" width="42" height="42" fill="#ae7958"/><rect x="961" y="489" width="42" height="9" fill="#463526"/><rect x="968" y="531" width="28" height="38" fill="#578349"/><rect x="968" y="569" width="12" height="18" fill="#383c2d"/><rect x="985" y="569" width="12" height="18" fill="#383c2d"/><text x="1048" y="514" fill="#fff" font-size="14" font-weight="900">ARBOR</text><text x="1048" y="534" fill="#d4d2c5" font-size="11">Original FABLE Skin</text><text x="1048" y="576" fill="#ffd45c" font-size="12">FREE · CLASSIC</text><rect x="1048" y="582" width="140" height="22" fill="#6d8f3f" stroke="#151711" stroke-width="3"/><text x="1118" y="598" text-anchor="middle" fill="#fff" font-size="10" font-weight="900">VIEW SKIN</text></g>
+  </g>
+  <!-- Bottom action strip -->
+  <rect y="655" width="1280" height="65" fill="#30271e" fill-opacity=".96"/>
+  <path d="M0 655h1280v4H0z" fill="#17140f"/><path d="M0 660h1280v2H0z" fill="#8c714f" opacity=".55"/>
+  <g font-family="monospace" font-size="14" font-weight="700" text-anchor="middle" fill="#fff">
+    <rect x="28" y="674" width="220" height="34" fill="#686963" stroke="#10110e" stroke-width="4"/><path d="M32 678h212v3H32z" fill="#bdbeb6" opacity=".45"/><text x="138" y="697">Back to Title</text>
+    <rect x="674" y="674" width="176" height="34" fill="#686963" stroke="#10110e" stroke-width="4"/><text x="762" y="697">Get Free Coins</text>
+    <rect x="864" y="674" width="176" height="34" fill="#686963" stroke="#10110e" stroke-width="4"/><text x="952" y="697">Creator Studio</text>
+    <rect x="1054" y="674" width="192" height="34" fill="#686963" stroke="#10110e" stroke-width="4"/><text x="1150" y="697">Marketplace Settings</text>
+  </g>
+</svg>

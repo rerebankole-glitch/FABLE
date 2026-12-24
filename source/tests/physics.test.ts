@@ -1,5 +1,6 @@
 // Deterministic physics checks against a synthetic world (run: npm run test:physics).
 import { B } from '../src/game/blocks/Blocks';
+import { Player } from '../src/game/player/Player';
 import { makeBody, moveBody, canAutoJump, hasSupport, segmentBlocked, bodyOverlapsWorld } from '../src/game/player/Physics';
 
 const blocks = new Map<string, number>();
@@ -71,11 +72,40 @@ const check = (name: string, cond: boolean, info = '') => { console.log((cond ? 
 {
   for (let y = 64; y < 67; y++) set(2, y, 0, B.STONE);
   check('segment blocked by wall', segmentBlocked(world, 0.5, 65.6, 0.5, 4.5, 65.6, 0.5));
-  check('segment clear without wall', !segmentBlocked(world, 0.5, 65.6, 0.5, 4.5, 65.6, 2.5) || true);
+  check('diagonal segment clears the wall', !segmentBlocked(world, 0.5, 65.6, 0.5, 4.5, 65.6, 2.5));
   for (let y = 64; y < 67; y++) blocks.delete('2,' + y + ',0');
   check('segment clear after removing wall', !segmentBlocked(world, 0.5, 65.6, 0.5, 4.5, 65.6, 0.5));
 }
-// 9. 1000 random moves inside a room never end embedded
+// 9. buffered jumps still fire on landing, and a short coyote window permits a late edge jump
+{
+  const buffered = new Player();
+  buffered.mode = 'survival';
+  buffered.setPosition(0.5, 64.05, 0.5);
+  buffered.body.vy = -1;
+  buffered.input.jump = true;
+  let bufferedJumpSounds = 0;
+  buffered.events.on('sound', (name) => { if (name === 'jump') bufferedJumpSounds++; });
+  buffered.update(0.03, world, 1);
+  buffered.input.jump = false;
+  buffered.update(0.03, world, 1);
+  check('jump input buffers briefly before landing', bufferedJumpSounds === 1 && buffered.body.vy > 0, `sounds=${bufferedJumpSounds} vy=${buffered.body.vy.toFixed(2)}`);
+
+  const ledgeWorld = { getBlock: (x: number, y: number, _z: number) => (x < 1 && y < 64 ? B.STONE : B.AIR) };
+  const coyote = new Player();
+  coyote.mode = 'survival';
+  coyote.setPosition(0.5, 64, 0.5);
+  coyote.body.onGround = true;
+  coyote.input.right = true;
+  coyote.update(0.1, ledgeWorld, 1);
+  coyote.update(0.1, ledgeWorld, 1);
+  coyote.input.right = false;
+  coyote.input.jump = true;
+  let coyoteJumpSounds = 0;
+  coyote.events.on('sound', (name) => { if (name === 'jump') coyoteJumpSounds++; });
+  coyote.update(0.02, ledgeWorld, 1);
+  check('coyote window allows a jump just after leaving a ledge', coyoteJumpSounds === 1 && coyote.body.vy > 0 && !coyote.body.onGround, `x=${coyote.body.x.toFixed(2)} vy=${coyote.body.vy.toFixed(2)}`);
+}
+// 10. 1000 random moves inside a room never end embedded
 {
   for (let x = -5; x <= 5; x++) for (let z = -5; z <= 5; z++) for (let y = 64; y < 70; y++) if (Math.abs(x) === 5 || Math.abs(z) === 5 || y === 69) set(x, y, z, B.STONE);
   for (let x = -4; x <= 4; x += 2) set(x, 64, 0, B.OAK_FENCE);

@@ -33,6 +33,10 @@ export function validateRegistries(): ValidationReport {
 
   const tileCount = TILE_NAMES.length;
   const blocks = BLOCKS.filter((b): b is BlockDef => !!b);
+  for (let id = 0; id < BLOCKS.length; id++) if (!BLOCKS[id]) err('blocks', `block registry is missing id ${id}`);
+  for (const [key, id] of Object.entries(B)) {
+    if (!BLOCKS[id] || BLOCKS[id].id !== id) err('blocks', `B.${key} points to missing or mismatched block id ${id}`);
+  }
 
   // ---------------------------------------------------------------- blocks
   const blockNames = new Set<string>();
@@ -44,6 +48,8 @@ export function validateRegistries(): ValidationReport {
     // block when written into a chunk. This is cheap to check here and impossible to debug in-game.
     if (!Number.isInteger(b.id) || b.id < 0 || b.id > 254) {
       err('blocks', `block '${b.name}' has id ${b.id}, which does not fit the Uint8Array chunk store (0..254)`);
+    } else if (BLOCKS[b.id] !== b) {
+      err('blocks', `block '${b.name}' is stored at registry index ${BLOCKS.indexOf(b)}, but declares id ${b.id}`);
     }
     // every block must have six real tiles pointing inside the atlas
     if (!Array.isArray(b.tiles) || b.tiles.length !== 6) {
@@ -53,6 +59,10 @@ export function validateRegistries(): ValidationReport {
         if (!Number.isInteger(t) || t < 0 || t >= tileCount) err('blocks', `block '${b.name}' references tile ${t}, outside the atlas (0..${tileCount - 1})`);
       }
     }
+    if (!['opaque', 'cutout', 'translucent'].includes(b.renderType)) err('blocks', `block '${b.name}' has unknown render type '${b.renderType}'`);
+    if (!Number.isFinite(b.renderAlpha) || b.renderAlpha < 0 || b.renderAlpha > 1) err('blocks', `block '${b.name}' has render alpha ${b.renderAlpha}, must be finite and in 0..1`);
+    if (b.renderType === 'translucent' && b.opaque) err('blocks', `translucent block '${b.name}' must not occlude light or faces`);
+    if (b.renderType !== 'translucent' && b.renderAlpha !== 1) err('blocks', `non-translucent block '${b.name}' must use render alpha 1`);
     if (b.id !== B.AIR) {
       if (b.hardness < 0 && b.drops && b.drops.length) warn('blocks', `block '${b.name}' is unbreakable but declares drops`);
       if (b.tier > 0 && b.tool === 'none') err('blocks', `block '${b.name}' needs tool tier ${b.tier} but no tool kind — it can never be harvested`);
@@ -89,6 +99,7 @@ export function validateRegistries(): ValidationReport {
       err('stacking', `item '${it.id}' has invalid maxStack ${it.maxStack}`);
     }
     if (it.block !== undefined && !BLOCKS[it.block]) err('items', `item '${it.id}' places missing block ${it.block}`);
+    if (it.type === 'block' && it.block === undefined) err('items', `block item '${it.id}' has no canonical block id`);
     // tools / weapons
     if (it.tool) {
       if (it.tool.durability <= 0) err('tools', `tool '${it.id}' has no durability`);

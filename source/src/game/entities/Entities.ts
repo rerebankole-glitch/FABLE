@@ -589,6 +589,26 @@ function groundBelow(getBlock: (x: number, y: number, z: number) => number, x: n
 }
 
 // ------------------------------------------------------------ base entity
+
+/**
+ * Turn three.js's per-object matrix bookkeeping on or off for a whole model.
+ *
+ * three.js defaults every Object3D to matrixAutoUpdate, so each one re-composes its local matrix
+ * from position/rotation/scale on every frame whether or not anything moved. A mob is a group of a
+ * dozen or so boxes, so a world with sixty creatures in it recomposes around nine hundred 4x4
+ * matrices a frame for models that are, most of the time, standing exactly where they stood last
+ * frame. Freezing a model takes one flag per part and pinning it back costs nothing.
+ *
+ * Freezing refreshes each local matrix once and marks the world matrix dirty, so the very next
+ * traversal still places the model correctly; after that it is skipped entirely.
+ */
+function setSubtreeMatrixAutoUpdate(root: THREE.Object3D, on: boolean): void {
+  root.traverse((o) => {
+    if (on) { o.matrixAutoUpdate = true; o.matrixWorldNeedsUpdate = true; }
+    else { o.updateMatrix(); o.matrixAutoUpdate = false; o.matrixWorldNeedsUpdate = true; }
+  });
+}
+
 let nextId = 1;
 export abstract class Entity {
   id = nextId++;
@@ -600,6 +620,8 @@ export abstract class Entity {
   age = 0;
   /** the ground-hugging ellipse under this entity; see blobShadowMaterial */
   shadow: THREE.Mesh;
+  /** true while this model's matrices are frozen because nothing about it moved (see setModelStatic) */
+  private modelStatic = false;
   constructor(x: number, y: number, z: number, w: number, h: number) {
     this.body = makeBody(x, y, z, w, h);
     this.shadow = new THREE.Mesh(SHADOW_GEO, blobShadowMaterial(0.32, true));
@@ -614,6 +636,19 @@ export abstract class Entity {
   get z() { return this.body.z; }
   distTo(x: number, y: number, z: number): number { return Math.hypot(this.body.x - x, this.body.y - y, this.body.z - z); }
   syncObj(): void { this.obj.position.set(this.body.x, this.body.y, this.body.z); this.obj.rotation.y = this.yaw; }
+
+  /**
+   * Freeze this model's matrices while nothing about it changes, and unfreeze the moment it does.
+   * A creature outside simulation distance does not move or animate at all (Mob.update returns
+   * early on `!near`), and a culled one is not drawn, but their matrices were rebuilt every frame
+   * all the same. The flag is checked first, so the common case is one comparison.
+   */
+  setModelStatic(staticNow: boolean): void {
+    if (staticNow === this.modelStatic) return;
+    this.modelStatic = staticNow;
+    setSubtreeMatrixAutoUpdate(this.obj, !staticNow);
+    setSubtreeMatrixAutoUpdate(this.shadow, !staticNow);
+  }
 
   /**
    * Place and size the blob shadow. Called from syncObj so every entity gets it for free, including
@@ -1990,6 +2025,11 @@ export class EntityManager {
       e.obj.visible = dx < rd && dz < rd;
       // Culling the model must cull its shadow too, or the ellipse is left behind on the ground.
       if (!e.obj.visible || !this.shadows) e.shadow.visible = false;
+      // Nothing about a creature beyond simulation distance changes between frames -- it neither
+      // moves nor animates -- and a culled one is not even drawn, so stop paying to rebuild the
+      // matrices of every box in its model every frame. Dying entities are excluded: the death
+      // fall runs before the near check and really does move.
+      e.setModelStatic(!near && !e.dead);
       if (e instanceof Mob && e.def.hostile && !e.persistent && d > 90) e.removed = true;
       if (e.y < -10) e.removed = true;
     }

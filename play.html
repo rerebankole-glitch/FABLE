@@ -2,8 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#1a1410" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0c130f" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="description" content="Play FABLE fullscreen in your browser. No download, no account." />
@@ -16,21 +16,27 @@
   <link rel="stylesheet" href="style.css" />
   <title>Play FABLE</title>
 </head>
-<body class="play-body">
+<body class="play-body site-body site-play">
+  <a class="skip-link" href="#game">Skip to the game</a>
   <!-- The game page and its hashed assets live together under game/. The same-origin frame lets this
        page own fullscreen, the loading gate and the "back to site" bar. -->
-  <iframe id="game" class="play-frame" title="FABLE" allow="fullscreen; autoplay; gamepad; pointer-lock" allowfullscreen></iframe>
+  <iframe id="game" class="play-frame" title="FABLE game" allow="fullscreen; autoplay; gamepad; pointer-lock" allowfullscreen tabindex="0"></iframe>
 
-  <div id="gate" class="play-gate">
-    <img class="hero-logo" src="assets/logo.svg" alt="FABLE" width="592" height="200" />
-    <p id="gate-text">Loading the game engine and cached assets… this first load takes a little longer; later visits can work offline.</p>
-    <div class="loading-bar" aria-hidden="true"><i id="bar"></i></div>
-    <div class="row" id="gate-buttons" hidden>
-      <button type="button" class="btn big green" id="play-fs">Play Fullscreen</button>
-      <button type="button" class="btn big" id="play-win">Play in Window</button>
+  <main id="gate" class="play-gate" aria-labelledby="play-gate-title">
+    <div class="play-gate-card">
+      <p class="play-eyebrow">YOUR WORLD STARTS HERE</p>
+      <img class="hero-logo" src="assets/logo.svg" alt="FABLE" width="592" height="200" />
+      <h1 class="play-gate-title" id="play-gate-title">Step into the unknown.</h1>
+      <p id="gate-text" role="status" aria-live="polite">Loading the game engine and assets. The first visit takes a little longer; later visits can work offline.</p>
+      <div class="loading-bar" role="progressbar" aria-label="Loading FABLE" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="bar"></i></div>
+      <div class="row" id="gate-buttons" hidden>
+        <button type="button" class="btn big green" id="play-fs">Play fullscreen</button>
+        <button type="button" class="btn big" id="play-win">Play in a window</button>
+      </div>
+      <p class="play-note" id="gate-note">Choose fullscreen or windowed. Press F11 or Esc to leave fullscreen; your worlds stay saved in this browser.</p>
+      <a class="play-back" href="./">← Back to the FABLE website</a>
     </div>
-    <p class="muted" style="font-size:13px" id="gate-note">Fullscreen uses the whole display; press F11 or Esc at any time to leave it. Your worlds are saved in this browser.</p>
-  </div>
+  </main>
 
   <div id="bar-ui" class="play-bar">
     <button type="button" class="btn" id="fs-toggle" title="Toggle fullscreen (F11)">Fullscreen</button>
@@ -43,6 +49,7 @@
       var frame = document.getElementById('game');
       var gate = document.getElementById('gate');
       var bar = document.getElementById('bar');
+      var progressBar = document.querySelector('.loading-bar');
       var text = document.getElementById('gate-text');
       var buttons = document.getElementById('gate-buttons');
       var barUi = document.getElementById('bar-ui');
@@ -50,17 +57,22 @@
       var fsBtn = document.getElementById('fs-toggle');
       var loaded = false, started = false, prog = 0, timer;
 
+      function setProgress(value) {
+        var pct = Math.max(0, Math.min(100, Math.round(value)));
+        bar.style.width = pct + '%';
+        progressBar.setAttribute('aria-valuenow', String(pct));
+      }
       // ---- loading progress (real: waits for the frame's load event; the bar just animates towards 90% until then)
-      timer = setInterval(function () { if (!loaded) { prog = Math.min(90, prog + (90 - prog) * 0.08); bar.style.width = prog + '%'; } }, 120);
+      timer = setInterval(function () { if (!loaded) { prog = Math.min(90, prog + (90 - prog) * 0.08); setProgress(prog); } }, 120);
       frame.addEventListener('load', function () {
-        loaded = true; clearInterval(timer); bar.style.width = '100%';
+        loaded = true; clearInterval(timer); setProgress(100);
         text.textContent = 'Ready. Choose how you want to play.';
         buttons.hidden = false;
         if (!isFullscreenSupported()) { document.getElementById('play-fs').hidden = true; document.getElementById('gate-note').textContent = 'This browser cannot enter fullscreen from a page; the game will fill the window instead. Your worlds are saved in this browser.'; }
       });
       // The build id is substituted by build-site.mjs. A versioned URL bypasses an old cached
       // game/index.html after a release while retaining offline support via the matching SW entry.
-      frame.src = 'game/index.html?v=421897aefc1c';
+      frame.src = 'game/index.html?v=e8f84253fbd7';
 
       function isFullscreenSupported() { var d = document.documentElement; return !!(document.fullscreenEnabled || d.requestFullscreen || d.webkitRequestFullscreen); }
       function isFs() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
